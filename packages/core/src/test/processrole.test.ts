@@ -89,5 +89,6 @@ test('processrole: S-11e1 — ZR’s limits are one budget and a silent worker i
   assert.match(web, /startWorkerWatch\(app\.get\(CoreService\)\);/);
   // unset = neither runs
   assert.match(read('apps/server/src/zrshare.ts'), /if \(role === 'all' \|\| !redisUrl \|\| conn\) return;/);
+  assert.match(read('apps/server/src/doctor.ts'), /config\.processRole === 'web'\) \{\s+const down = workerItem\(/);
   assert.match(read('apps/server/src/watchers.ts'), /if \(role !== "web" \|\| !config\.redisUrl \|\| workerTimer\) return;/);
 });

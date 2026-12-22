@@ -3,8 +3,8 @@
 // couriers/zrgate.ts) they could make 1 000. So the buckets and the pauses live in Redis, and a turn is taken there in one
 // step (a script: two processes never take the same turn).
 //   - PROCESS_ROLE unset: nothing here runs, the buckets stay in the process as before.
-//   - Redis away or slow (300 ms): the process counts alone in its memory, and asks Redis again 5 s later. A courier call
-//     never fails because of Redis.
+//   - Redis away or slow (300 ms): the process counts alone in its memory (half of each limit), and asks Redis again 5 s
+//     later. A courier call never fails because of Redis. A pause ZR asked is told again every second until Redis has it.
 //   - A shop's ZR key is never written: only a fingerprint of the bucket's name.
 import { createHash } from 'node:crypto';
 import IORedis from 'ioredis';
@@ -54,8 +54,8 @@ return 0`;
 /** The shared buckets on this Redis connection (`prefix`: another place only for a test). */
 export function redisZrShared(redis: IORedis, prefix = ZR_KEY_PREFIX): ZrShared {
   let restUntil = 0;
-  const run = async (script: string, keys: string[], args: (string | number)[]): Promise<number | null> => {
-    if (redis.status !== 'ready' || Date.now() < restUntil) return null;
+  const run = async (script: string, keys: string[], args: (string | number)[], always = false): Promise<number | null> => {
+    if (redis.status !== 'ready' || (!always && Date.now() < restUntil)) return null;
     try {
       const r = Number(await redis.eval(script, keys.length, ...keys, ...args));
       return Number.isFinite(r) ? r : null;
@@ -68,7 +68,14 @@ export function redisZrShared(redis: IORedis, prefix = ZR_KEY_PREFIX): ZrShared 
     take: (takes: ZrTake[], low: boolean) =>
       run(TAKE, [`${prefix}pause:all`, `${prefix}pause:low`, ...takes.map((t) => `${prefix}b:${fp(t.key)}`)], [low ? 1 : 0, ...takes.flatMap((t) => [t.rate, t.burst, t.need])]),
     pause: (kind, ms) => {
-      if (ms > 0) void run(PAUSE, [`${prefix}pause:${kind}`], [Math.ceil(ms)]);
+      const end = Date.now() + ms;
+      const tell = async () => {
+        const left = Math.ceil(end - Date.now());
+        // (stopped: the connection is closed for good)
+        if (left <= 0 || redis.status === 'end') return;
+        if ((await run(PAUSE, [`${prefix}pause:${kind}`], [left], true)) === null) setTimeout(() => void tell(), 1_000).unref();
+      };
+      void tell();
     },
   };
 }

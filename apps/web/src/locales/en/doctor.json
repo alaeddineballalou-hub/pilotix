@@ -286,6 +286,12 @@
       "fix": "Add REDIS_URL to the .env file, then restart.",
       "short": "Redis"
     },
+    "workerDown": {
+      "title": "The background jobs are stopped",
+      "why": "Nothing for {{min}} min: parcel statuses, reminders and received messages wait. The site itself works.",
+      "fix": "Start them again: docker compose restart worker.",
+      "short": "Jobs stopped"
+    },
     "redisDown": {
       "title": "Redis does not answer!",
       "why": "Automatic tasks (parcel tracking, Dellal…) are blocked.",

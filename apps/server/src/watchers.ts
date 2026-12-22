@@ -17,7 +17,7 @@ import type { DoctorItem, DoctorLine } from "@pilotix/shared";
 import { config } from "./config";
 import type { CoreService, ShopRef } from "./core.service";
 import { checkSmtp, mailConfigured, sendMail } from "./mail";
-import { doctorState, doctorView, liveVersion, readPeerDoctor, type DoctorState } from "./doctor";
+import { doctorState, doctorView, liveVersion, workerSilence, WORKER_SILENT_MS, type DoctorState } from "./doctor";
 import { offsiteStatus } from "./offsite";
 import { walCheck } from "./walwatch";
 import type { WalCheck, WalProblem } from "@pilotix/shared";
@@ -847,7 +847,8 @@ export async function runWatch(
  */
 const alertMemory: { sent: Record<string, number>; staff: { name: string; email: string }[] } = { sent: {}, staff: [] };
 
-async function alertStaff(c: CoreService) {
+/** `keep` (S-11e1, the website in the worker's place): what was told stays told, as it may not see all the worker saw. */
+export async function alertStaff(c: CoreService, keep = false) {
   if (!mailConfigured()) return;
   const { serverDoctor } = await import("./doctor");
   const rep = await serverDoctor(c);
@@ -871,7 +872,7 @@ async function alertStaff(c: CoreService) {
     (i) => !sent[i.id] || now - sent[i.id] >= ALERT_EVERY,
   );
   // an alert that went away may come back later and be told again
-  for (const k of Object.keys(sent))
+  if (!keep) for (const k of Object.keys(sent))
     if (!bad.some((i) => i.id === k)) delete sent[k];
   // read on every run while the database answers, so the list is there the day it does not
   const staff = dbOk
@@ -911,30 +912,22 @@ async function alertStaff(c: CoreService) {
 }
 
 // ---------------------------------------------------------------- S-11e1: the worker is silent
-/** The worker writes its Doctor copy every 10 s when something changed (a job runs every 30 s): silent this long = stopped. */
-export const WORKER_SILENT_MS = 20 * MIN;
-
 let workerTimer: NodeJS.Timeout | null = null;
 
 /**
  * The red alerts leave from the « doctor-watch » job, so from the worker: stopped, it could not say so itself. The
- * website looks every 5 minutes, and sends the red alerts in its place while the worker is silent (« Tâches de fond en
- * retard » is one of them by then). The same memory of what was told (platform.settings): never twice in 6 hours.
- * Only with PROCESS_ROLE=web.
+ * website looks every 5 minutes, and sends the red alerts in its place while the worker is silent (doctor.ts ›
+ * workerSilence; « workerDown » is one of them) or Redis is away as long. The same memory of what was told: never twice in
+ * 6 hours. Only with PROCESS_ROLE=web.
  */
-export function startWorkerWatch(c: CoreService, role = config.processRole, every = 5 * MIN, silent = WORKER_SILENT_MS, alert: (c: CoreService) => Promise<void> = alertStaff): void {
+export function startWorkerWatch(c: CoreService, role = config.processRole, every = 5 * MIN, silent = WORKER_SILENT_MS, alert: (c: CoreService) => Promise<void> = (x) => alertStaff(x, true)): void {
   if (role !== "web" || !config.redisUrl || workerTimer) return;
-  // when it was last heard (from our start, so an update gives it the time to start)
-  let heard = Date.now();
   let busy = false;
   workerTimer = setInterval(() => {
     if (busy) return;
     busy = true;
     void (async () => {
-      // Redis away: nothing heard either, and no job can run
-      const at = (await readPeerDoctor(role))?.at;
-      if (typeof at === "number") heard = Math.max(heard, at);
-      if (Date.now() - heard < silent) return;
+      if ((await workerSilence()).ms < silent) return;
       log.warn("The worker is silent, or Redis is away (no background job runs): the red alerts leave from the website");
       await alert(c);
     })()
@@ -960,6 +953,7 @@ export const TITLE: Record<string, string> = {
   dbSlow: "Requêtes bloquées dans la base",
   redisDown: "Redis arrêté (tâches de fond)",
   jobs: "Tâches de fond en retard ou en échec",
+  workerDown: "Tâches de fond arrêtées (statuts des colis, rappels, messages reçus)",
   jobBacklog: "File des tâches de fond bouchée",
   jobFails: "Tâches de fond en échec (jour ou à la suite)",
   courierDelay: "Statuts des colis plus mis à jour depuis plus d’une heure",

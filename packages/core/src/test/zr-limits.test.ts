@@ -122,4 +122,11 @@ test('S-11e1: with two processes the turns come from the shared buckets, ZR’s 
   shareZrGate({ take: () => Promise.reject(new Error('Redis away')), pause: () => undefined });
   await http('ZR', ZR, { headers: { 'X-Api-Key': 'k' } });
   assert.equal(at.length, 4);
+  // …on half of each limit (the other process does the same): 4 at once and 20 a second become 2 and 10
+  resetZrGate();
+  shareZrGate({ take: async () => null, pause: () => undefined });
+  Object.assign(ZR_LIMITS.ip, { n: 20, ms: 1000, burst: 4 });
+  const t1 = Date.now();
+  await Promise.all([...Array(7)].map(() => http('ZR', ZR, { headers: { 'X-Api-Key': 'k' } })));
+  assert.ok(Date.now() - t1 >= 450, `2 at once, 5 at 10 a second: ${Date.now() - t1} ms`);
 });

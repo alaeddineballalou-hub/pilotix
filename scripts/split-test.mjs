@@ -11,6 +11,7 @@
 //   scripts/smtp-sink.cjs running: the control room's login asks for a code by e-mail)
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -346,6 +347,19 @@ if (process.env.REDIS_URL) {
     const t0 = Date.now();
     await b.gate.zrTurn(URL_ZR, 'GET', 'shop-b', false, 'ZR', err);
     check(Date.now() - t0 >= 800, 'a 429 heard by one makes the other wait', Date.now() - t0);
+    // Redis just too slow for one: its pause still reaches the other
+    await clean();
+    const slow = new IORedis(REDIS, { maxRetriesPerRequest: 1, enableOfflineQueue: false, commandTimeout: 300 });
+    await new Promise((ok) => slow.once('ready', ok));
+    const real = slow.eval.bind(slow);
+    let fail = 2;
+    slow.eval = (...x) => (fail-- > 0 ? Promise.reject(new Error('Command timed out')) : real(...x));
+    const one = a.share.redisZrShared(slow);
+    check((await one.take([{ key: 'ip', rate: 1, burst: 1, need: 1 }], false)) === null, 'too slow: not reachable (counted alone)');
+    one.pause('all', 60_000);
+    await sleep(1500);
+    check(Number(await r.pttl('pilotix:zr:pause:all')) > 50_000, 'a pause that did not go through is told again', await r.pttl('pilotix:zr:pause:all'));
+    slow.disconnect();
     a.share.stopZrShared();
     b.share.stopZrShared();
     // one process: Redis is never asked
@@ -371,7 +385,9 @@ if (process.env.REDIS_URL) {
     watchers.startWorkerWatch({}, 'worker', 100, 700, alert);
     await sleep(1000);
     check(sent === 0, 'one process, or the worker itself: no watch');
-    const beat = setInterval(() => void r.set(doc.WORKER_DOCTOR_KEY, JSON.stringify({ v: 1, at: Date.now() })), 100);
+    const word = () => r.set(doc.WORKER_DOCTOR_KEY, JSON.stringify({ v: 1, at: Date.now() }));
+    await word();
+    const beat = setInterval(() => void word(), 100);
     watchers.startWorkerWatch({}, 'web', 100, 700, alert);
     await sleep(1500);
     check(sent === 0, 'the worker writes its copy: the website sends nothing', sent);
@@ -381,6 +397,42 @@ if (process.env.REDIS_URL) {
     await sleep(900);
     check(sent > 0, 'the worker silent: the red alerts leave from the website', sent);
     watchers.stopWorkerWatch();
+    // the real alert: the worker silent for 21 minutes (this clock moved forward), the real Doctor, the real e-mail
+    if (process.env.DATABASE_URL && process.env.MAILS_DIR) {
+      const { CoreService } = require(join(ROOT, 'apps/server/dist/core.service.js'));
+      const c = new CoreService();
+      const role = config.processRole;
+      const clock = Date.now;
+      const told = async () => (await c.t.platform.query("SELECT value FROM platform.settings WHERE key = 'doctor_alerted'"))[0]?.value ?? {};
+      const before = await told();
+      const mails = () => readdirSync(process.env.MAILS_DIR).filter((f) => /T.che.*arr.t/i.test(JSON.stringify(readFileSync(join(process.env.MAILS_DIR, f), 'utf8')))).length;
+      try {
+        config.processRole = 'web';
+        await r.set(doc.WORKER_DOCTOR_KEY, JSON.stringify({ v: 1, at: clock() }));
+        const ids = async () => (await doc.serverDoctor(c)).items.filter((i) => i.level === 'bad').map((i) => i.id);
+        check(!(await ids()).includes('workerDown'), 'the worker heard: no red alert about it');
+        Date.now = () => clock() + 21 * MIN;
+        check((await ids()).includes('workerDown'), 'silent for 21 minutes: red', await ids());
+        await c.t.platform.query("INSERT INTO platform.settings (key, value, updated_at) VALUES ('doctor_alerted', $1, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [JSON.stringify({ dataIssues: Date.now() })]);
+        const n0 = mails();
+        await watchers.alertStaff(c, true);
+        await sleep(300);
+        const n1 = mails();
+        const t = await told();
+        check(n1 > n0 && t.workerDown > 0, 'the e-mail left, with its name in French', { n0, n1, t });
+        check(t.dataIssues > 0, 'what the worker had told stays told');
+        await watchers.alertStaff(c, true);
+        await sleep(300);
+        check(mails() === n1, 'never twice in 6 hours', { n1, now: mails() });
+        config.processRole = 'worker';
+        check(!(await ids()).includes('workerDown'), 'the worker never says it of itself');
+      } finally {
+        Date.now = clock;
+        config.processRole = role;
+        await c.t.platform.query("UPDATE platform.settings SET value = $1 WHERE key = 'doctor_alerted'", [JSON.stringify(before)]);
+        await c.onModuleDestroy();
+      }
+    }
     await doc.stopKeepingDoctor(new doc.DoctorState('v1'));
   } catch (e) {
     check(false, `S-11e1: ${e.stack}`);

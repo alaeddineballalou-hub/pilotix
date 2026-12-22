@@ -16,7 +16,7 @@
 //
 // With the website and the worker as two processes (ledger S-11e1), both call ZR from the same address: they take their
 // turns from the same buckets, kept in Redis (`shareZrGate`, given by apps/server/src/zrshare.ts). One process: in its own
-// memory, as before. Redis away: each process counts alone until it answers.
+// memory, as before. Redis away: each process counts alone, on half of each limit, until it answers.
 
 type Bucket = { rate: number; burst: number; tokens: number; at: number };
 
@@ -90,6 +90,12 @@ function takeHere(keys: [string, { n: number; ms: number; burst: number }][], ta
   return wait;
 }
 
+/** The shared buckets do not answer: half of each limit for each of the two processes, so both together stay under ZR's. */
+function takeHalf(keys: [string, { n: number; ms: number; burst: number }][], takes: ZrTake[], now: number): number {
+  const half = keys.map(([k, l]): [string, { n: number; ms: number; burst: number }] => [`half:${k}`, { n: l.n / 2, ms: l.ms, burst: Math.max(1, Math.floor(l.burst / 2)) }]);
+  return takeHere(half, takes.map((t, i) => ({ ...t, need: Math.min(t.need, half[i][1].burst) })), now);
+}
+
 /** Waits for this call's turn at ZR. `low`: a background read. Throws (status 429) when the wait would be too long. */
 export async function zrTurn(url: string, method: string, token: string, low: boolean, who: string, err: (msg: string) => Error): Promise<void> {
   const keys = keysOf(url, method, token);
@@ -101,7 +107,7 @@ export async function zrTurn(url: string, method: string, token: string, low: bo
       // what each bucket must have (a bucket smaller than the reserve: what it can hold)
       const takes = keys.map(([key, l]) => ({ key, rate: l.n / l.ms, burst: l.burst, need: Math.min(low && key === 'ip' ? 1 + RESERVE : 1, l.burst) }));
       const asked = shared ? await shared.take(takes, low).catch(() => null) : null;
-      wait = asked ?? takeHere(keys, takes, Date.now());
+      wait = asked ?? (shared ? takeHalf(keys, takes, Date.now()) : takeHere(keys, takes, Date.now()));
       if (!wait) return;
     }
     if (now - start + wait > (low ? LOW_MAX_WAIT : HIGH_MAX_WAIT)) throw err(`${who} : trop de demandes, réessayez dans une minute`);

@@ -286,6 +286,12 @@
       "fix": "Ajoutez REDIS_URL dans le fichier .env puis redémarrez.",
       "short": "Redis"
     },
+    "workerDown": {
+      "title": "Les tâches de fond sont arrêtées",
+      "why": "Rien depuis {{min}} min : les statuts des colis, les rappels et les messages reçus attendent. Le site, lui, marche.",
+      "fix": "Relancez-les : docker compose restart worker.",
+      "short": "Tâches arrêtées"
+    },
     "redisDown": {
       "title": "Redis ne répond pas !",
       "why": "Les tâches automatiques (suivi des colis, Dellal…) sont bloquées.",

@@ -527,7 +527,7 @@ check(r.status === 201 && r.data.scope?.mine === true && r.data.items.every((i) 
 // ---------------------------------------------------------------- 5. the sentences
 step('every sentence exists in French, English and Arabic');
 const SHOP_IDS = ['stockOut', 'stockSoon', 'notCalled', 'lateCallbacks', 'confRate', 'confRateDrop', 'fakeOrders', 'weakAgents', 'meVsTeam', 'notShipped', 'stuckParcels', 'openAlerts', 'returns', 'returnsUp', 'badWilayas', 'ordersDrop', 'ordersOk', 'adIssues', 'cashLate', 'payNoPlan', 'payNotReceived'];
-const SERVER_IDS = ['cpu', 'memory', 'disk', 'restarted', 'dbPing', 'dbConnections', 'dbSlow', 'dbDown', 'dbPoolFull', 'redisOff', 'redisDown', 'redis', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'errors', 'courierSync', 'silentShops', 'config', 'turnstile', 'turnstileOff',
+const SERVER_IDS = ['cpu', 'memory', 'disk', 'restarted', 'dbPing', 'dbConnections', 'dbSlow', 'dbDown', 'dbPoolFull', 'redisOff', 'redisDown', 'redis', 'workerDown', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'errors', 'courierSync', 'silentShops', 'config', 'turnstile', 'turnstileOff',
   // the bug detector (watchers.ts)
   'robot', 'robotWaiting', 'browser', 'smtp', 'certs', 'socialLinks', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate',
   // errors of 30 days: new since the update, or back after « Résolu » (S-15d)

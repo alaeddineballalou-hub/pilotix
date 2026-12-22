@@ -1050,6 +1050,26 @@ export async function readPeerDoctor(role: ProcessRole = config.processRole): Pr
   }
 }
 
+/** S-11e1: the worker writes its copy every 10 s when something changed (a job runs every 30 s): silent this long = stopped. */
+export const WORKER_SILENT_MS = 20 * MIN;
+/** when the website last heard the worker (from its own start, so an update gives the worker the time to start) */
+let workerHeard = Date.now();
+
+/**
+ * S-11e1: how long the website has not heard the worker (ms; its last written copy). `away`: Redis does not answer (then
+ * no job can run either, and « Redis arrêté » says it).
+ */
+export async function workerSilence(now = Date.now()): Promise<{ ms: number; away: boolean }> {
+  const at = (await readPeerDoctor('web'))?.at;
+  if (typeof at === 'number') workerHeard = Math.max(workerHeard, Math.min(at, now));
+  return { ms: Math.max(0, now - workerHeard), away: docKeeper?.status !== 'ready' };
+}
+
+/** S-11e1: the red alert « the worker is stopped » (null: heard lately, or Redis away). */
+export function workerItem(s: { ms: number; away: boolean }): DoctorItem | null {
+  return s.away || s.ms < WORKER_SILENT_MS ? null : { id: 'workerDown', level: 'bad', area: 'jobs', params: { min: Math.round(s.ms / MIN) } };
+}
+
 /** What this process's Doctor judges from: itself (PROCESS_ROLE unset), or itself and the other process (S-11b). */
 export async function doctorView(now = Date.now()): Promise<DoctorState> {
   const role = config.processRole;
@@ -1305,6 +1325,10 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   if (rp === null) items.push({ id: 'redisOff', level: 'warn', area: 'jobs' });
   else if (rp < 0) items.push({ id: 'redisDown', level: 'bad', area: 'jobs' });
   else items.push({ id: 'redis', level: lv(rp, 100, 1000), area: 'jobs', params: { ms: rp } });
+  if (config.redisUrl && config.processRole === 'web') {
+    const down = workerItem(await workerSilence(now));
+    if (down) items.push(down);
+  }
   const jobs = view.jobList(now);
   const badJobs = jobs.filter((j) => j.state === 'failing' || j.state === 'late');
   if (config.redisUrl)
