@@ -71,7 +71,7 @@ function MarketingDesktop({ sub, rest, t }: { sub?: string; rest?: string[]; t: 
       ) : cur === 'catalogue' ? (
         <Catalogue rest={rest} />
       ) : (
-        <PubHub rest={rest} pro={<Publicite />} />
+        <PubHub rest={rest} pro={(campaigns) => <Publicite campaigns={campaigns} />} />
       )}
     </>
   );
@@ -95,7 +95,8 @@ const dz = (v: number | null | undefined) => (v === null || v === undefined || !
 const monthLabel = (ym: string, lang: string) => new Date(ym + '-15T00:00:00Z').toLocaleDateString(lang === 'ar' ? 'ar-DZ' : lang, { month: 'long', year: 'numeric' });
 const dayLabel = (d: string, lang: string) => new Date(d + 'T12:00:00Z').toLocaleDateString(lang === 'ar' ? 'ar-DZ' : lang, { weekday: 'short', day: 'numeric', month: 'short' });
 
-export function Publicite(_: Partial<PageProps> = {}) {
+/** `campaigns`: « Vos campagnes », between the graph and the tables (outside #ads, whose styles are not its own). */
+export function Publicite({ campaigns }: Partial<PageProps> & { campaigns?: ReactNode } = {}) {
   const { t, i18n } = useTranslation();
   const { has, session } = useSession();
   // opened from a marketer's space: Meta is connected (or not) at the seller's
@@ -131,8 +132,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
   const d = q.data;
   const fxOk = !!d?.fx.rate && !d.fx.missing;
 
-  return (
-    <div id="ads" className="view">
+  const head = (
       <section className="card ad-head">
         <div className="ad-head-top">
           <div className="ad-title">
@@ -211,7 +211,19 @@ export function Publicite(_: Partial<PageProps> = {}) {
           </div>
         )}
       </section>
-
+  );
+  return (
+    <>
+    {campaigns && (
+      <>
+        {/* in two parts, the same id on both on purpose: every style of the page is written for #ads (nothing looks the
+            id up), and « Vos campagnes » between them must not take them */}
+        <div id="ads" className="view">{head}</div>
+        {campaigns}
+      </>
+    )}
+    <div id="ads" className="view">
+      {!campaigns && head}
       {q.isLoading && !d ? (
         <Loading />
       ) : q.error ? (
@@ -278,6 +290,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
         </>
       ) : null}
     </div>
+    </>
   );
 }
 

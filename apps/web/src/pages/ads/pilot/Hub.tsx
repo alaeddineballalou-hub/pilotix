@@ -36,8 +36,9 @@ type Ov = Out<'ads.overview'>;
 
 export const clientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-/** The Publicité page with Pilot Ads' tabs. `pro` is the full Publicité (the computer's, or the phone's). */
-export function PubHub({ rest, pro, base = '#/marketing/publicite' }: { rest?: string[]; pro: ReactNode; base?: string }) {
+/** The Publicité page with Pilot Ads' tabs. `pro` is the full Publicité (the computer's, or the phone's); a function puts
+ *  « Vos campagnes » in it itself (the computer's: under the graph, the owner, 22 Dec 2026). */
+export function PubHub({ rest, pro, base = '#/marketing/publicite' }: { rest?: string[]; pro: ReactNode | ((campaigns: ReactNode) => ReactNode); base?: string }) {
   const { t } = useTranslation();
   const tabs = TABS;
   const tab: PubTab = (tabs as string[]).includes(rest?.[0] ?? '') ? (rest![0] as PubTab) : 'pubs';
@@ -71,8 +72,14 @@ export function PubHub({ rest, pro, base = '#/marketing/publicite' }: { rest?: s
           <SimplePubs ctl={ctl.data ?? null} base={base} />
         ) : (
           <>
-            <CampaignTree base={base} />
-            {pro}
+            {typeof pro === 'function' ? (
+              pro(<CampaignTree base={base} />)
+            ) : (
+              <>
+                <CampaignTree base={base} />
+                {pro}
+              </>
+            )}
             <div className="pa-pro-more">
               <WhereCard />
               <ActionLog />
