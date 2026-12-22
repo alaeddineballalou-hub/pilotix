@@ -650,3 +650,17 @@ The next run applies it.
 - Options: A) yes — the autopilot puts it on `main` and on the Deploy page, for your « Déployer cette nuit »
   (recommended)  B) not now — keep one program
 - Answer:
+
+### D45 — The second login code for shops: who must use it?
+- Status: open
+- Holds: R-06c
+- Why it needs you: it changes how your team and the sellers log in every day.
+- In simple words: today a shop opens with the password alone. Soon each person can add a second step if they want: a
+  6-digit code shown by an app on their phone (Google Authenticator). Someone who steals the password then cannot enter.
+  The question is who will be obliged to use it. With A, nobody is obliged: each person chooses. With B, the people who
+  see money and all the customers (administrators and sellers) must turn it on within 30 days after the screens are
+  live; the agents choose. With C, everyone must, agents too: safer, but an agent without their phone cannot work until
+  an administrator resets their code.
+- Options: A) nobody is obliged, each person chooses (recommended to start: we see how it goes, then you can choose B)
+  B) administrators and sellers must, 30 days after the screens are live  C) everyone must
+- Answer:
