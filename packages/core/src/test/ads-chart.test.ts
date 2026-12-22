@@ -64,6 +64,8 @@ test('ads.chart: a product’s ads carry the same numbers as its videos; a campa
   const camp = r.ads.find((a: any) => a.id === ad).campaign;
   const c: any = await call('ads.chart', owner, { from, to, accountId: 'all', productId: pid, campaign: camp });
   const one: any = await call('ads.chart', owner, { from, to, accountId: 'all', productId: pid, adId: ad });
+  // a choice never empties the lists it was made in
+  for (const o of [c, one]) assert.deepEqual(o.ads, r.ads);
   for (const [o, pick] of [[r, () => true], [c, (a: any) => a.campaign === camp], [one, (a: any) => a.id === ad]] as [any, (a: any) => boolean][]) {
     const days = sumKpiFacts(o.days.map((d: any) => d.facts));
     const ads = sumKpiFacts(r.ads.filter(pick).map((a: any) => a.facts));

@@ -52,7 +52,8 @@ export const adsChartProcs = {
       adId: z.string().min(1).max(40).nullable().optional(),
     }),
     async (ctx, i) => {
-      const ads = await adsIn(ctx, i);
+      // every ad, whatever campaign is chosen: the lists keep the others to choose (only `days` follow the choice)
+      const ads = await adsIn(ctx, { ...i, campaign: null });
       const A = new Map(ads.map((a) => [a.id, a]));
       const ids = [...A.keys()];
       const per = new Map<string, ChartFacts>();
