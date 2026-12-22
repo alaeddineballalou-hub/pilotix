@@ -205,6 +205,7 @@ html[data-theme='dark'] .btn.tt-btn:focus-visible { outline-color: #fff; }
 .cpt-key-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .cpt-key-form label { grid-column: 1 / -1; font-weight: 650; }
 .cpt-key-form input { min-width: 0; min-height: 40px; }
+.cpt-key-form .cpt-key-row { grid-column: 1 / -1; }
 
 /* a tablet: what is connected (or the button) goes under the name; a phone: across the whole line, buttons full width */
 @media (max-width: 1100px) {

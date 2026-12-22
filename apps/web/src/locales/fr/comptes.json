@@ -454,6 +454,13 @@
     "wa": "WhatsApp",
     "app": "App Meta de Pilotix (pour l’équipe Pilotix)"
   },
+  "waKey": {
+    "toggle": "Autre moyen : coller une clé WhatsApp",
+    "help": "Si la fenêtre de Meta ne donne pas votre numéro. Dans votre Meta Business Suite, faites une clé d’utilisateur système pour l’app de Pilotix, avec whatsapp_business_management et whatsapp_business_messaging. Pilotix la garde sur son serveur et ne la montre plus jamais.",
+    "phoneId": "ID du numéro (WhatsApp Manager, pas le numéro de téléphone)",
+    "label": "Clé WhatsApp",
+    "save": "Vérifier et connecter"
+  },
   "adsKey": {
     "toggle": "Autre moyen : coller une clé Meta Ads",
     "help": "Si la fenêtre de Facebook ne donne pas vos comptes pub. Dans votre Meta Business Suite, créez une clé d’utilisateur système pour l’app de Pilotix, avec ads_read et ads_management. Collez-la ici : Pilotix la garde sur son serveur et ne la montre plus jamais.",

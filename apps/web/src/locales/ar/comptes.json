@@ -460,6 +460,13 @@
     "wa": "واتساب",
     "app": "تطبيق ميتا الخاص بـ Pilotix (لفريق Pilotix)"
   },
+  "waKey": {
+    "toggle": "طريقة أخرى: لصق مفتاح واتساب",
+    "help": "إذا لم تعطِ نافذة Meta رقمك. في Meta Business Suite، أنشئ مفتاح مستخدم نظام لتطبيق Pilotix، مع whatsapp_business_management و whatsapp_business_messaging. يحتفظ به Pilotix على خادمه ولا يعرضه مرة أخرى.",
+    "phoneId": "معرّف الرقم (من WhatsApp Manager، وليس رقم الهاتف)",
+    "label": "مفتاح واتساب",
+    "save": "تحقق واربط"
+  },
   "adsKey": {
     "toggle": "طريقة أخرى: لصق مفتاح إعلانات ميتا",
     "help": "إذا لم تُعطِ نافذة فيسبوك حسابات إعلاناتك. في Meta Business Suite الخاص بك، أنشئ مفتاح مستخدم نظام لتطبيق Pilotix، مع ⁦ads_read⁩ و⁦ads_management⁩. الصقه هنا: Pilotix يحفظه في خادمه ولا يعرضه أبدًا بعد ذلك.",

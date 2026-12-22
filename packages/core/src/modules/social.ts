@@ -1420,6 +1420,31 @@ export const socialProcs = {
     },
   ),
 
+  /**
+   * « Coller une clé WhatsApp »: the other way to connect the number, with a key made in the boutique's own Meta business
+   * and the number's ID. The server asks Meta about both; the key never comes back to a page.
+   */
+  'social.waKey': proc(
+    [],
+    z.object({
+      token: z.string().trim().min(30, 'Collez la clé en entier.').max(700).regex(/^\S+$/, 'La clé ne contient pas d’espace : collez-la en entier.'),
+      phoneId: z.string().trim().regex(/^\d{5,30}$/, 'L’ID du numéro ne contient que des chiffres (ce n’est pas le numéro de téléphone).'),
+    }),
+    async (ctx, i) => {
+      if (!live(ctx)) {
+        await put(ctx.db, WA_KEY, 'preview');
+        await put(ctx.db, 'dellal', { ...((await raw(ctx.db, 'dellal')) ?? {}), whatsappPhoneId: i.phoneId, whatsappPhone: '+213 550 11 22 33' });
+        ctx.emit({ type: 'settings' });
+        return { ok: true, message: 'WhatsApp connecté', account: '+213 550 11 22 33' } as { ok: boolean; message: string; account?: string; warn?: string };
+      }
+      if (!ctx.server?.social) throw new AppError('bad_request', 'La clé se vérifie sur le serveur de Pilotix.');
+      const r = (await ctx.server.social('waKey', { ...i, shopId: ctx.shop.id }, ctx)) as { ok: boolean; message: string; account?: string; warn?: string };
+      if (!r.ok) throw new AppError('bad_request', r.message);
+      ctx.emit({ type: 'settings' });
+      return r;
+    },
+  ),
+
   /** The boutique's WhatsApp number is no longer connected: Pilotix forgets its key, its messages stop coming here. */
   'social.waRemove': proc([], z.object({}), async (ctx) => {
     const d = await raw(ctx.db, 'dellal');
