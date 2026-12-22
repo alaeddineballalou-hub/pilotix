@@ -12,7 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { mailCount, mailTo, staffLogin } from './mailbox.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { Client } = createRequire(join(ROOT, 'apps/server/package.json'))('pg');
+const need = createRequire(join(ROOT, 'apps/server/package.json'));
+const { Client } = need('pg');
+const bcrypt = createRequire(join(ROOT, 'packages/core/package.json'))('bcryptjs');
 const API = process.env.API || 'http://localhost:3000/api';
 const run = Date.now().toString(36).slice(-6);
 const ok = (m) => console.log(`   ✓ ${m}`);
@@ -59,6 +61,7 @@ function wrongCode(secret) {
 
 const pg = new Client({ connectionString: process.env.DATABASE_URL });
 await pg.connect();
+const STAFF = { email: `twostep-staff-${run}@pilotix.test`, password: 'Two-Step-Staff-1' };
 const mails0 = mailCount();
 let n = 0;
 const newPhone = () => `07${String(parseInt(run, 36) % 1000).padStart(3, '0')}${String(++n).padStart(5, '0')}`;
@@ -181,7 +184,8 @@ try {
   ok('5 wrong codes per account, even sent at the same moment, then 429');
 
   // the control room: for the ones no administrator may touch; the wrong codes typed before count no more
-  const staff = (await must(staffLogin(API, 'admin@demo.pilotix.dz', 'demo-pilotix'), 'control room')).token;
+  await pg.query(`INSERT INTO platform.staff (name, email, password_hash, role) VALUES ('Two-step Test', $1, $2, 'manager')`, [STAFF.email, await bcrypt.hash(STAFF.password, 10)]);
+  const staff = (await must(staffLogin(API, STAFF.email, STAFF.password), 'control room')).token;
   const shopId = Number((await pg.query("SELECT id FROM platform.shops WHERE schema_name = 'public'")).rows[0].id);
   const ask = { id: shopId, email: b.email, reason: 'Rappelé au numéro du compte' };
   assert.equal((await post('/platform/rpc/p.shops.twoStepReset', ask, admin)).status, 401, 'never with a shop’s session');
@@ -219,5 +223,6 @@ try {
     await pg.query('UPDATE profiles SET active = false WHERE email = $1', [email]).catch(() => null);
     await pg.query('DELETE FROM platform.accounts WHERE email = $1', [email]).catch(() => null);
   }
+  await pg.query('DELETE FROM platform.staff WHERE email = $1', [STAFF.email]).catch(() => null);
   await pg.end();
 }
