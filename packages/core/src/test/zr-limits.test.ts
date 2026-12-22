@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { http } from '../couriers/util';
-import { resetZrGate, ZR_LIMITS } from '../couriers/zrgate';
+import { resetZrGate, shareZrGate, ZR_LIMITS, type ZrTake } from '../couriers/zrgate';
 
 const real = globalThis.fetch;
 const saved = JSON.parse(JSON.stringify(ZR_LIMITS));
@@ -95,4 +95,31 @@ test('other companies are not slowed down by ZR’s limits', async () => {
   for (let i = 0; i < 5; i++) await http('NOEST', 'https://app.noest-dz.com/api/x');
   assert.equal(at.length, 5);
   assert.ok(Date.now() - t0 < 500);
+});
+
+test('S-11e1: with two processes the turns come from the shared buckets, ZR’s pauses are told to both', async () => {
+  const takes: { t: ZrTake[]; low: boolean }[] = [];
+  const pauses: [string, number][] = [];
+  let answers: (number | null)[] = [40, 0];
+  shareZrGate({
+    take: async (t, low) => (takes.push({ t, low }), answers.length ? answers.shift()! : 0),
+    pause: (k, ms) => void pauses.push([k, ms]),
+  });
+  const at = fake((n) => (n === 1 ? ok({ 'ratelimit-remaining': '0', 'ratelimit-reset': '0' }) : n === 2 ? ok({ 'ratelimit-remaining': '10', 'ratelimit-reset': '0' }) : ok()));
+  const t0 = Date.now();
+  await http('ZR', ZR, { headers: { 'X-Api-Key': 'k' } });
+  assert.ok(Date.now() - t0 >= 38, 'waited what the shared buckets said');
+  assert.equal(takes.length, 2, 'asked again after the wait');
+  assert.deepEqual(takes[0].t.map((x) => [x.key, x.need]), [['ip', 1], ['token:k', 1]]);
+  assert.equal(takes[0].t[0].rate, ZR_LIMITS.ip.n / ZR_LIMITS.ip.ms);
+  await http('ZR', ZR, { headers: { 'X-Api-Key': 'k' }, low: true });
+  // a background read keeps the reserve (15) in the server's bucket only
+  assert.deepEqual([takes[2].low, takes[2].t.map((x) => x.need)], [true, [16, 1]]);
+  assert.deepEqual(pauses, [['all', 0], ['low', 0]]);
+  // the shared buckets not reachable (null, or an error): this process's own, the call still goes
+  answers = [null];
+  await http('ZR', ZR, { headers: { 'X-Api-Key': 'k' } });
+  shareZrGate({ take: () => Promise.reject(new Error('Redis away')), pause: () => undefined });
+  await http('ZR', ZR, { headers: { 'X-Api-Key': 'k' } });
+  assert.equal(at.length, 4);
 });

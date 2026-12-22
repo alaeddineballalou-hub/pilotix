@@ -33,6 +33,8 @@ import { McpModule } from './mcp';
 import { startSecretBox } from './secretbox';
 import { guardRequests, shieldGate, startShields } from './shields';
 import { guardTrap, journalWriter, trapAlarm } from './trap';
+import { startWorkerWatch, stopWorkerWatch } from './watchers';
+import { keepZrShared, stopZrShared } from './zrshare';
 
 /**
  * The login counters and the Doctor's errors and jobs, written down when the server stops (read back at the start: see
@@ -46,6 +48,8 @@ class LimitsKeeper implements OnApplicationShutdown {
     await stopKeepingApiStats();
     await stopRateLimits();
     await shieldGate.stop();
+    stopWorkerWatch();
+    stopZrShared();
   }
 }
 
@@ -57,6 +61,7 @@ class AppModule {}
 class WorkerKeeper implements OnApplicationShutdown {
   async onApplicationShutdown() {
     await stopKeepingDoctor();
+    stopZrShared();
   }
 }
 
@@ -73,6 +78,8 @@ async function bootstrapWorker() {
   watchProcess();
   // every 10 s (when something changed): the website's Doctor reads the jobs from this copy (S-11b)
   await keepDoctor(config.redisUrl, undefined, WORKER_DOCTOR_KEY, 10_000);
+  // ZR's speed limits, one budget for both processes (S-11e1)
+  await keepZrShared();
   const app = await NestFactory.createApplicationContext(WorkerModule, { logger });
   app.enableShutdownHooks();
   new Logger('Pilotix').log('Worker ready (PROCESS_ROLE=worker: background jobs only, no HTTP port)');
@@ -161,6 +168,10 @@ async function bootstrap() {
   await keepApiStats(config.redisUrl);
   // the landing pages' rate limits, shared by every copy of the server (S-04a)
   await keepRateLimits(config.redisUrl);
+  // ZR's speed limits, one budget for both processes, and the red alerts when the worker is silent (S-11e1; one process:
+  // neither does anything)
+  await keepZrShared();
+  startWorkerWatch(app.get(CoreService));
   // the live shields, read now and every 10 s
   await startShields(app.get(CoreService));
   await app.listen(config.port, '0.0.0.0');

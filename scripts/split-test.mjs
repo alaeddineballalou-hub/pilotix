@@ -5,6 +5,8 @@
 //      queue): a worker and a website on port 3060. The website runs no job and its Doctor shows the worker's job runs
 //      (none « late »); an update published by a worker reaches a screen of the website over Socket.IO; « Résolu » on
 //      the jobs in the website's Doctor starts the worker's jobs again from now.
+//   3. S-11e1 (Redis only): ZR's limits are one budget for both processes, its pauses reach both, each counts alone while
+//      Redis is away; the website sends the red alerts when the worker is silent, never while it writes its copy
 //   DATABASE_URL=… REDIS_URL=… JWT_SECRET=… MAILS_DIR=… node scripts/split-test.mjs   (after npm run seed:demo, with
 //   scripts/smtp-sink.cjs running: the control room's login asks for a code by e-mail)
 import { spawn } from 'node:child_process';
@@ -284,6 +286,107 @@ if (!process.env.REDIS_URL || !process.env.DATABASE_URL) {
     await r.flushdb().catch(() => null);
     r.disconnect();
     if (failed) console.log(logs.slice(-3000));
+  }
+}
+
+// ---------------------------------------------------------------- 3. S-11e1
+if (process.env.REDIS_URL) {
+  const u = new URL(process.env.REDIS_URL);
+  u.pathname = '/8';
+  const REDIS = u.toString();
+  const IORedis = require('ioredis');
+  const r = new IORedis(REDIS, { maxRetriesPerRequest: 1 });
+  await r.flushdb();
+  try {
+    step('ZR’s limits: one budget for the website and the worker');
+    // each « process »: its own copy of the gate and of the server's module, its own Redis connection
+    const GATE = require.resolve('@pilotix/core/dist/couriers/zrgate');
+    const SHARE = join(ROOT, 'apps/server/dist/zrshare.js');
+    const load = async (role, url = REDIS) => {
+      delete require.cache[require.resolve(GATE)];
+      delete require.cache[require.resolve(SHARE)];
+      const gate = require(GATE);
+      const share = require(SHARE);
+      await share.keepZrShared(url, role);
+      return { gate, share };
+    };
+    const URL_ZR = 'https://api.zrexpress.app/api/v1/parcels/x';
+    const err = (m) => new Error(m);
+    // as many calls as it can in `ms`, on 4 lanes
+    const flood = async (p, token, ms, low = false) => {
+      const end = Date.now() + ms;
+      let n = 0;
+      const lane = async () => {
+        while (Date.now() < end) {
+          await p.gate.zrTurn(URL_ZR, 'GET', token, low, 'ZR', err);
+          if (Date.now() < end) n++;
+        }
+      };
+      await Promise.all([lane(), lane(), lane(), lane()]);
+      return n;
+    };
+    const small = { n: 100, ms: 5000, burst: 10 }; // 20 a second, 10 at once
+    const clean = async () => {
+      const k = await r.keys('pilotix:zr:*');
+      if (k.length) await r.del(...k);
+    };
+    let a = await load('web');
+    let b = await load('worker');
+    for (const p of [a, b]) Object.assign(p.gate.ZR_LIMITS.ip, small);
+    const [na, nb] = await Promise.all([flood(a, 'shop-a', 3000), flood(b, 'shop-b', 3000)]);
+    // 10 at once + 20 a second for 3 s = 70 together (alone, each would make 70)
+    check(na + nb <= 72 && na + nb >= 55, 'both together stay under the server’s one limit', { na, nb });
+    check(na > 5 && nb > 5, 'each gets its share', { na, nb });
+    const keys = await r.keys('pilotix:zr:*');
+    check(keys.length > 0 && !keys.some((k) => /shop-/.test(k)), 'a shop’s key is never written in Redis', keys);
+    // ZR refuses one process: the other waits too
+    await clean();
+    a.gate.zrHeard(429, new Headers({ 'retry-after': '1' }));
+    await sleep(100);
+    const t0 = Date.now();
+    await b.gate.zrTurn(URL_ZR, 'GET', 'shop-b', false, 'ZR', err);
+    check(Date.now() - t0 >= 800, 'a 429 heard by one makes the other wait', Date.now() - t0);
+    a.share.stopZrShared();
+    b.share.stopZrShared();
+    // one process: Redis is never asked
+    await clean();
+    a = await load('all');
+    await a.gate.zrTurn(URL_ZR, 'GET', 'k', false, 'ZR', err);
+    check((await r.keys('pilotix:zr:*')).length === 0, 'PROCESS_ROLE unset: in memory, as before');
+    // Redis away (nothing on that port): the call goes at once
+    b = await load('worker', 'redis://127.0.0.1:1');
+    const t1 = Date.now();
+    await b.gate.zrTurn(URL_ZR, 'GET', 'k', false, 'ZR', err);
+    check(Date.now() - t1 < 500, 'Redis away: counted alone, the call is not held', Date.now() - t1);
+    b.share.stopZrShared();
+
+    step('the red alerts when the worker is silent');
+    const watchers = require(join(ROOT, 'apps/server/dist/watchers.js'));
+    const { config } = require(join(ROOT, 'apps/server/dist/config.js'));
+    config.redisUrl = REDIS;
+    let sent = 0;
+    const alert = async () => void sent++;
+    await doc.keepDoctor(REDIS, new doc.DoctorState('v1'), 'pilotix:doctor:test-web', 60_000);
+    watchers.startWorkerWatch({}, 'all', 100, 700, alert);
+    watchers.startWorkerWatch({}, 'worker', 100, 700, alert);
+    await sleep(1000);
+    check(sent === 0, 'one process, or the worker itself: no watch');
+    const beat = setInterval(() => void r.set(doc.WORKER_DOCTOR_KEY, JSON.stringify({ v: 1, at: Date.now() })), 100);
+    watchers.startWorkerWatch({}, 'web', 100, 700, alert);
+    await sleep(1500);
+    check(sent === 0, 'the worker writes its copy: the website sends nothing', sent);
+    clearInterval(beat);
+    await sleep(400);
+    check(sent === 0, '… nor right after its last word', sent);
+    await sleep(900);
+    check(sent > 0, 'the worker silent: the red alerts leave from the website', sent);
+    watchers.stopWorkerWatch();
+    await doc.stopKeepingDoctor(new doc.DoctorState('v1'));
+  } catch (e) {
+    check(false, `S-11e1: ${e.stack}`);
+  } finally {
+    await r.flushdb().catch(() => null);
+    r.disconnect();
   }
 }
 

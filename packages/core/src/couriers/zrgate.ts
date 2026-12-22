@@ -13,6 +13,10 @@
 // stays under ZR's limits whatever runs at the same time (syncs, webhooks, agents). Background reads (`low`: the parcel
 // reads of a sync, old history lines) leave a reserve for the people working, and give up (keeping what they read) rather
 // than wait long; a person's action waits its turn. ZR's own headers and Retry-After pause everybody.
+//
+// With the website and the worker as two processes (ledger S-11e1), both call ZR from the same address: they take their
+// turns from the same buckets, kept in Redis (`shareZrGate`, given by apps/server/src/zrshare.ts). One process: in its own
+// memory, as before. Redis away: each process counts alone until it answers.
 
 type Bucket = { rate: number; burst: number; tokens: number; at: number };
 
@@ -37,6 +41,21 @@ let pausedUntil = 0;
 let lowPausedUntil = 0;
 /** 429s in a row: each one waits longer (ZR: « backoff exponentiel ») */
 let strikes = 0;
+
+/** One bucket a call takes its turn from: `rate` per ms, `need`: the calls that must be left in it. */
+export type ZrTake = { key: string; rate: number; burst: number; need: number };
+/** S-11e1: the buckets and pauses shared by every process of this server. */
+export interface ZrShared {
+  /** 0: the turn is taken in every bucket; more: nothing taken, ms to wait; null: not reachable now */
+  take(takes: ZrTake[], low: boolean): Promise<number | null>;
+  /** nobody (`all`) or no background read (`low`) calls ZR for this long */
+  pause(kind: 'all' | 'low', ms: number): void;
+}
+let shared: ZrShared | null = null;
+/** Turns taken with the other process (null: this process alone, the default). */
+export function shareZrGate(s: ZrShared | null): void {
+  shared = s;
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -63,6 +82,14 @@ function keysOf(url: string, method: string, token: string): [string, { n: numbe
   return k;
 }
 
+/** A turn from this process's own buckets: 0 when taken, else the ms until each bucket has what this call needs. */
+function takeHere(keys: [string, { n: number; ms: number; burst: number }][], takes: ZrTake[], now: number): number {
+  const bs = keys.map(([k, l]) => bucket(k, l, now));
+  const wait = Math.max(0, ...bs.map((b, i) => (b.tokens >= takes[i].need ? 0 : (takes[i].need - b.tokens) / b.rate)));
+  if (!wait) for (const b of bs) b.tokens -= 1;
+  return wait;
+}
+
 /** Waits for this call's turn at ZR. `low`: a background read. Throws (status 429) when the wait would be too long. */
 export async function zrTurn(url: string, method: string, token: string, low: boolean, who: string, err: (msg: string) => Error): Promise<void> {
   const keys = keysOf(url, method, token);
@@ -71,14 +98,11 @@ export async function zrTurn(url: string, method: string, token: string, low: bo
     const now = Date.now();
     let wait = Math.max(0, pausedUntil - now, low ? lowPausedUntil - now : 0);
     if (!wait) {
-      const bs = keys.map(([k, l]) => bucket(k, l, now));
-      const need = bs.map((b, i) => (low && keys[i][0] === 'ip' ? 1 + RESERVE : 1));
-      // ms until each bucket has what this call needs (a bucket smaller than the reserve: just one)
-      wait = Math.max(0, ...bs.map((b, i) => (b.tokens >= Math.min(need[i], b.burst) ? 0 : (Math.min(need[i], b.burst) - b.tokens) / b.rate)));
-      if (!wait) {
-        for (const b of bs) b.tokens -= 1;
-        return;
-      }
+      // what each bucket must have (a bucket smaller than the reserve: what it can hold)
+      const takes = keys.map(([key, l]) => ({ key, rate: l.n / l.ms, burst: l.burst, need: Math.min(low && key === 'ip' ? 1 + RESERVE : 1, l.burst) }));
+      const asked = shared ? await shared.take(takes, low).catch(() => null) : null;
+      wait = asked ?? takeHere(keys, takes, Date.now());
+      if (!wait) return;
     }
     if (now - start + wait > (low ? LOW_MAX_WAIT : HIGH_MAX_WAIT)) throw err(`${who} : trop de demandes, réessayez dans une minute`);
     await sleep(Math.min(Math.ceil(wait) + 5, 2_000));
@@ -100,19 +124,26 @@ export function zrHeard(status: number, headers: Headers): void {
     // Retry-After, else 5 s, doubled for each 429 in a row; never more than 5 minutes (ZR's longest window)
     const ms = Math.min(300_000, Math.max(1_000, (ra ?? 5) * 1000) * 2 ** Math.min(strikes - 1, 5));
     pausedUntil = Math.max(pausedUntil, now + ms);
+    shared?.pause('all', ms);
     return;
   }
   if (status < 400) strikes = 0;
   const left = num('ratelimit-remaining');
   const reset = num('ratelimit-reset');
   if (left === null || reset === null) return;
-  const until = now + Math.min(300, Math.max(0, reset)) * 1000;
-  if (left <= 2) pausedUntil = Math.max(pausedUntil, until);
-  else if (left <= RESERVE + 5) lowPausedUntil = Math.max(lowPausedUntil, until);
+  const ms = Math.min(300, Math.max(0, reset)) * 1000;
+  if (left <= 2) {
+    pausedUntil = Math.max(pausedUntil, now + ms);
+    shared?.pause('all', ms);
+  } else if (left <= RESERVE + 5) {
+    lowPausedUntil = Math.max(lowPausedUntil, now + ms);
+    shared?.pause('low', ms);
+  }
 }
 
 /** Tests only: every bucket full again, no pause. */
 export function resetZrGate(): void {
+  shared = null;
   buckets.clear();
   pausedUntil = 0;
   lowPausedUntil = 0;

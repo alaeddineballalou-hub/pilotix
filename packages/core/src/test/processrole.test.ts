@@ -79,3 +79,15 @@ test('processrole: S-11b — the website and the worker as one (live updates, th
   assert.match(report, /watchItems\(samples, now, watch, view\)/);
   assert.match(report, /robot: robotReport\(watch\)/);
 });
+
+test('processrole: S-11e1 — ZR’s limits are one budget and a silent worker is told, wired in both processes', () => {
+  const main = read('apps/server/src/main.ts');
+  const worker = main.slice(main.indexOf('async function bootstrapWorker'), main.indexOf('async function bootstrap()'));
+  const web = main.slice(main.indexOf('async function bootstrap()'));
+  assert.match(worker, /await keepZrShared\(\);/);
+  assert.match(web, /await keepZrShared\(\);/);
+  assert.match(web, /startWorkerWatch\(app\.get\(CoreService\)\);/);
+  // unset = neither runs
+  assert.match(read('apps/server/src/zrshare.ts'), /if \(role === 'all' \|\| !redisUrl \|\| conn\) return;/);
+  assert.match(read('apps/server/src/watchers.ts'), /if \(role !== "web" \|\| !config\.redisUrl \|\| workerTimer\) return;/);
+});

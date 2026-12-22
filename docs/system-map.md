@@ -87,6 +87,10 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   waits 2 s and its old lines show again until it is back; a Redis cut on the website hides the worker's job lines
   (« Redis » is red then). Tested with two processes in `scripts/split-test.mjs`. Live with two processes only after `deploy/docker-compose.yml`
   runs a worker (the owner's yes).
+- ZR's limits and a silent worker (S-11e1): with two processes, both take their ZR turns from the same buckets in Redis
+  (`zrshare.ts`, `pilotix:zr:*`; ZR counts the server's address as one), alone in memory while Redis is away; the red
+  alerts, sent by the worker, leave from the website once the worker is silent for 20 minutes (`watchers.ts ›
+  startWorkerWatch`). Known limit: the « memory leak » warning measures the worker only. Unset = nothing of this runs.
 - Meta's and TikTok's webhooks (S-11c, `hookqueue.ts`): checked, saved in Redis (`pilotix-hooks`, one job per shop and kind),
   answered 200, then worked where the jobs run, with 10 tries over about 17 minutes for a passing failure (only what
   failed; a refusal of the core is logged and left). Dellal's answer is its own job (`pilotix-answers`, 2 s after the
