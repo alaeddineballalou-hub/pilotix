@@ -1,7 +1,8 @@
 // The secrets saved before the server had its DATA_KEY (or by an older version) are sealed at each start, in the
 // background: the control room's settings, Facebook / TikTok tokens and Turnstile secrets, then every shop's secret
-// settings, couriers' keys and notifications key (its private half). Each value is read as it is stored (its text: a sealed value is never opened here) and
-// written back only when something in it was still readable, and only if nobody changed it meanwhile.
+// settings, couriers' keys and notifications key (its private half). Each value is read as it is stored (its text: a sealed value
+// is never opened here) and written back only when something in it was still readable, and only if nobody changed it
+// meanwhile.
 // While DATA_KEY is being changed (R-11b, docs/secrets.md §1.5) the same pass seals again, with the new key, what the old
 // one sealed, and counts what is left: the old key may go only at 0.
 import type { Db } from '../db';

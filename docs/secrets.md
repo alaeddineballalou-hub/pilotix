@@ -167,8 +167,11 @@ else sed -i -e "s|^DATA_KEY=.*|DATA_KEY=$OLD|" -e "s|^DATA_KEY_OLD=.*|DATA_KEY_O
 
 - Going back to a version of Pilotix older than R-11b (22 Dec 2026): it knows only `DATA_KEY`. Safe once the Doctor said « est
   changée »; before that, the keys not yet sealed again cannot be read until the newer version is back (none is lost).
+- Going back to a version older than R-11d (22 Dec 2026): notifications still work, but that version does not move `push_keys` to
+  a new `DATA_KEY`: do not change `DATA_KEY` there, and keep `DATA_KEY_OLD` if a change is going on.
 - The copies of shops kept aside when they moved to the shared tables (schemas `moved_shop_<number>`, if any are still there: no
-  screen reads them) are not sealed again: they open only with the old key, like an older copy. To see them: `\dn moved_shop*` in `psql`.
+  screen reads them) are neither sealed nor sealed again: what was
+  sealed there opens only with the old key, like an older copy; what was saved readable (the notifications key) stays readable. To see them: `\dn moved_shop*` in `psql`.
 - A restore of an older copy: put both lines in the new `deploy/.env` (the key of that copy's date as `DATA_KEY_OLD`).
 
 ## 2. In GitHub (Settings › Secrets and variables › Actions)
@@ -314,7 +317,7 @@ The shop's administrator changes them, without a restart. What leaks is that sho
 | SMS: `secret_notify_sms`, `secret_notify_sms_sign` | Pilot Automations › Réglages |
 | AI Spy and Studio with the shop's own keys: `secret_spy_scrapecreators`, `secret_spy_searchapi`, `secret_studio_key` | the settings of each page |
 | The keys of the webhooks (`?key=`) | [webhook-keys.md](webhook-keys.md) |
-| The notifications' key pair (`push_keys`) | Made by Pilotix, no page. A new pair = every device turns its notifications on again. Its private half is kept sealed (R-11d) |
+| The notifications' key pair (`push_keys`) | Made by Pilotix, no page. A new pair = every device turns its notifications on again. Its private half is kept sealed (R-11d). « Illisible : … push_keys » in the Doctor (`DATA_KEY` lost, or not the one of the copy restored): put the right key back (§1.5). Lost for good: that shop's line of `push_keys` has to be deleted by hand (a new pair is then made by itself) and its people turn notifications on again |
 
 ## 5. Accounts that open everything
 
