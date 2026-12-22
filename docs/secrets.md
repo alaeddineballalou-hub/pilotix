@@ -145,14 +145,16 @@ fi; unset OLD
 1. Restart. A minute later, control room › Doctor: « DATA_KEY est changée » = every saved key is sealed with the new one.
    « Le changement de DATA_KEY n'est pas fini » = leave both lines; it looks again every 10 minutes. In red: the old key's
    line is wrong, or it is not the right key: correct it and restart (nothing was overwritten). Only one or two « Illisible »
-   while the couriers work: those were already broken before the change (the line names the shop and the setting): type that
-   key again on its page (§3, §4), and the red goes at the next look.
+   while the couriers work: those were already broken before the change. The line names the place (`shop_3 delivery_companies 5` = shop 3, its courier
+   number 5; `public` = the first shop): type that key again on its page (§3, §4), and the red goes at the next look. No page for
+   it (§3: gap R-11e, the pepper): the old key does not open it either, so step 4 may be done once those are the only lines left.
 2. **Wait for the next night copy** (03:15, then the off-site one within 30 minutes): it is the first one sealed with the new
    key alone. E-mails waiting to leave (about an hour at most) are then gone too.
 3. **Keep the old key for the older copies**: those made before the change open only with it (14 days on the server, longer at
    Backblaze). Until step 4, `pilotix-keys.enc` in the bucket holds both keys: download it that morning, and keep it with the
    passphrase, with its date. If the old key leaked, delete the older copies instead, once two nights of new ones are there.
-4. The Doctor still says « DATA_KEY est changée »: `sed -i '/^DATA_KEY_OLD/d' deploy/.env`, restart. Never while it says « pas fini ».
+4. The Doctor still says « DATA_KEY est changée »: `sed -i '/^DATA_KEY_OLD/d' deploy/.env`, restart. Never while it says « pas fini »
+   (but for the « Illisible » lines with no page, step 1).
 
 **Back** (any time; after step 4, first put the kept key back: a line `DATA_KEY_OLD=<the old key>` in `deploy/.env`): never the old `deploy/.env` alone, the keys are already sealed
 with the new one. The two keys the other way round, then the same steps:
