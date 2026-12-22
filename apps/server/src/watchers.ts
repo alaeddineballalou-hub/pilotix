@@ -17,7 +17,7 @@ import type { DoctorItem, DoctorLine } from "@pilotix/shared";
 import { config } from "./config";
 import type { CoreService, ShopRef } from "./core.service";
 import { checkSmtp, mailConfigured, sendMail } from "./mail";
-import { doctorState, liveVersion } from "./doctor";
+import { doctorState, doctorView, liveVersion, type DoctorState } from "./doctor";
 import { offsiteStatus } from "./offsite";
 import { walCheck } from "./walwatch";
 import type { WalCheck, WalProblem } from "@pilotix/shared";
@@ -79,6 +79,45 @@ class WatchState {
   running = false;
 }
 export const watchState = new WatchState();
+
+// ---------------------------------------------------------------- S-11b: the watch of the worker, read by the website
+/** What the worker writes with its Doctor copy (PROCESS_ROLE=worker): its last robot, outside and data checks. */
+export interface WatchCopy {
+  robot: RobotRun | null;
+  robotFailedBefore: string[];
+  outside: WatchState["outside"];
+  data: WatchState["data"];
+  runs: number;
+}
+
+export function watchCopy(w: WatchState = watchState): WatchCopy {
+  return { robot: w.robot, robotFailedBefore: [...w.robotFailedBefore], outside: w.outside, data: w.data, runs: w.runs };
+}
+
+const atOf = (x: unknown): number | null => {
+  const at = (x as { at?: unknown } | null)?.at;
+  return typeof at === "number" && Number.isFinite(at) ? at : null;
+};
+
+/** A copy read back (null: none, or not one): each part kept only when it has its time and its list. */
+export function watchFrom(copy: unknown): WatchState | null {
+  if (!copy || typeof copy !== "object") return null;
+  const c = copy as Partial<WatchCopy>;
+  const w = new WatchState();
+  if (atOf(c.robot) !== null && Array.isArray(c.robot?.steps)) w.robot = c.robot as RobotRun;
+  if (Array.isArray(c.robotFailedBefore)) w.robotFailedBefore = new Set(c.robotFailedBefore.filter((x): x is string => typeof x === "string"));
+  if (atOf(c.outside) !== null && Array.isArray(c.outside?.certs) && Array.isArray(c.outside?.links)) w.outside = c.outside as WatchState["outside"];
+  if (atOf(c.data) !== null && Array.isArray(c.data?.findings)) w.data = c.data as WatchState["data"];
+  w.runs = typeof c.runs === "number" && Number.isFinite(c.runs) ? c.runs : 0;
+  return w;
+}
+
+const lastRun = (w: WatchState) => Math.max(w.robot?.at ?? 0, w.outside?.at ?? 0, w.data?.at ?? 0);
+
+/** The website's own watch (« Lancer les tests » runs it there) or the worker's, whichever ran last. */
+export function newerWatch(own: WatchState, peer: WatchState | null): WatchState {
+  return peer && lastRun(peer) > lastRun(own) ? peer : own;
+}
 
 // called at use, never read at load: doctor.ts and this file import each other, so `liveVersion` is still undefined
 // while this file loads (« samples: version is not a function »: the early-warning measures were never saved, S-15d)
@@ -380,7 +419,9 @@ async function addSample(c: CoreService): Promise<Sample[]> {
   } catch {
     /* the database is down: the Doctor says so elsewhere */
   }
-  const browserH = doctorState
+  // S-11b: the screens' errors reach the website: with PROCESS_ROLE=web / worker, both processes' lines
+  const view = await doctorView();
+  const browserH = view
     .errors()
     .filter(
       (e) =>
@@ -394,7 +435,7 @@ async function addSample(c: CoreService): Promise<Sample[]> {
     rss: process.memoryUsage().rss,
     db: dbMb,
     // this run's errors only: what was read back after a restart (S-15a) belongs to the version before the update
-    errH: doctorState.inLast(H, "error", Date.now(), doctorState.startedAt),
+    errH: view.inLast(H, "error", Date.now(), view.startedAt),
     brH: browserH,
     ...(stat ?? {}),
   };
@@ -512,9 +553,12 @@ const STEP_LABEL: Record<string, string> = {
   "orders.create": "Créer une commande (test)",
 };
 
-export function watchItems(samples: Sample[], now = Date.now()): DoctorItem[] {
+/**
+ * `w`: the watch judged (S-11b: the worker's on the website); `view`: the Doctor lines judged (S-11b: both processes',
+ * whose start is the start of the process that takes the samples).
+ */
+export function watchItems(samples: Sample[], now = Date.now(), w: WatchState = watchState, view: DoctorState = doctorState): DoctorItem[] {
   const items: DoctorItem[] = [];
-  const w = watchState;
 
   // the test robot
   if (w.robot) {
@@ -553,7 +597,7 @@ export function watchItems(samples: Sample[], now = Date.now()): DoctorItem[] {
   } else items.push({ id: "robotWaiting", level: "info", area: "robot" });
 
   // the browser watcher (screens of every shop: errors, loops, slow actions in the last 24 h)
-  const br = doctorState
+  const br = view
     .errors(now)
     .filter((e) => e.source.startsWith("Navigateur"));
   const brErr = br.filter((e) => e.level === "error");
@@ -738,7 +782,7 @@ export function watchItems(samples: Sample[], now = Date.now()): DoctorItem[] {
   }
 
   // the early warnings
-  items.push(...judge(samples, now));
+  items.push(...judge(samples, now, view.startedAt));
   return items;
 }
 
@@ -782,6 +826,8 @@ export async function runWatch(
     if (opts.force || watchState.runs % 3 === 0 || !watchState.data)
       await runData(c).catch((e) => log.warn(`data: ${(e as Error).message}`));
     watchState.runs++;
+    // S-11b: the worker's Doctor copy is written again with this watch (the website reads it)
+    doctorState.changes++;
     await addSample(c).catch((e) =>
       log.warn(`samples: ${(e as Error).message}`),
     );
@@ -899,8 +945,8 @@ export const TITLE: Record<string, string> = {
 const alertTitle = (i: DoctorItem) => TITLE[i.id] ?? i.id;
 
 /** For the page: when the robot last ran, and each of its steps. */
-export function robotReport() {
-  const r = watchState.robot;
+export function robotReport(w: WatchState = watchState) {
+  const r = w.robot;
   return r
     ? {
         at: new Date(r.at).toISOString(),

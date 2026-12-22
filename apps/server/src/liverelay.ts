@@ -73,7 +73,9 @@ export async function wireRelay(
       Promise.resolve(onResolve(message)).catch(() => null);
     }
   });
-  await sub.subscribe(...(role === 'web' ? [LIVE_CHANNEL, DOCTOR_CMD_CHANNEL] : [DOCTOR_CMD_CHANNEL]));
+  // never awaited: with Redis away at the start the subscription waits for it (ioredis subscribes again at each
+  // reconnection) and the process starts anyway (S-11b review: the website must never hang on it)
+  Promise.resolve(sub.subscribe(...(role === 'web' ? [LIVE_CHANNEL, DOCTOR_CMD_CHANNEL] : [DOCTOR_CMD_CHANNEL]))).catch(() => null);
   return off;
 }
 
@@ -89,7 +91,8 @@ export class LiveRelay implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     const role = config.processRole;
     if (role === 'all' || !config.redisUrl) return;
-    this.pub = new IORedis(config.redisUrl, { maxRetriesPerRequest: null });
+    // a live update is a small « refresh » ping: with Redis away it is dropped, never piled up in memory
+    this.pub = new IORedis(config.redisUrl, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
     this.sub = new IORedis(config.redisUrl, { maxRetriesPerRequest: null });
     this.pub.on('error', (e) => this.log.warn(`redis (publish): ${e.message}`));
     this.sub.on('error', (e) => this.log.warn(`redis (listen): ${e.message}`));

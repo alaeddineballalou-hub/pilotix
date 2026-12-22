@@ -18,7 +18,7 @@ import { config } from './config';
 import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
 import { apiDayOf, apiDays, currentRequestId, currentRequestWho } from './apistats';
-import { readSamples, robotReport, type Sample as WatchSample, watchItems } from './watchers';
+import { newerWatch, readSamples, robotReport, type Sample as WatchSample, watchCopy, watchFrom, watchItems, watchState } from './watchers';
 import { listCuts } from './cuts';
 import { shieldGate, shieldItem } from './shields';
 import { readTrapRows, trapItem } from './trap';
@@ -217,6 +217,8 @@ export class DoctorState {
   private couriers = new Map<string, CourierSeen>();
   /** Goes up with every change: the keeper writes only when it moved. */
   changes = 0;
+  /** S-11b: in the website's combined view, the worker's last watch (robot, outside, data checks) as its copy says */
+  peerWatch: unknown = null;
   /** S-15d: the error groups of the last 30 days */
   private history = new Map<string, Hist>();
   /** S-15d: each version the server ran → when it first started it */
@@ -865,7 +867,9 @@ export async function saveDoctor(state: DoctorState = doctorState): Promise<void
   const changes = state.changes;
   if (changes === docSaved) return;
   try {
-    await docKeeper.set(docKey, JSON.stringify(state.snapshot()), 'PX', (HIST_DAYS + 1) * D);
+    // S-11b: the worker's copy also carries its last watch (robot, outside, data), which the website's Doctor shows
+    const snap = config.processRole === 'worker' ? { ...state.snapshot(), watch: watchCopy() } : state.snapshot();
+    await docKeeper.set(docKey, JSON.stringify(snap), 'PX', (HIST_DAYS + 1) * D);
     docSaved = changes;
   } catch {
     /* next minute */
@@ -923,6 +927,7 @@ export function combinedDoctor(own: DoctorState, peer: unknown, role: ProcessRol
     if (p) view.restore(p, now);
     // the website's own job lines are old ones (read back from before the switch): left out
     view.restore(withoutJobs(mine), now);
+    view.peerWatch = (p as { watch?: unknown } | null)?.watch ?? null;
   }
   return view;
 }
@@ -1133,6 +1138,8 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   const now = Date.now();
   // S-11b: this process's Doctor lines, and with PROCESS_ROLE=web / worker the other process's too (the jobs from the worker)
   const view = await doctorView(now);
+  // S-11b: the website shows the worker's watch (it runs the « doctor-watch » job), or its own if it ran later
+  const watch = newerWatch(watchState, watchFrom(view.peerWatch));
   const items: DoctorItem[] = [];
   const cores = os.cpus().length || 1;
 
@@ -1278,7 +1285,7 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   let samples: WatchSample[] = [];
   try {
     samples = await readSamples(core);
-    items.push(...watchItems(samples, now));
+    items.push(...watchItems(samples, now, watch, view));
   } catch (e) {
     doctorState.record('warn', 'Doctor', `watchers: ${(e as Error).message}`);
   }
@@ -1332,7 +1339,7 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
     history: view.history30(now).slice(0, 100),
     muted,
     ...(ts ? { turnstile: ts } : {}),
-    robot: robotReport(),
+    robot: robotReport(watch),
     // the cuts seen on people's screens, each with where the road was cut (cuts.ts)
     cuts: await listCuts(core).catch(() => []),
     // every API request's time and result, per day (S-15b): today first, the last 7 days

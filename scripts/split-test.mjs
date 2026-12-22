@@ -147,6 +147,42 @@ step('the live relay (a bus of its own)');
   check(relay.decodeLive(relay.encodeLive(5, { type: 'stock', id: 2 }))?.e.id === 2, 'an update read back as written');
 }
 
+step('the worker’s watch and the screens’ errors, judged from both (S-11b review)');
+{
+  const watchers = require(join(ROOT, 'apps/server/dist/watchers.js'));
+  const now = Date.now() + 1000;
+  // the worker's robot failed the same step twice in a row: red on the worker, and on the website through the copy
+  const robot = { at: now - MIN, shop: 'demo', steps: [{ name: 'orders.counts', ok: false, ms: 10, error: 'boom' }] };
+  const copy = { robot, robotFailedBefore: ['orders.counts'], outside: null, data: null, runs: 4 };
+  const worker = new doc.DoctorState('v1', { startedAt: now - 40 * MIN });
+  const snap = { ...worker.snapshot(now), watch: copy };
+  const web = new doc.DoctorState('v1');
+  web.record('error', 'Navigateur (écran)', 'Boucle : the list asks again and again');
+  const v = doc.combinedDoctor(web, JSON.parse(JSON.stringify(snap)), 'web', now);
+  const w = watchers.newerWatch(watchers.watchState, watchers.watchFrom(v.peerWatch));
+  const items = watchers.watchItems([], now, w, v);
+  const rob = items.find((i) => i.id === 'robot');
+  check(rob?.level === 'bad', 'website: the worker’s robot broken twice is red (not « waiting »)', items.map((i) => [i.id, i.level]));
+  check(watchers.robotReport(w)?.shop === 'demo', 'website: the robot’s report is the worker’s');
+  check(!items.some((i) => i.id === 'robotWaiting'), 'website: no « robot waiting » once the worker ran it');
+  // the worker's own watch judges the website's screen errors: the loop is red there too (its alert e-mail)
+  const wv = doc.combinedDoctor(worker, web.snapshot(now), 'worker', now);
+  const br = watchers.watchItems([], now, watchers.watchFrom(copy), wv).find((i) => i.id === 'browser');
+  check(br?.level === 'bad', 'worker: a loop on a screen of the website is red in its watch', br);
+  // a website that ran « Lancer les tests » after the worker shows its own
+  const own = watchers.watchFrom({ ...copy, robot: { ...robot, at: now, steps: [{ name: 'orders.counts', ok: true, ms: 5 }] } });
+  check(watchers.newerWatch(own, watchers.watchFrom(copy)) === own, 'the watch that ran last is shown');
+  check(watchers.watchFrom(null) === null && watchers.watchFrom({ robot: { at: 'x' } }).robot === null, 'a missing or malformed watch copy is left out');
+}
+
+step('the relay never holds the start (Redis away)');
+{
+  const stuck = { publish: async () => 1, subscribe: () => new Promise(() => {}), on() {} };
+  const fake = { onLive: () => () => true, emitLive() {} };
+  const started = await Promise.race([relay.wireRelay(fake, 'web', stuck, stuck).then(() => true), sleep(500).then(() => false)]);
+  check(started, 'a subscription that never answers does not stop the website from starting');
+}
+
 // ---------------------------------------------------------------- 2. two processes
 if (!process.env.REDIS_URL || !process.env.DATABASE_URL) {
   console.log('(no REDIS_URL / DATABASE_URL: the two-process part is skipped)');

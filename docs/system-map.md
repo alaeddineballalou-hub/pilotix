@@ -82,7 +82,10 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   Redis `pilotix:live` and the website gives it to its screens (Socket.IO); each Doctor reads the other's copy (the
   worker writes its own every 10 s) and judges from both: the jobs, failed runs and courier sync from the worker, the
   errors of both; « Résolu » goes to the other process on `pilotix:doctor:cmd`. Unset = nothing of this runs.
-  Tested with two processes in `scripts/split-test.mjs`. Live with two processes only after `deploy/docker-compose.yml`
+  The worker's copy also carries its last watch (robot, outside and data checks), shown by the website's Doctor; the
+  screens' errors and the early warnings are judged from both. Known limits: a « Résolu » while the worker is stopped
+  waits 2 s and its old lines show again until it is back; a Redis cut on the website hides the worker's job lines
+  (« Redis » is red then). Tested with two processes in `scripts/split-test.mjs`. Live with two processes only after `deploy/docker-compose.yml`
   runs a worker (the owner's yes).
 - Shops are processed in parallel (`JOB_SHOPS_PARALLEL`).
 - Demo shops, sleeping shops (`JOB_SLEEP_DAYS`) and shops whose plan lacks the job's feature are skipped (the

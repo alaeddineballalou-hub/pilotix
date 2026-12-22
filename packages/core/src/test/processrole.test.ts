@@ -71,4 +71,11 @@ test('processrole: S-11b — the website and the worker as one (live updates, th
   // unset: the view is this process's own state, exactly as before
   assert.match(doctor, /if \(role === 'all'\) return doctorState;/);
   assert.match(doctor, /if \(role === 'all'\) return own;/);
+  // the watch (robot, outside, data, the screens' errors, the early warnings) judges from both too
+  const watchers = read('apps/server/src/watchers.ts');
+  assert.ok(!/doctorState\s*\.errors\(/.test(watchers), 'watchers.ts reads one process’s errors');
+  assert.match(watchers, /const view = await doctorView\(\);/);
+  assert.match(watchers, /items\.push\(\.\.\.judge\(samples, now, view\.startedAt\)\);/);
+  assert.match(report, /watchItems\(samples, now, watch, view\)/);
+  assert.match(report, /robot: robotReport\(watch\)/);
 });
