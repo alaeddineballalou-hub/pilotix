@@ -33,6 +33,8 @@ export function serviceOf(url: string, who = ''): string {
   if (who === 'WhatsApp') return `${host}:whatsapp`;
   if (/\/messages$/.test(u.pathname)) return `${host}:messages`;
   if (/\/events$/.test(u.pathname)) return `${host}:events`;
+  // (old chats read again: big inboxes time out by themselves)
+  if (/\/conversations$/.test(u.pathname)) return `${host}:chats`;
   return host;
 }
 

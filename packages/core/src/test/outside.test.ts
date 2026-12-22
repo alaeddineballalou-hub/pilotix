@@ -33,6 +33,7 @@ test('each use of Meta is counted apart: a slow reading of the ads never holds a
   assert.equal(serviceOf(`${G}/me/messages?access_token=x`, 'Messenger'), 'graph.facebook.com:messages');
   assert.equal(serviceOf(`${G}/123/messages`, 'WhatsApp'), 'graph.facebook.com:whatsapp');
   assert.equal(serviceOf('https://api.sms-gate.app/3rdparty/v1/messages', 'SMS Gateway'), 'api.sms-gate.app');
+  assert.equal(serviceOf(`${G}/123/conversations?platform=instagram`, 'Instagram'), 'graph.facebook.com:chats');
   assert.equal(serviceOf('https://docs.google.com/spreadsheets/d/x', 'Google Sheets'), 'docs.google.com');
 });
 
@@ -97,4 +98,25 @@ test('a sale’s event not sent because Meta is down is said « not asked », ne
   assert.equal(calls, 5);
   assert.ok(notAsked(e));
   assert.match(e.message, /^Meta injoignable, nouvel essai/);
+});
+
+test('Meta stopped: a lead from its webhook is still read, the page key made from the ads key included', async () => {
+  const lead: any = { db: { query: async (sql: string, p: any[] = []) => {
+    const all = sql + JSON.stringify(p);
+    if (/secret_meta_token/.test(all)) return [{ value: 'ADS' }];
+    if (/secret_dellal_page_token/.test(all)) return [{ value: 'OLD' }];
+    if (/settings/.test(sql)) return [{ value: { messengerPageId: '1029384756' }, v: '1029384756', id: '1029384756' }];
+    return [];
+  } }, now: () => now };
+  const keys: string[] = [];
+  globalThis.fetch = ((u: any) => {
+    const q = new URL(String(u)).searchParams;
+    if (q.get('fields') === 'access_token') return json(200, { access_token: 'FROM_ADS' });
+    keys.push(String(q.get('access_token')));
+    return q.get('access_token') === 'FROM_ADS' ? json(200, { id: '77', field_data: [{ name: 'full_name', values: ['Amina'] }] }) : json(400, { error: { code: 200, message: 'Requires leads_retrieval permission' } });
+  }) as any;
+  down('graph.facebook.com');
+  const r: any = await runDellal('lead', { leadgenId: '77' }, lead);
+  assert.equal(r.id, '77');
+  assert.equal(keys[0], 'FROM_ADS');
 });

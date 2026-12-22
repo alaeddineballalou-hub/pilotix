@@ -341,7 +341,7 @@ async function cmPrivate(ctx: Ctx, a: CmArgs) {
 async function cmHide(ctx: Ctx, a: CmArgs) {
   if (a.channel === 'tiktok') throw new AppError('bad_request', 'TikTok : masquer un commentaire arrive bientôt.');
   const token = await pageToken(ctx);
-  await postJson(`${GRAPH}/${enc(String(a.commentId))}?access_token=${enc(token)}`, a.channel === 'instagram' ? { hide: !!a.hidden } : { is_hidden: !!a.hidden }, {}, a.channel === 'instagram' ? 'Instagram' : 'Facebook');
+  await postNow(`${GRAPH}/${enc(String(a.commentId))}?access_token=${enc(token)}`, a.channel === 'instagram' ? { hide: !!a.hidden } : { is_hidden: !!a.hidden }, {}, a.channel === 'instagram' ? 'Instagram' : 'Facebook');
   return { ok: true };
 }
 
@@ -497,7 +497,7 @@ async function pageKeyFromAds(adsKey: string, pageId: string): Promise<string | 
   const k = `${createHash('sha256').update(adsKey).digest('hex').slice(0, 16)}:${pageId}`;
   const hit = leadKeyCache.get(k);
   if (hit && Date.now() - hit.at < LEAD_KEY_MS) return hit.token;
-  const r: any = await postJson(`${GRAPH}/${enc(pageId)}?fields=access_token&access_token=${enc(adsKey)}`, null, {}, 'Facebook', 'GET').catch(() => null);
+  const r: any = await postJson(`${GRAPH}/${enc(pageId)}?fields=access_token&access_token=${enc(adsKey)}`, null, {}, 'Facebook', 'GET', 30_000, false, true).catch(() => null);
   const token = typeof r?.access_token === 'string' && r.access_token ? String(r.access_token) : null;
   if (token) leadKeyCache.set(k, { token, at: Date.now() });
   return token;
@@ -542,7 +542,7 @@ async function leadForms(ctx: Ctx, a: { pageId?: string | null }): Promise<MetaF
   return withLeadKey(ctx, pageId, async (token) => (await graphPages(`${GRAPH}/${enc(pageId)}/leadgen_forms?fields=${FORM_FIELDS}&limit=100&access_token=${enc(token)}`, 5)).map(toMetaForm));
 }
 async function leadForm(ctx: Ctx, a: { formId: string }): Promise<MetaForm> {
-  return withLeadKey(ctx, null, async (token) => toMetaForm(await postJson(`${GRAPH}/${enc(String(a.formId))}?fields=${FORM_FIELDS}&access_token=${enc(token)}`, null, {}, 'Facebook', 'GET')));
+  return withLeadKey(ctx, null, async (token) => toMetaForm(await postJson(`${GRAPH}/${enc(String(a.formId))}?fields=${FORM_FIELDS}&access_token=${enc(token)}`, null, {}, 'Facebook', 'GET', 30_000, false, true)));
 }
 /** A form's leads since a moment (unix seconds): the safety net. */
 async function formLeads(ctx: Ctx, a: { formId: string; since: number }): Promise<MetaLead[]> {
@@ -1446,7 +1446,7 @@ async function transcribe(ctx: Ctx, a: VoiceArgs): Promise<VoiceResult> {
   if (a.media?.id) {
     const token = await dellalSecret(ctx.db, 'waToken');
     if (!token) return { ok: false, error: 'no_whatsapp_token' };
-    const info = await postJson(`${GRAPH}/${enc(a.media.id)}`, null, { Authorization: `Bearer ${token}` }, 'WhatsApp', 'GET', 20_000).catch((e) => ({ error: String(e?.message ?? e) }));
+    const info = await postJson(`${GRAPH}/${enc(a.media.id)}`, null, { Authorization: `Bearer ${token}` }, 'WhatsApp', 'GET', 20_000, false, true).catch((e) => ({ error: String(e?.message ?? e) }));
     if (!info?.url) return { ok: false, error: String(info?.error ?? 'no_media').slice(0, 200) };
     got = await fetchAudio(String(info.url), { Authorization: `Bearer ${token}` });
     if (!('error' in got) && !got.mime && info.mime_type) got.mime = String(info.mime_type);
@@ -1622,7 +1622,7 @@ async function readMedia(ctx: Ctx, a: MediaArgs): Promise<{ ok: true; mime: stri
   if (a.media?.id) {
     const token = await dellalSecret(ctx.db, 'waToken');
     if (!token) return { ok: false, error: 'no_whatsapp_token' };
-    const info = await postJson(`${GRAPH}/${enc(a.media.id)}`, null, { Authorization: `Bearer ${token}` }, 'WhatsApp', 'GET', 20_000).catch((e) => ({ error: String(e?.message ?? e) }));
+    const info = await postJson(`${GRAPH}/${enc(a.media.id)}`, null, { Authorization: `Bearer ${token}` }, 'WhatsApp', 'GET', 20_000, false, true).catch((e) => ({ error: String(e?.message ?? e) }));
     if (!info?.url) return { ok: false, error: String(info?.error ?? 'no_media').slice(0, 200) };
     got = await fetchBytes(String(info.url), { Authorization: `Bearer ${token}` }, PHOTO_FETCH_MAX);
   } else if (a.media?.url) {
