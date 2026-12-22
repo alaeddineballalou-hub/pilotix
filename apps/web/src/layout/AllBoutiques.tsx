@@ -14,6 +14,7 @@ import { useSession } from '../lib/session';
 import { allOnRaw, initAll, keptShops, pingAll, setAllOn, setShopFilter, subscribeAll } from '../lib/allMode';
 import { store } from '../lib/store';
 import { BoutiqueLogo, useBoutiques } from './Boutiques';
+import { DateFilters } from '../ui/filters';
 
 // ---------------------------------------------------------------- on / off, and the boutiques kept (lib/allMode.ts)
 export { setAllOn, setShopFilter };
@@ -375,18 +376,7 @@ export function AllFields({ f, set, show, agentKind = 'conf', reasonOf }: { f: A
             ))}
           </>
         ))}
-      {show.includes('dates') && (
-        <>
-          <label className="field more-f">
-            <span className="lab">{t('filters.from')}</span>
-            <input type="date" value={f.from} max={f.to || undefined} onChange={(e) => set({ from: e.target.value })} />
-          </label>
-          <label className="field more-f">
-            <span className="lab">{t('filters.to')}</span>
-            <input type="date" value={f.to} min={f.from || undefined} onChange={(e) => set({ to: e.target.value })} />
-          </label>
-        </>
-      )}
+      {show.includes('dates') && <DateFilters from={f.from} to={f.to} onChange={(v) => set(v)} />}
     </>
   );
 }

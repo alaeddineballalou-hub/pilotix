@@ -17,7 +17,7 @@ import { SellerScope, useSeller } from '../../lib/seller';
 import { useSession } from '../../lib/session';
 import { ErrorBox, Icon, Kpis, Loading, Trend } from '../../ui/kit';
 import { useBoardPeriod } from '../dashboard/board/Board';
-import { Avatar, DayChart, PeriodChips } from '../dashboard/board/parts';
+import { Avatar, DayChart, PeriodDates } from '../dashboard/board/parts';
 import { confTone, delivTone, KpiBox } from '../dashboard/util';
 import type { PageProps } from '../registry';
 import { NoPlanAlert } from '../caisse/NoPlanAlert';
@@ -65,7 +65,7 @@ function Head({ title, per }: { title: string; per: ReturnType<typeof useBoardPe
         <h2>{title}</h2>
         <p className="tb-cap">{dayRange(per.range.from, per.range.to)}</p>
       </div>
-      <PeriodChips value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
+      <PeriodDates inline value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
     </header>
   );
 }

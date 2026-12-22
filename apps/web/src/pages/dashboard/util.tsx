@@ -1,6 +1,7 @@
 // Helpers shared by the Accueil and Dashboard pages (stats feature).
 import type { Tone } from '@pilotix/shared';
 import { ReactNode, useState } from 'react';
+import { shortcutDays } from '../../lib/days';
 import { periodRange, Period } from '../../lib/format';
 import { store } from '../../lib/store';
 import { Help, KpiBody } from '../../ui/kit';
@@ -23,10 +24,8 @@ export function rangeOf(p: AnyPeriod, custom?: { from: string; to: string }): { 
     return { from: new Date(Math.min(a, b - DAY)).toISOString(), to: new Date(Math.max(b, a + DAY)).toISOString() };
   }
   if (p === 'week' || p === 'lastweek') {
-    const today = dayStart(ymd(Date.now()));
-    const dow = new Date(today + ALG).getUTCDay(); // 0 = Sunday (the Algerian working week starts on Sunday)
-    const start = today - dow * DAY - (p === 'lastweek' ? 7 * DAY : 0);
-    return { from: new Date(start).toISOString(), to: new Date(p === 'lastweek' ? start + 7 * DAY : today + DAY).toISOString() };
+    const d = shortcutDays(p === 'week' ? 'thisweek' : 'lastweek');
+    return { from: new Date(dayStart(d.from)).toISOString(), to: new Date(dayStart(d.to) + DAY).toISOString() };
   }
   return periodRange((p === 'custom' ? '7d' : p) as Period);
 }

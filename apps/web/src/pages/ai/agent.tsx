@@ -7,6 +7,7 @@ import { ReactNode, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Help, Icon } from '../../ui/kit';
 import './ai.css';
+import { LastDays } from '../../ui/DateRange';
 
 /** A row that scrolls sideways: says which side hides more of it (data-more="l r"), for the faded edges. */
 export function useEdges<T extends HTMLElement>(deps: unknown[] = []) {
@@ -185,15 +186,7 @@ export function SearchBox({ value, onChange, placeholder }: { value: string; onC
 /** 24 h · 7 d · 30 d · 90 d */
 export function PeriodSwitch({ value, onChange }: { value: number; onChange: (d: number) => void }) {
   const { t } = useTranslation();
-  return (
-    <div className="ai-seg" role="radiogroup" aria-label={t('ai.period')}>
-      {[1, 7, 30, 90].map((d) => (
-        <button key={d} type="button" role="radio" aria-checked={value === d} className={value === d ? 'on' : ''} title={t('ai.periodLong', { count: d })} onClick={() => onChange(d)}>
-          {t(`ai.periodShort.${d}`)}
-        </button>
-      ))}
-    </div>
-  );
+  return <LastDays value={value} options={[1, 7, 30, 90].map((d) => ({ d, label: t('ai.periodLong', { count: d }) }))} onChange={onChange} />;
 }
 
 /** The settings' save button, kept at the bottom of the screen; it says when something is not saved yet. */

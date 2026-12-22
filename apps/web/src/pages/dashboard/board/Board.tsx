@@ -12,7 +12,7 @@ import { ErrorBox, Help, Icon, Loading } from '../../../ui/kit';
 import { Sheet } from '../../../ui/Sheet';
 import { AnyPeriod, inputsOf, rangeOf, useStored } from '../util';
 import { AreaDef, AreaKey, AREAS, coachOf, fmt, outOf, teamRef, toneOf, Vals } from './defs';
-import { Avatar, BCard, DayChart, Meter, NowList, PeriodChips, ReasonBars, TrendChip } from './parts';
+import { Avatar, BCard, DayChart, Meter, NowList, PeriodDates, ReasonBars, TrendChip } from './parts';
 import './board.css';
 
 type BoardData = Out<'stats.board'>;
@@ -65,7 +65,7 @@ export function Board({ area, extra, range, compact }: { area: AreaKey; extra?: 
             </p>
           )}
         </div>
-        <PeriodChips value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
+        <PeriodDates inline value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
         {showTeams && b && (
           <div className="tb-teams" role="radiogroup" aria-label={t('dashboard.teams.team')}>
             <button type="button" role="radio" aria-checked={!b.teamId} className={!b.teamId ? 'on' : ''} onClick={() => setTeamId('')}>

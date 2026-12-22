@@ -9,6 +9,7 @@ import { useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import './pipeline.css';
+import { LastDays } from '../../ui/DateRange';
 
 const PERIODS = [1, 7, 30] as const;
 
@@ -39,13 +40,7 @@ export function ServicesHome() {
           <p className="ldf-sub">{t('leadsflow.home.sub')}</p>
         </div>
         <div className="ldf-home-tools">
-          <div className="ldf-chips" role="radiogroup" aria-label={t('leadsflow.home.period')}>
-            {PERIODS.map((d) => (
-              <button key={d} type="button" role="radio" aria-checked={days === d} className={`ldf-chip ${days === d ? 'on' : ''}`} onClick={() => setDays(d)}>
-                {t(`leadsflow.home.p${d}`)}
-              </button>
-            ))}
-          </div>
+          <LastDays value={days} options={PERIODS.map((d) => ({ d, label: t(`leadsflow.home.p${d}`) }))} onChange={setDays} />
         </div>
       </div>
       {q.error ? (

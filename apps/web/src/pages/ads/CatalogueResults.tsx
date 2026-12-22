@@ -13,6 +13,7 @@ import { useSession } from '../../lib/session';
 import { Axis, DateLabels, shortDayIn, ticksFor, useBox, useLoc } from '../../ui/chart';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
+import { LastDays } from '../../ui/DateRange';
 
 type Days = 7 | 30 | 0;
 type Res = Out<'metacatalog.results'>;
@@ -109,12 +110,8 @@ function Period({ value, onChange }: { value: Days; onChange: (d: Days) => void 
     [0, t('metacatalog.res.all')],
   ];
   return (
-    <div className="lf-chips ct-period" role="group" aria-label={t('metacatalog.res.period')}>
-      {items.map(([d, label]) => (
-        <button key={d} type="button" className="lf-chip" aria-pressed={value === d} onClick={() => onChange(d)}>
-          {label}
-        </button>
-      ))}
+    <div className="ct-period">
+      <LastDays value={value} options={items.map(([d, label]) => ({ d, label }))} onChange={onChange} />
     </div>
   );
 }

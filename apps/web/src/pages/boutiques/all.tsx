@@ -27,7 +27,7 @@ import { toast } from '../../ui/toast';
 import { allCount, AllF, AllFields, AllKey, allScope, BoutiqueChips, BoutiqueTag, setAllOn, StackLogo, useAllFilters, useAllMode, useAllOptions, useShopFilter } from '../../layout/AllBoutiques';
 import { BoutiqueLogo } from '../../layout/Boutiques';
 import { AllConfirmation, AllScope, AllSuivi } from '../agency/work';
-import { PeriodChips } from '../dashboard/board/parts';
+import { PeriodDates } from '../dashboard/board/parts';
 import { useBoardPeriod } from '../dashboard/board/Board';
 import { delivTone, KpiBox, prevRangeOf } from '../dashboard/util';
 import { itemsLine, useDebounced } from '../depot/OrderList';
@@ -129,7 +129,7 @@ export function BoutiquesHome({ dash }: { dash?: boolean }) {
             <span className="tb-capvs"> · {vs}</span>
           </p>
         </div>
-        <PeriodChips value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
+        <PeriodDates inline value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
       </header>
       <BoutiqueChips />
       <section className="card hm-now">

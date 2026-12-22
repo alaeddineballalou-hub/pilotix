@@ -12,6 +12,7 @@ import { Card, Empty, ErrorBox, Field, Icon, Kpi, Kpis, Loading, Tabs } from '..
 import type { PageProps } from '../registry';
 import { ACCOUNT_LIMITS, SHOP_PAGES_LIMITS } from '@pilotix/shared';
 import './referral.css';
+import { LastDays } from '../../ui/DateRange';
 
 export function Parrainage({ sub }: PageProps) {
   const { session } = useSession();
@@ -514,11 +515,7 @@ function PromoStats() {
   return (
     <>
       <div className="row rf-days">
-        {[7, 30, 90].map((d) => (
-          <button key={d} type="button" className={`btn small${days === d ? ' primary' : ''}`} onClick={() => setDays(d)}>
-            {t('referral.promo.days_n', { n: d })}
-          </button>
-        ))}
+        <LastDays value={days} options={[7, 30, 90].map((d) => ({ d, label: t('referral.promo.days_n', { n: d }) }))} onChange={setDays} />
       </div>
       <Kpis>
         <Kpi label={t('referral.promo.kSent')} value={n(s.sent)} icon="send" />

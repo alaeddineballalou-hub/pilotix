@@ -75,7 +75,7 @@ export function DeliveryStats({scope}:{scope?:Record<string,unknown>}={}){
   const rate=(v:number)=>percent(v,t.done);
   const setPeriod=(p:Pick<Kf,'per'|'from'|'to'>)=>{setKf(v=>({...v,...p}));setFilters({product:'',company:'',team:''});};
   return <section className="card px-st px-cf px-ds"><div className="px-sx">
-    <div className="px-sx-fb"><DateRange custom kf={kf} onChange={setPeriod}/>
+    <div className="px-sx-fb"><DateRange kf={kf} onChange={setPeriod}/>
       {groups.map(g=><select key={g} className="px-sx-pill" aria-label={labels[g]} value={filters[g]} onChange={e=>setFilters(x=>({...x,[g]:e.target.value}))}><option value="">{g==='product'?'Tous les produits':g==='company'?'Toutes les sociétés':'Toutes les équipes'}</option>{choices(g).map(x=><option key={x.key} value={x.key}>{x.name}</option>)}</select>)}
     </div>
     {q.error?<ErrorBox error={q.error} onRetry={()=>q.refetch()}/>:!q.data?<Loading/>:<>

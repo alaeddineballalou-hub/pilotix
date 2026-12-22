@@ -21,11 +21,6 @@
 .if-warn .bji { flex: none; width: 18px; height: 18px; margin-top: 1px; }
 
 /* the period and the four numbers */
-.if-period { display: inline-flex; align-self: flex-start; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface); box-shadow: var(--lf-shadow); }
-html[data-theme="dark"] .if-period { border: 1px solid var(--line); }
-.if-period button { height: 34px; min-width: 52px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--c-muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-.if-period button.on { background: var(--lf-on-bg); color: var(--lf-on-ink); }
-.if-period button:focus-visible { outline: 2px solid var(--c-accent-2, #F28B1E); outline-offset: 2px; }
 .if-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .if-tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 18px; background: var(--surface); box-shadow: var(--lf-shadow); }
 html[data-theme="dark"] .if-tile { border: 1px solid var(--line); }

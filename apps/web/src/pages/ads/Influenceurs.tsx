@@ -16,6 +16,7 @@ import { Modal } from '../../ui/modal';
 import type { PageProps } from '../registry';
 import './formulaires.css';
 import './influenceurs.css';
+import { LastDays } from '../../ui/DateRange';
 
 type Board = Out<'partners.board'>;
 type Partner = Board['partners'][number];
@@ -75,12 +76,8 @@ export function Influenceurs() {
           </div>
         )}
 
-        <div className="if-period" role="radiogroup" aria-label={t('partners.period.label')}>
-          {([7, 30, 90, 0] as Days[]).map((d) => (
-            <button key={d} type="button" role="radio" aria-checked={days === d} className={days === d ? 'on' : ''} onClick={() => setDays(d)}>
-              {d ? t(`partners.period.d${d}`) : t('partners.period.all')}
-            </button>
-          ))}
+        <div className="if-period">
+          <LastDays value={days} options={([7, 30, 90, 0] as Days[]).map((d) => ({ d, label: d ? t(`partners.period.d${d}`) : t('partners.period.all') }))} onChange={setDays} />
         </div>
         <div className="if-tiles">
           <Tile icon="handshake" label={t('partners.tile.partners')} value={n(b.partners.length)} sub={t('partners.tile.partnersSub', { ok: tt.approved, wait: tt.waiting })} />

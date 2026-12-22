@@ -50,6 +50,7 @@ import { AlertPanel, ClairCards, ClairCounters, ClairTable, clairKey, GiveBar, H
 import { assignPicks, type AssignTo } from '../../ui/assignOptions';
 import { PickBar, PickToggle } from '../confirmation/PhoneList';
 import { FaultSheet } from '../faults/FaultSheet';
+import { DateFilter } from '../../ui/DateRange';
 
 const LIST_TABS = ['enlivraison', 'alertes', 'alertes_new', 'alertes_encours', 'erreurs', 'resolus', 'traites', 'bloques', 'livres', 'annules', 'swap', 'held'] as const;
 /** the alert lists: all of them, the new ones (nobody acted yet), the ones in progress */
@@ -622,7 +623,7 @@ function SuiviFilters({ f, set, combined }: { f: SuiviF; set: (patch: Partial<Su
   const { session, has } = useSession();
   const [open, setOpen] = useState(false);
   const boss = managesAgents(session);
-  const on = (Object.keys(NO_SF) as (keyof SuiviF)[]).filter((k) => k !== 'q' && f[k]).length;
+  const on = (Object.keys(NO_SF) as (keyof SuiviF)[]).filter((k) => k !== 'q' && k !== 'to' && f[k]).length;
   return (
     <div className={`filters px-sv-f${open ? ' open' : ''}`}>
       <label className="field search-f">
@@ -671,7 +672,7 @@ function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<
   const boss = managesAgents(session) || !!session?.profile.agencyLead;
   const opts = useFilterOptions();
   const sellers = useSellersOptions(!!all)?.boutiques ?? [];
-  const inPanel: (keyof SuiviF)[] = phone ? ['fagent', 'fmanager', 'product', 'variant', 'company', 'livreur', 'wilaya', 'from', 'to'] : ['fagent', 'fmanager', 'variant', 'company', 'livreur'];
+  const inPanel: (keyof SuiviF)[] = phone ? ['fagent', 'fmanager', 'product', 'variant', 'company', 'livreur', 'wilaya', 'from'] : ['fagent', 'fmanager', 'variant', 'company', 'livreur'];
   const on = inPanel.filter((k) => f[k]).length;
   const anyOn = (Object.keys(NO_SF) as (keyof SuiviF)[]).some((k) => k !== 'q' && f[k]);
   const [pSeller, pId] = f.product.split(':');
@@ -713,12 +714,7 @@ function ClairFilters({ f, set, phone, all }: { f: SuiviF; set: (patch: Partial<
                   </option>
                 ))}
           </select>
-          <span className="svc-fd">
-            <Icon name="calendar" />
-            <input type="date" aria-label={t('filters.from')} title={t('filters.from')} value={f.from} max={f.to || undefined} onChange={(e) => set({ from: e.target.value })} />
-            <span aria-hidden="true">→</span>
-            <input type="date" aria-label={t('filters.to')} title={t('filters.to')} value={f.to} min={f.from || undefined} onChange={(e) => set({ to: e.target.value })} />
-          </span>
+          <DateFilter inline from={f.from} to={f.to} onChange={(v) => set(v)} />
         </>
       )}
       <span className="svc-fmore">

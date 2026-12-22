@@ -1,18 +1,22 @@
 // SAV › Statistiques: tickets counted on their own (never mixed with orders): tickets, their parcels and their money.
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { da, dur, n, Period, periodRange } from '../../lib/format';
+import { da, dur, n } from '../../lib/format';
 import { useRpc } from '../../lib/query';
-import { Empty, ErrorBox, Help, Icon, Kpi, Kpis, Loading, PeriodSelect } from '../../ui/kit';
+import { Empty, ErrorBox, Help, Icon, Kpi, Kpis, Loading } from '../../ui/kit';
 import { FACES, SatBadge } from './PhoneSav';
 import { Responsible } from '../faults/Responsible';
+import { DateRange, type Shortcut, shortcutDays, SHORTCUTS_ROLLING } from '../../ui/DateRange';
+import { dayIso } from '../../ui/filters';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)} %`);
 
 export function SavStats() {
   const { t } = useTranslation();
-  const [p, setP] = useState<Period>('30d');
-  const q = useRpc('sav.stats', periodRange(p));
+  const [p, setP] = useState<Shortcut | 'custom'>('30d');
+  const [days, setDays] = useState(() => shortcutDays('30d'));
+  const range = { from: dayIso(days.from), to: dayIso(days.to, true) };
+  const q = useRpc('sav.stats', range);
   const s = q.data;
   return (
     <div className="card">
@@ -21,7 +25,7 @@ export function SavStats() {
           {t('sav.st.title')}
           <Help text={t('sav.st.help')} label={t('sav.st.title')} />
         </h2>
-        <PeriodSelect value={p} onChange={(v) => setP(v as Period)} />
+        <DateRange inline days={days} period={p} shortcuts={SHORTCUTS_ROLLING.map((k) => ({ k, label: t(`dates.${k}`) }))} onShortcut={(k) => (setP(k), setDays(shortcutDays(k)))} onDays={(d) => (setP('custom'), setDays(d))} />
       </div>
       {q.isLoading ? (
         <Loading />
@@ -62,7 +66,7 @@ export function SavStats() {
             <Breakdown title={t('sav.st.byKind')} rows={s.byKind.map((r) => ({ label: r.key === 'none' ? t('sav.st.noExchange') : t(`sav.kind.${r.key}`), n: r.n }))} />
           </div>
           {/* « Erreur de qui ? » of the period's tickets, team by team (the admins, the seller and the managers only) */}
-          <Responsible range={periodRange(p)} label={null} moment="sav" />
+          <Responsible range={range} label={null} moment="sav" />
           <h3 style={{ margin: '6px 0 0' }}>{t('sav.st.byCompany')}</h3>
           {!s.companies.length ? (
             <Empty>{t('sav.st.noParcel')}</Empty>

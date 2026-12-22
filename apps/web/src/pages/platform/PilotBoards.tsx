@@ -11,6 +11,7 @@ import { usePilotRpc } from './pilotDemo';
 import { AdsCard, HoursCard, SpeedCard } from './PilotInsights';
 import { DateLabels, shortDayIn, ticksFor, Axis, useBox, useLoc } from '../../ui/chart';
 import { Card, ErrorBox, Loading, Tabs } from '../../ui/kit';
+import { LastDays } from '../../ui/DateRange';
 
 export type BoardDays = 7 | 30 | 90;
 type Dellal = POut<'p.dellal.board'>;
@@ -91,7 +92,7 @@ export function BoardBar({
   const { t } = useTranslation();
   return (
     <div className="pb-bar" aria-busy={busy}>
-      <Tabs value={String(days)} onChange={(v) => onDays(Number(v) as BoardDays)} items={([7, 30, 90] as const).map((d) => ({ value: String(d), label: t('platform.pilot.board.days', { days: d }) }))} />
+      <LastDays value={days} options={([7, 30, 90] as const).map((d) => ({ d, label: t('platform.pilot.board.days', { days: d }) }))} onChange={onDays} />
       <select className="pb-sel" value={shopId ?? ''} onChange={(e) => onShop(e.target.value ? Number(e.target.value) : null)} aria-label={t('platform.pilot.board.shop')}>
         <option value="">{t('platform.pilot.board.allShops', { n: shops.length })}</option>
         {shops.map((s) => (

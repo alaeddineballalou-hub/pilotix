@@ -5,7 +5,7 @@ import { da, when, wilaya } from '../../lib/format';
 import { useAgentName } from '../../lib/agentName';
 import { openOrder, openOrderForm } from '../../lib/modals';
 import { useRpc } from '../../lib/query';
-import { agencyPick, useAgentPicks } from '../../ui/filters';
+import { agencyPick, DateFilters, useAgentPicks } from '../../ui/filters';
 import { Empty, ErrorBox, Icon, Loading, Pager, StatusBadge } from '../../ui/kit';
 import { PhoneOf } from '../../ui/PhoneOf';
 import { ClaimsPanel } from './Claims';
@@ -249,14 +249,7 @@ function SearchOrders() {
               </select>
             </label>
           )}
-          <label className="field">
-            <span className="lab">{t('common.from')}</span>
-            <input type="date" value={f.from} onChange={set('from')} />
-          </label>
-          <label className="field">
-            <span className="lab">{t('common.to')}</span>
-            <input type="date" value={f.to} onChange={set('to')} />
-          </label>
+          <DateFilters from={f.from} to={f.to} onChange={(v) => (setF({ ...f, ...v }), setPage(1))} />
         </div>
         {list.isLoading ? (
           <Loading />

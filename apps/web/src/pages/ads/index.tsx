@@ -10,7 +10,7 @@ import { useSession } from '../../lib/session';
 import { store } from '../../lib/store';
 import { useAdsAccount } from './account';
 import { useCompare } from './compare';
-import { DateRange, daysBefore, daysText } from '../../ui/DateRange';
+import { DateRange, daysBefore, daysText, shortcutDays } from '../../ui/DateRange';
 import { Empty, ErrorBox, Help, Icon, Loading, StageBar } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { Marketer } from './Marketer';
@@ -89,28 +89,7 @@ const SHORTCUTS = PERIODS.filter((p): p is Exclude<PeriodKey, 'custom'> => p !==
 
 /** Day in Algiers (UTC+1) as YYYY-MM-DD, k days from today. */
 const algDay = (k = 0) => new Date(Date.now() + 3_600_000 + k * 86_400_000).toISOString().slice(0, 10);
-function rangeOf(p: PeriodKey): { from: string; to: string } {
-  const today = algDay();
-  const d = new Date(today + 'T00:00:00Z');
-  const sinceSat = (d.getUTCDay() + 1) % 7; // weeks start on Saturday in Algeria
-  const first = today.slice(0, 8) + '01';
-  switch (p) {
-    case 'today':
-      return { from: today, to: today };
-    case 'yesterday':
-      return { from: algDay(-1), to: algDay(-1) };
-    case 'thisweek':
-      return { from: algDay(-sinceSat), to: today };
-    case 'lastweek':
-      return { from: algDay(-sinceSat - 7), to: algDay(-sinceSat - 1) };
-    case 'lastmonth': {
-      const end = new Date(Date.parse(first + 'T00:00:00Z') - 86_400_000).toISOString().slice(0, 10);
-      return { from: end.slice(0, 8) + '01', to: end };
-    }
-    default:
-      return { from: first, to: today };
-  }
-}
+const rangeOf = (p: PeriodKey) => shortcutDays(p === 'custom' ? 'month' : p);
 const dz = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : da(Math.round(v)));
 const monthLabel = (ym: string, lang: string) => new Date(ym + '-15T00:00:00Z').toLocaleDateString(lang === 'ar' ? 'ar-DZ' : lang, { month: 'long', year: 'numeric' });
 const dayLabel = (d: string, lang: string) => new Date(d + 'T12:00:00Z').toLocaleDateString(lang === 'ar' ? 'ar-DZ' : lang, { weekday: 'short', day: 'numeric', month: 'short' });

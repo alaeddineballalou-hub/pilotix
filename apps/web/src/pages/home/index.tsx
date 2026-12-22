@@ -19,7 +19,7 @@ import { Presence } from '../dashboard/Presence';
 import { Board, useBoardPeriod } from '../dashboard/board/Board';
 import { TeamHealth } from '../dashboard/board/Health';
 import { AreaKey } from '../dashboard/board/defs';
-import { PeriodChips } from '../dashboard/board/parts';
+import { PeriodDates } from '../dashboard/board/parts';
 import { KpiBox, prevRangeOf } from '../dashboard/util';
 import { MyDay } from '../dashboard/Mine';
 import '../dashboard/board/board.css';
@@ -105,7 +105,7 @@ function HomeStats() {
           <span className="tb-capvs"> · {vs}</span>
         </p>
       </div>
-      <PeriodChips value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
+      <PeriodDates inline value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
     </header>
   );
 

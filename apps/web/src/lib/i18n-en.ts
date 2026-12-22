@@ -18,6 +18,7 @@ export default import.meta.glob<{ default: Record<string, unknown> }>(
     '../locales/en/confirmation.json',
     '../locales/en/createur.json',
     '../locales/en/dashboard.json',
+    '../locales/en/dates.json',
     '../locales/en/depot.json',
     '../locales/en/devices.json',
     '../locales/en/faults.json',

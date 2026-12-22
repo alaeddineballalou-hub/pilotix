@@ -4,7 +4,7 @@
  * rows do the same with their own hook, pages/ai/agent.tsx). Sets data-more="l r" (the sides, on screen) and
  * data-fade="s e" (start / end, for right to left); styles/ux.css draws the fade.
  */
-export const FADE_ROWS = '.bjm-bar, .px-pf-tabs, .bqp-tabs, .pxd-tabs, .bjp-tabs, .tb-per, .tb-teams, .pxv-road, .pxn-per, .prx-chips, .pxr-f, .tabs';
+export const FADE_ROWS = '.bjm-bar, .px-pf-tabs, .bqp-tabs, .pxd-tabs, .bjp-tabs, .tb-teams, .pxv-road, .prx-chips, .pxr-f, .tabs';
 
 function check(el: HTMLElement) {
   const hidden = el.scrollWidth - el.clientWidth;

@@ -8,12 +8,9 @@
 .svc-fs .bji { flex: none; width: 16px; height: 16px; color: var(--muted); }
 .svc-fs input { flex: 1; min-width: 0; height: 40px; border: 0 !important; outline: 0; background: transparent; padding: 0 !important; font: inherit; font-size: 14px; color: var(--ink); box-shadow: none !important; }
 .svc-fsel { flex: 0 1 180px; min-width: 120px; height: 42px; border-radius: 12px; }
-.svc-fd { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 42px; padding: 0 6px 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--field, var(--surface)); color: var(--muted); }
-.svc-fd .bji { width: 15px; height: 15px; }
-.svc-fd input { width: 128px; height: 38px; border: 0 !important; background: transparent; padding: 0 4px !important; font: inherit; font-size: 13px; color: var(--ink); box-shadow: none !important; }
 /* the app's own field look (a white box, 44 px tall) stays outside: the input sits inside its rounded box, which keeps its
    border whole */
-.svc-fs input, .svc-fd input { min-height: 0 !important; background: transparent !important; border-radius: 0 !important; }
+.svc-fs input { min-height: 0 !important; background: transparent !important; border-radius: 0 !important; }
 .svc-fmore { position: relative; flex: none; }
 .svc-fbtn { height: 42px; border-radius: 12px; }
 .svc-fpanel { position: absolute; z-index: 40; top: calc(100% + 6px); inset-inline-end: 0; width: min(560px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: 0 12px 32px rgba(27, 42, 71, .16); grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }

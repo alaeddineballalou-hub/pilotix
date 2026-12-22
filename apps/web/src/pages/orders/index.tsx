@@ -28,6 +28,7 @@ import { LastCallCell } from '../../ui/LastCallCell';
 import { useAllMode } from '../../layout/AllBoutiques';
 import { rightOn } from '../../lib/rights';
 import { type ConfStage, ConfirmedStages, StageTag } from '../confirmation/stages';
+import { DateRange, shortcutDays, shortcutOf, SHORTCUTS_ROLLING } from '../../ui/DateRange';
 
 export { OrderTable } from './OrderTable';
 export type { OrderColumn, ExtraColumn, OrderTableProps } from './OrderTable';
@@ -420,33 +421,16 @@ export function OrderList(p: ListProps) {
 }
 
 // ---------------------------------------------------------------- "Bilan des livraisons"
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const isoDay = (s: string, plus = 0) => new Date(Date.parse(`${s}T00:00:00+01:00`) + plus * 86_400_000).toISOString();
 
 function DeliveredReport() {
   const { t } = useTranslation();
-  const d0 = new Date();
-  const first = ymd(new Date(d0.getFullYear(), d0.getMonth(), 1));
-  const today = ymd(d0);
+  const start = shortcutDays('month');
   const [tab, setTab] = useState<'total' | 'soc'>(() => (store.get('orders-bilan-tab') as 'total' | 'soc') || 'total');
-  const [from, setFrom] = useState(first);
-  const [to, setTo] = useState(today);
+  const [from, setFrom] = useState(start.from);
+  const [to, setTo] = useState(start.to);
   const r = useRpc('orders.deliveredReport', { from: isoDay(from), to: isoDay(to, 1) });
-  const quick = (label: string, a: string, b: string) => (
-    <button
-      type="button"
-      className="btn small"
-      onClick={() => {
-        setFrom(a);
-        setTo(b);
-      }}
-    >
-      {label}
-    </button>
-  );
-  const lm0 = ymd(new Date(d0.getFullYear(), d0.getMonth() - 1, 1));
-  const lm1 = ymd(new Date(d0.getFullYear(), d0.getMonth(), 0));
-  const d30 = ymd(new Date(d0.getTime() - 30 * 86_400_000));
+  const pick = (d: { from: string; to: string }) => (setFrom(d.from), setTo(d.to));
   const T = r.data?.total;
   // (a parcel given to another customer by a swap: its swap fee, like a return fee)
   const fees = T ? T.fees + T.overweight + T.returnFees + T.returnOverweight + T.swapFees : 0;
@@ -475,17 +459,7 @@ function DeliveredReport() {
       }
     >
       <div className="row bjlb-per">
-        <label className="field">
-          <span className="lab">{t('orders.bilan.from')}</span>
-          <input type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
-        </label>
-        <label className="field">
-          <span className="lab">{t('orders.bilan.to')}</span>
-          <input type="date" value={to} onChange={(e) => e.target.value && setTo(e.target.value)} />
-        </label>
-        {quick(t('orders.bilan.thisMonth'), first, today)}
-        {quick(t('orders.bilan.lastMonth'), lm0, lm1)}
-        {quick(t('orders.bilan.d30'), d30, today)}
+        <DateRange inline days={{ from, to }} period={shortcutOf({ from, to }, SHORTCUTS_ROLLING)} shortcuts={SHORTCUTS_ROLLING.map((k) => ({ k, label: t(`dates.${k}`) }))} onShortcut={(k) => pick(shortcutDays(k))} onDays={pick} />
       </div>
       {r.error ? (
         <ErrorBox error={r.error} onRetry={() => r.refetch()} />

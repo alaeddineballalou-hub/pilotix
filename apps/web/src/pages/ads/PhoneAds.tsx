@@ -15,7 +15,7 @@ import { useSession } from '../../lib/session';
 import { store } from '../../lib/store';
 import { useAdsAccount } from './account';
 import { useCompare } from './compare';
-import { DateRange, daysBefore } from '../../ui/DateRange';
+import { DateRange, daysBefore, shortcutDays } from '../../ui/DateRange';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Formulaires } from './Formulaires';
 import { Campagnes } from './Campagnes';
@@ -42,22 +42,8 @@ type PKey = Shortcut | 'custom';
 const PKEYS: Shortcut[] = ['today', 'yesterday', 'thisweek', 'lastweek', 'month', 'lastmonth'];
 
 const algDay = (k = 0) => new Date(Date.now() + 3_600_000 + k * 86_400_000).toISOString().slice(0, 10);
-const addDays = (d: string, k: number) => new Date(Date.parse(d + 'T00:00:00Z') + k * 86_400_000).toISOString().slice(0, 10);
 const daysIn = (r: { from: string; to: string }) => Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1;
-function rangeOf(p: PKey): { from: string; to: string } {
-  const today = algDay();
-  const sinceSat = (new Date(today + 'T00:00:00Z').getUTCDay() + 1) % 7; // weeks start on Saturday in Algeria
-  const first = today.slice(0, 8) + '01';
-  if (p === 'today') return { from: today, to: today };
-  if (p === 'yesterday') return { from: algDay(-1), to: algDay(-1) };
-  if (p === 'thisweek') return { from: algDay(-sinceSat), to: today };
-  if (p === 'lastweek') return { from: algDay(-sinceSat - 7), to: algDay(-sinceSat - 1) };
-  if (p === 'lastmonth') {
-    const end = addDays(first, -1);
-    return { from: end.slice(0, 8) + '01', to: end };
-  }
-  return { from: first, to: today };
-}
+const rangeOf = (p: PKey) => shortcutDays(p === 'custom' ? 'month' : p);
 
 const dz = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : n(Math.round(v)));
 const sgn = (v: number) => (v > 0 ? `+${n(Math.round(v))}` : n(Math.round(v)));

@@ -6,6 +6,7 @@ import type { Out } from '../../lib/backend';
 import { useRpc } from '../../lib/query';
 import { ErrorBox, Kpis, Loading } from '../../ui/kit';
 import { AnyPeriod, Badge, delivTone, inputsOf, KpiBox, rangeOf, useStored } from './util';
+import { PeriodDates } from './board/parts';
 
 type Row = Out<'stats.livreurs'>['rows'][number];
 
@@ -78,8 +79,6 @@ export function LivreursTable({ rows, simple }: { rows: Row[]; simple?: boolean 
   );
 }
 
-const LIV_PERIODS: AnyPeriod[] = ['today', 'yesterday', 'week', 'lastweek', 'month', 'lastmonth', 'custom'];
-
 export function LivreursArea() {
   const { t } = useTranslation();
   const [by, setBy] = useStored<'livreur' | 'company'>('dash.liv.by', 'livreur');
@@ -93,11 +92,6 @@ export function LivreursArea() {
   const d = q.data;
   const title = by === 'company' ? t('dashboard.liv.companies') : t('dashboard.liv.ours');
   const stamp = q.dataUpdatedAt ? new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Algiers' }).format(q.dataUpdatedAt) : '';
-  const setDate = (k: 'from' | 'to', v: string) => {
-    if (!v) return;
-    setCustom({ ...dates, [k]: v });
-    setPeriod('custom');
-  };
   return (
     <div className="bjliv">
       <section className="card bjlv-bar">
@@ -123,30 +117,16 @@ export function LivreursArea() {
               ))}
             </select>
           </label>
-          <label className="field">
-            <span className="lab">{t('dashboard.period')}</span>
-            <select value={period} onChange={(e) => setPeriod(e.target.value as AnyPeriod)}>
-              {LIV_PERIODS.map((p) => (
-                <option key={p} value={p}>
-                  {t(`dashboard.periods.${p}`)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="field px-f-dates">
+            <span className="lab">{t('dates.title')}</span>
+            <PeriodDates value={period} onChange={setPeriod} custom={dates} onCustom={setCustom} />
+          </div>
           <label className="field">
             <span className="lab">{t('dashboard.liv.by')}</span>
             <select value={dateType} onChange={(e) => setDateType(e.target.value as 'delivered' | 'created')}>
               <option value="delivered">{t('dashboard.liv.byDelivered')}</option>
               <option value="created">{t('dashboard.liv.byCreated')}</option>
             </select>
-          </label>
-          <label className="field">
-            <span className="lab">{t('dashboard.from')}</span>
-            <input type="date" value={dates.from} onChange={(e) => setDate('from', e.target.value)} />
-          </label>
-          <label className="field">
-            <span className="lab">{t('dashboard.to')}</span>
-            <input type="date" value={dates.to} onChange={(e) => setDate('to', e.target.value)} />
           </label>
         </div>
         <div className="bjlv-sub">

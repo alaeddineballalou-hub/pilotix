@@ -111,7 +111,7 @@ export function SuiviTabStats({ tab, scope }: { tab: StatsTab; /** « Toutes les
     <section className="card px-st px-cf px-ds pxts">
       <div className="px-sx">
         <div className="px-sx-fb">
-          <DateRange custom kf={kf} onChange={(p: Pick<Kf, 'per' | 'from' | 'to'>) => setKf((v) => ({ ...v, ...p }))} />
+          <DateRange kf={kf} onChange={(p: Pick<Kf, 'per' | 'from' | 'to'>) => setKf((v) => ({ ...v, ...p }))} />
           <span className="muted small pxts-basis">{tab === 'reclamation' ? 'Date de la réclamation' : "Date de l'alerte"}</span>
         </div>
         {q.error ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : !D ? <Loading /> : tab === 'reclamation' ? <Claims lines={D.claims ?? []} /> : <Body tab={tab} D={D} live={live} by={by} setBy={setBy} />}

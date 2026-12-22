@@ -3,85 +3,24 @@
 import type { Tone } from '@pilotix/shared';
 import { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dayRange, n, pct } from '../../../lib/format';
+import { n, pct } from '../../../lib/format';
 import { Icon } from '../../../ui/kit';
-import { Sheet } from '../../../ui/Sheet';
+import { DateRange, SHORTCUTS_ROLLING } from '../../../ui/DateRange';
 import { AnyPeriod, inputsOf, rangeOf } from '../util';
 import { AreaDef, AreaKey, fmt, MetricDef, NowDef, scaleOf, trendOf } from './defs';
 
-export const BOARD_PERIODS: AnyPeriod[] = ['today', 'yesterday', '7d', '30d', 'month', 'lastmonth'];
-
-/** The period as chips (the chosen one in navy), the last one opening a sheet of dates. */
-export function PeriodChips({ value, onChange, custom, onCustom, keys = BOARD_PERIODS }: { value: AnyPeriod; onChange: (p: AnyPeriod) => void; custom: { from: string; to: string }; onCustom: (c: { from: string; to: string }) => void; keys?: AnyPeriod[] }) {
+/** The period of the boards: the app's one date button (ui/DateRange.tsx). */
+export function PeriodDates({ value, onChange, custom, onCustom, inline }: { value: AnyPeriod; onChange: (p: AnyPeriod) => void; custom: { from: string; to: string }; onCustom: (c: { from: string; to: string }) => void; inline?: boolean }) {
   const { t } = useTranslation();
-  const [pick, setPick] = useState(false);
-  const r = rangeOf(value, custom);
   return (
-    <>
-      <div className="tb-per" role="radiogroup" aria-label={t('dashboard.period')}>
-        {keys.map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="radio"
-            aria-checked={value === k}
-            className={value === k ? 'on' : ''}
-            onClick={(e) => {
-              onChange(k);
-              e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-            }}
-          >
-            {t(`dashboard.periods.${k}`)}
-          </button>
-        ))}
-        <button type="button" role="radio" aria-checked={value === 'custom'} className={value === 'custom' ? 'on' : ''} onClick={() => setPick(true)}>
-          <Icon name="calendar" />
-          {value === 'custom' ? dayRange(r.from, r.to) : t('dashboard.tb.dates')}
-        </button>
-      </div>
-      {pick && (
-        <DatesSheet
-          init={value === 'custom' ? custom : inputsOf(r)}
-          onClose={() => setPick(false)}
-          onPick={(c) => {
-            onCustom(c);
-            onChange('custom');
-            setPick(false);
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-function DatesSheet({ init, onPick, onClose }: { init: { from: string; to: string }; onPick: (c: { from: string; to: string }) => void; onClose: () => void }) {
-  const { t } = useTranslation();
-  const [from, setFrom] = useState(init.from);
-  const [to, setTo] = useState(init.to);
-  const ok = !!from && !!to && from <= to;
-  return (
-    <Sheet
-      title={t('dashboard.tb.datesTitle')}
-      sub={ok ? dayRange(rangeOf('custom', { from, to }).from, rangeOf('custom', { from, to }).to) : undefined}
-      onClose={onClose}
-      className="tb-side"
-      foot={
-        <button type="button" className="pxk-go" disabled={!ok} onClick={() => onPick({ from, to })}>
-          <Icon name="check" /> {t('dashboard.tb.datesApply')}
-        </button>
-      }
-    >
-      <div className="pxk-g2">
-        <label>
-          {t('dashboard.from')}
-          <input className="pxk-in" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        <label>
-          {t('dashboard.to')}
-          <input className="pxk-in" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
-        </label>
-      </div>
-    </Sheet>
+    <DateRange
+      inline={inline}
+      days={inputsOf(rangeOf(value, custom))}
+      period={value === 'week' ? 'thisweek' : value}
+      shortcuts={SHORTCUTS_ROLLING.map((k) => ({ k, label: t(`dates.${k}`) }))}
+      onShortcut={(k) => onChange(k === 'thisweek' ? 'week' : k)}
+      onDays={(d) => (onCustom(d), onChange('custom'))}
+    />
   );
 }
 

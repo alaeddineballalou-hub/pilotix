@@ -14,7 +14,7 @@ export function useSavFilters() {
       store.set('sav-f', JSON.stringify(nx));
       return nx;
     });
-  const on = (['agent', 'product', 'from', 'to'] as const).filter((k) => f[k]).length;
+  const on = (['agent', 'product', 'from'] as const).filter((k) => f[k]).length;
   const input = {
     // (the seller's agency line: the tickets it handles)
     agentId: f.agent && !agencyPick(f.agent) ? Number(f.agent) : undefined,

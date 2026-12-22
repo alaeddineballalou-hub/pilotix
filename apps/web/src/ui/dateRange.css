@@ -7,6 +7,10 @@ html[data-theme="dark"] .dr-btn > .bji { color: #F7A823; }
 .dr-btn b { font-weight: 600; }
 .dr-btn span:not(.bji) { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .dr-btn span.only:not(.bji) { color: var(--ink); font-weight: 600; }
+.dr-btn.inline { width: auto; max-width: 100%; flex: none; }
+.px-f-dates { min-width: 0; }
+@media (min-width: 761px) { .filters > .px-f-dates, .bjlv-ctrl > .px-f-dates { grid-column: span 2; } }
+.dr.short .dr-list { width: auto; border: 0; }
 .dr-dn { flex: none; width: 8px; height: 8px; margin: -4px 2px 0 auto; margin-inline: auto 2px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .px-float.dr-float { padding: 0; border-radius: 18px; }
 .dr button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }

@@ -12,7 +12,7 @@ import { useMedia } from '../../lib/useMedia';
 import { ErrorBox, Icon, Kpis, Loading } from '../../ui/kit';
 import { MemberDetail, useBoardPeriod } from './board/Board';
 import { AreaKey, AREAS } from './board/defs';
-import { PeriodChips } from './board/parts';
+import { PeriodDates } from './board/parts';
 import { delivTone, KpiBox, prevRangeOf } from './util';
 import { ShopDoctor } from './Doctor';
 import { LivCard, Now } from '../home/cards';
@@ -40,7 +40,7 @@ export function MyDashboard() {
             <span className="tb-capvs"> · {t('dashboard.tb.vs', { range: dayRange(prev.from, prev.to) })}</span>
           </p>
         </div>
-        <PeriodChips value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
+        <PeriodDates inline value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
       </header>
       {works && <NoPlanAlert admins={false} />}
       {works && featureIsOn('dashboard/doctor') && <ShopDoctor fold />}

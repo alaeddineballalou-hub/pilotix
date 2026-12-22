@@ -163,7 +163,7 @@ function NouvellesStats({ open, setOpen }: { open: boolean; setOpen: (o: boolean
       </button>
       {open && (
         <div className="px-sx-fb px-nv-dates">
-          <DateRange custom kf={kf} onChange={(p: Pick<Kf, 'per' | 'from' | 'to'>) => setKf((v) => ({ ...v, ...p }))} />
+          <DateRange kf={kf} onChange={(p: Pick<Kf, 'per' | 'from' | 'to'>) => setKf((v) => ({ ...v, ...p }))} />
         </div>
       )}
       {open && (q.error ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : !D ? <Loading /> : <NvBody D={D} onTeam={setTeam} dated={kf.per !== 'today'} />)}
@@ -1142,7 +1142,7 @@ function CfFilters({ f, setF, D }: { f: CfF; setF: (p: Partial<CfF>) => void; D:
   const kf: Kf = { per: f.per, basis: f.basis, from: f.from, to: f.to, view: 'conf' };
   return (
     <div className="px-sx-fb">
-      <DateRange custom kf={kf} onChange={(p) => setF({ per: p.per, from: p.from, to: p.to })} />
+      <DateRange kf={kf} onChange={(p) => setF({ per: p.per, from: p.from, to: p.to })} />
       <div className="px-sx-seg" role="radiogroup" aria-label={t('confirmation.stats.basis')}>
         {(['created', 'updated'] as const).map((b) => (
           <button key={b} type="button" role="radio" aria-checked={f.basis === b} className={f.basis === b ? 'on' : ''} onClick={() => setF({ basis: b })}>

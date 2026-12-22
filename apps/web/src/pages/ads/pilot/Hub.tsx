@@ -24,6 +24,7 @@ import { Pilote } from './Pilote';
 import { stopLines, type StopLine } from './stopLines';
 import { CampaignTree } from './Tree';
 import './pilot.css';
+import { DateRange, type Shortcut, shortcutDays, SHORTCUTS_ROLLING } from '../../../ui/DateRange';
 
 export type PubTab = 'pubs' | 'lancer' | 'pilote' | 'audiences';
 const TABS: PubTab[] = ['pubs', 'lancer', 'pilote', 'audiences'];
@@ -33,7 +34,6 @@ export type Act = Ctl['recent'][number];
 type Obj = Ctl['objects'][number];
 type Ov = Out<'ads.overview'>;
 
-const algDay = (k = 0) => new Date(Date.now() + 3_600_000 + k * 86_400_000).toISOString().slice(0, 10);
 export const clientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /** The Publicité page with Pilot Ads' tabs. `pro` is the full Publicité (the computer's, or the phone's). */
@@ -241,16 +241,20 @@ export function actLine(t: (k: string, o?: any) => string, a: Act): string {
 // ---------------------------------------------------------------- Simple: one card per product
 function SimplePubs({ ctl, base }: { ctl: Ctl | null; base: string }) {
   const { t } = useTranslation();
-  const [days, setDays] = useState<7 | 30>(() => (store.get('ads-simple-days') === '30' ? 30 : 7));
-  const range = { from: algDay(-(days - 1)), to: algDay() };
+  const [per, setPer] = useState<Shortcut | 'custom'>(() => {
+    const s = store.get('ads-simple-period') as Shortcut | null;
+    return s && SHORTCUTS_ROLLING.includes(s) ? s : store.get('ads-simple-days') === '30' ? '30d' : '7d';
+  });
+  const [range, setRange] = useState(() => shortcutDays(per === 'custom' ? '7d' : per));
   // the ad account shown (7 Dec 2026): the same choice as « Pro » (nothing = the main one, 'all' = every ad account)
   const [accountId, chooseAccount] = useAdsAccount();
   const q = useRpc('ads.overview', { ...range, productId: null, marketerId: null, accountId });
   const d = q.data;
   const objs = useMemo(() => new Map((ctl?.objects ?? []).map((o) => [o.id, o])), [ctl]);
-  const pick = (v: 7 | 30) => {
-    setDays(v);
-    store.set('ads-simple-days', String(v));
+  const pick = (k: Shortcut) => {
+    setPer(k);
+    setRange(shortcutDays(k));
+    store.set('ads-simple-period', k);
   };
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   if (!d) return <Loading />;
@@ -284,13 +288,7 @@ function SimplePubs({ ctl, base }: { ctl: Ctl | null; base: string }) {
               {d.accounts.length > 1 && <option value="all">{t('ads.allAccounts')}</option>}
             </select>
           )}
-          <div className="pa-mode pa-days" role="radiogroup" aria-label={t('pilotads.simple.days')}>
-            {([7, 30] as const).map((v) => (
-              <button key={v} type="button" role="radio" aria-checked={days === v} className={days === v ? 'on' : ''} onClick={() => pick(v)}>
-                {t('pilotads.simple.lastDays', { n: v })}
-              </button>
-            ))}
-          </div>
+          <DateRange inline days={range} period={per} shortcuts={SHORTCUTS_ROLLING.map((k) => ({ k, label: t(`dates.${k}`) }))} onShortcut={pick} onDays={(d) => (setPer('custom'), setRange(d))} />
         </div>
       </div>
       {!fxOk && <div className="warnbox">{t('ads.fxMissing')}</div>}
@@ -648,8 +646,9 @@ export function ActionLog({ rows: given, title }: { rows?: Act[]; title?: string
 // ---------------------------------------------------------------- Pro: where the ads' orders come from
 export function WhereCard() {
   const { t } = useTranslation();
-  const [days, setDays] = useState(30);
-  const q = useRpc('ads.report.where', { from: algDay(-(days - 1)), to: algDay() });
+  const [per, setPer] = useState<Shortcut | 'custom'>('30d');
+  const [days, setDays] = useState(() => shortcutDays('30d'));
+  const q = useRpc('ads.report.where', days);
   const d = q.data;
   // the ads count confirmed orders only (24 Nov 2026): a wilaya with none is not shown
   const wilayas = (d?.wilayas ?? []).filter((w) => w.confirmed > 0);
@@ -660,13 +659,7 @@ export function WhereCard() {
         <h2>
           <Icon name="globe" /> {t('pilotads.where.title')}
         </h2>
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label={t('pilotads.where.period')}>
-          {[7, 30, 90].map((k) => (
-            <option key={k} value={k}>
-              {t('pilotads.simple.lastDays', { n: k })}
-            </option>
-          ))}
-        </select>
+        <DateRange inline days={days} period={per} shortcuts={SHORTCUTS_ROLLING.map((k) => ({ k, label: t(`dates.${k}`) }))} onShortcut={(k) => (setPer(k), setDays(shortcutDays(k)))} onDays={(d) => (setPer('custom'), setDays(d))} />
       </div>
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />

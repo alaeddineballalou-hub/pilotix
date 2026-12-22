@@ -8,6 +8,7 @@ import { da, dateTime, n } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
 import { Axis, DateLabels, ticksFor, useBox } from '../../ui/chart';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
+import { LastDays } from '../../ui/DateRange';
 
 type Card = Out<'landing.eventStats'>['cards'][number];
 type Platform = 'all' | 'meta' | 'tiktok';
@@ -36,13 +37,7 @@ export function Events({ page }: { page?: string }) {
             <Icon name="chevl" /> {t('landing.evs.back')}
           </a>
         )}
-        <div className="px-seg" role="group" aria-label={t('landing.evs.period')}>
-          {DAYS.map((d) => (
-            <button key={d} type="button" className={d === days ? 'on' : ''} aria-pressed={d === days} onClick={() => setDays(d)}>
-              {d === 1 ? t('landing.evs.today') : t('landing.evs.days', { count: d })}
-            </button>
-          ))}
-        </div>
+        <LastDays value={days} options={DAYS.map((d) => ({ d, label: d === 1 ? t('landing.evs.today') : t('landing.evs.days', { count: d }) }))} onChange={setDays} />
         <div className="px-seg" role="group" aria-label={t('landing.evs.platform')}>
           {(['all', 'meta', 'tiktok'] as const).map((p) => (
             <button key={p} type="button" className={p === platform ? 'on' : ''} aria-pressed={p === platform} onClick={() => setPlatform(p)}>

@@ -30,6 +30,7 @@ import type { ListFilter } from './shared';
 import { useSwap } from './swapAction';
 import { Responsible, RespLine, useFaults, type Shown } from '../faults/Responsible';
 import './phone.css';
+import { DateRange, type Shortcut, shortcutDays, SHORTCUTS_ROLLING } from '../../ui/DateRange';
 
 type DRep = Out<'orders.deliveredReport'>;
 type Agg = DRep['total'];
@@ -38,14 +39,14 @@ type CRep = Out<'orders.cancelReport'>;
 type Kind = 'livre' | 'conf' | 'back' | 'swap';
 
 // ---------------------------------------------------------------- the period (one for both pages)
-type PerKey = 'month' | 'lastmonth' | '30d' | '7d' | 'all' | 'custom';
+type PerKey = Shortcut | 'all' | 'custom';
 interface PerState {
   k: PerKey;
   /** the chosen days (YYYY-MM-DD) when k is custom */
   from: string;
   to: string;
 }
-const PER_KEYS: PerKey[] = ['month', 'lastmonth', '30d', '7d', 'all'];
+const PER_KEYS: PerKey[] = [...SHORTCUTS_ROLLING, 'all'];
 const PER_STORE = 'orders-ph-period';
 /** the day in Algiers (YYYY-MM-DD) */
 const algDay = (t: number) => new Date(t + 3_600_000).toISOString().slice(0, 10);
@@ -54,7 +55,8 @@ const dayStart = (s: string, plus = 0) => new Date(Date.parse(`${s}T00:00:00+01:
 function rangeOf(p: PerState): { from: string; to: string } {
   if (p.k === 'custom' && p.from && p.to) return { from: dayStart(p.from), to: dayStart(p.to, 1) };
   if (p.k === 'all') return { from: dayStart('2000-01-01'), to: periodRange('today').to };
-  return periodRange(p.k === 'custom' ? 'month' : p.k);
+  const d = shortcutDays(p.k === 'custom' ? 'month' : p.k);
+  return { from: dayStart(d.from), to: dayStart(d.to, 1) };
 }
 
 function usePeriod() {
@@ -180,71 +182,16 @@ function DoneTiles({ on, per }: { on: 'livrees' | 'annulees'; per: Period }) {
 
 function PeriodBar({ per }: { per: Period }) {
   const { t } = useTranslation();
-  const [pick, setPick] = useState(false);
+  const { k } = per.p;
   return (
-    <>
-      <div className="pxn-per" role="radiogroup" aria-label={t('orders.ph.per.label')}>
-        {PER_KEYS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="radio"
-            aria-checked={per.p.k === k}
-            className={per.p.k === k ? 'on' : ''}
-            onClick={(e) => {
-              per.set({ ...per.p, k });
-              e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-            }}
-          >
-            {t(`orders.ph.per.${k}`)}
-          </button>
-        ))}
-        <button type="button" role="radio" aria-checked={per.p.k === 'custom'} className={per.p.k === 'custom' ? 'on' : ''} onClick={() => setPick(true)}>
-          <Icon name="calendar" />
-          {per.p.k === 'custom' && per.label ? per.label : t('orders.ph.per.custom')}
-        </button>
-      </div>
-      {pick && <DatesSheet per={per} onClose={() => setPick(false)} />}
-    </>
-  );
-}
-
-function DatesSheet({ per, onClose }: { per: Period; onClose: () => void }) {
-  const { t } = useTranslation();
-  const today = algDay(Date.now());
-  const [from, setFrom] = useState(per.p.from || algDay(Date.parse(per.range.from)));
-  const [to, setTo] = useState(per.p.to || algDay(Date.parse(per.range.to) - 1));
-  const ok = !!from && !!to && from <= to;
-  return (
-    <Sheet
-      title={t('orders.ph.per.title')}
-      sub={ok ? dayRange(dayStart(from), dayStart(to, 1)) : undefined}
-      onClose={onClose}
-      foot={
-        <button
-          type="button"
-          className="pxk-go"
-          disabled={!ok}
-          onClick={() => {
-            per.set({ k: 'custom', from, to });
-            onClose();
-          }}
-        >
-          <Icon name="check" /> {t('orders.ph.per.apply')}
-        </button>
-      }
-    >
-      <div className="pxk-g2">
-        <label>
-          {t('orders.ph.per.from')}
-          <input className="pxk-in" type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        <label>
-          {t('orders.ph.per.to')}
-          <input className="pxk-in" type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} />
-        </label>
-      </div>
-    </Sheet>
+    <DateRange
+      days={k === 'all' ? null : { from: algDay(Date.parse(per.range.from)), to: algDay(Date.parse(per.range.to) - 1) }}
+      period={k === 'all' ? 'custom' : k}
+      shortcuts={SHORTCUTS_ROLLING.map((x) => ({ k: x, label: t(`dates.${x}`) }))}
+      onShortcut={(x) => per.set({ ...per.p, k: x })}
+      onDays={(d) => per.set({ k: 'custom', ...d })}
+      all={{ on: k === 'all', pick: () => per.set({ ...per.p, k: 'all' }) }}
+    />
   );
 }
 

@@ -15,15 +15,14 @@ html:root[data-theme="dark"] { --tb-or-ink: #F5B04A; }
 .tb-ht { flex: 1 1 260px; min-width: 0; }
 .tb-ht h2 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.2; }
 .tb-cap { margin: 2px 0 0; font-size: 12.5px; font-weight: 600; color: var(--muted); }
-.tb-per, .tb-teams { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
-.tb-per::-webkit-scrollbar, .tb-teams::-webkit-scrollbar { display: none; }
-.tb-per button, .tb-teams button { flex: none; height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.tb-per button .bji { width: 15px; height: 15px; }
-.tb-per button.on, .tb-teams button.on { background: var(--navy); border-color: var(--navy); color: var(--on-navy); }
+.tb-teams { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.tb-teams::-webkit-scrollbar { display: none; }
+.tb-teams button { flex: none; height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.tb-teams button.on { background: var(--navy); border-color: var(--navy); color: var(--on-navy); }
 .tb-teams { flex: 1 1 100%; }
 .tb-teams button small { font-size: 12px; font-weight: 800; padding: 0 6px; border-radius: 999px; background: var(--sky-soft); color: var(--muted); }
 .tb-teams button.on small { background: rgb(255 255 255 / .22); color: inherit; }
-.tb-per button:focus-visible, .tb-teams button:focus-visible { outline: 2px solid #F7A823; outline-offset: 2px; }
+.tb-teams button:focus-visible { outline: 2px solid #F7A823; outline-offset: 2px; }
 
 /* ---- cards ---- */
 .tb-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgb(27 42 71 / .04); }
@@ -322,7 +321,7 @@ i.lt { width: 14px; height: 0; border-top: 2px dashed var(--muted); }
   .tb-body { gap: 12px; }
   .tb-head { padding: 14px 12px; margin: 0; border-radius: 16px; }
   .tb-ht h2 { font-size: 18px; }
-  .tb-per, .tb-teams { margin: 0 -12px; padding: 0 12px; max-width: none; flex: 1 1 100%; }
+  .tb-teams { margin: 0 -12px; padding: 0 12px; max-width: none; flex: 1 1 100%; }
   .tb-pulse { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .tb-k { padding: 12px; border-radius: 14px; gap: 5px; }
   .tb-kv { font-size: 23px; }

@@ -14,7 +14,7 @@ import { isChef, seesAll as seesEveryOrder, useConfView, useSession } from '../.
 import { store } from '../../lib/store';
 import { AgencyChip, ErrorBox, Field, Help, Icon, Loading, Pager, RemovableChip, SortTh, StageBar, StatusBadge } from '../../ui/kit';
 import { DoublonFlag } from '../../ui/doublon';
-import { AgentFilter, agencyPick } from '../../ui/filters';
+import { AgentFilter, agencyPick, DateFilters } from '../../ui/filters';
 import { useAgentName } from '../../lib/agentName';
 import { AssignOptions, assignPicks } from '../../ui/assignOptions';
 import { Modal } from '../../ui/modal';
@@ -366,7 +366,8 @@ export function Queue({
   const rs = useResizable(tc.widths, tc.setWidths, t('common.resizeCol'), wkeys, dens);
   const selected = rows.filter((r) => sel.has(rowKey(r)));
   // (« Toutes les boutiques »: its filters over every boutique count too)
-  const nFilters = Object.values(f).filter((v) => v !== undefined && v !== '').length + (combined?.filters?.count ?? 0);
+  // (the dates are one filter: their first day counts)
+  const nFilters = Object.entries(f).filter(([k, v]) => k !== 'to' && v !== undefined && v !== '').length + (combined?.filters?.count ?? 0);
   const clearFilters = () => {
     setF({});
     setPage(1);
@@ -935,14 +936,7 @@ export function Queue({
             {combined?.filters ? (
               combined.filters.fields(['dates'])
             ) : (
-              <>
-                <Field label={t('common.from')}>
-                  <input type="date" value={f.from ?? ''} onChange={(e) => setFilter({ from: e.target.value || undefined })} />
-                </Field>
-                <Field label={t('common.to')}>
-                  <input type="date" value={f.to ?? ''} onChange={(e) => setFilter({ to: e.target.value || undefined })} />
-                </Field>
-              </>
+              <DateFilters from={f.from ?? ''} to={f.to ?? ''} onChange={(d) => setFilter({ from: d.from || undefined, to: d.to || undefined })} />
             )}
             {nFilters > 0 && (
               <button type="button" className="btn ghost" onClick={clearFilters}>

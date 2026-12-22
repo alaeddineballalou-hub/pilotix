@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { wilaya } from '../lib/format';
 import { useRpc } from '../lib/query';
 import { Icon } from './kit';
+import { DateFilter } from './DateRange';
 
 export const useFilterOptions = () => useRpc('filters.options', {}, { staleTime: 5 * 60_000 }).data;
 
@@ -193,19 +194,13 @@ export function CashedFilter({ value, onChange }: { value: string; onChange: (v:
   );
 }
 
-export function DateFilters({ from, to, onChange }: { from: string; to: string; onChange: (v: { from?: string; to?: string }) => void }) {
+export function DateFilters({ from, to, onChange }: { from: string; to: string; onChange: (v: { from: string; to: string }) => void }) {
   const { t } = useTranslation();
   return (
-    <>
-      <label className="field more-f">
-        <span className="lab">{t('filters.from')}</span>
-        <input type="date" value={from} max={to || undefined} onChange={(e) => onChange({ from: e.target.value })} />
-      </label>
-      <label className="field more-f">
-        <span className="lab">{t('filters.to')}</span>
-        <input type="date" value={to} min={from || undefined} onChange={(e) => onChange({ to: e.target.value })} />
-      </label>
-    </>
+    <div className="field more-f px-f-dates">
+      <span className="lab">{t('dates.title')}</span>
+      <DateFilter from={from} to={to} onChange={onChange} />
+    </div>
   );
 }
 

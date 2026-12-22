@@ -10,6 +10,7 @@ import { Axis, DateLabels, shortDay, shortDayIn, ticksFor, useBox, useLoc } from
 import { Card, ErrorBox, Icon, Kpi, Kpis, Loading, Tabs } from '../../ui/kit';
 import { BuyerQuality, OPEN_DAYS } from '../../ui/quality';
 import { Empty } from './bits';
+import { LastDays } from '../../ui/DateRange';
 
 type Stats = POut<'p.protection'>;
 type Day = Stats['days'][number];
@@ -62,11 +63,7 @@ export function ProtectionPage({ demo }: { demo?: boolean }) {
           </p>
         </div>
         <div className="pp-prot-when">
-          <Tabs
-            value={String(period)}
-            onChange={(v) => setPeriod(Number(v) as Period)}
-            items={([7, 30, 90] as const).map((d) => ({ value: String(d), label: t('platform.prot.period', { count: d }) }))}
-          />
+          <LastDays value={period} options={([7, 30, 90] as const).map((d) => ({ d, label: t('platform.prot.period', { count: d }) }))} onChange={setPeriod} />
           <small className="muted">{s.lastRunAt ? t('platform.prot.updated', { ago: since(s.lastRunAt) }) : t('platform.prot.never')}</small>
         </div>
       </div>

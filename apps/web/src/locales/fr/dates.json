@@ -5,5 +5,14 @@
   "prevMonth": "Mois d’avant",
   "nextMonth": "Mois suivant",
   "pickFirst": "Autres dates : touchez le premier jour, puis le dernier.",
-  "pickLast": "Maintenant, touchez le dernier jour."
+  "pickLast": "Maintenant, touchez le dernier jour.",
+  "all": "Toutes les dates",
+  "today": "Aujourd’hui",
+  "yesterday": "Hier",
+  "thisweek": "Cette semaine",
+  "lastweek": "Sem. dernière",
+  "7d": "7 jours",
+  "30d": "30 jours",
+  "month": "Ce mois",
+  "lastmonth": "Mois dernier"
 }

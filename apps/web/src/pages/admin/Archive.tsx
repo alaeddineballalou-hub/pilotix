@@ -9,6 +9,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { Card, Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { ConfirmButton } from './bits';
+import { DateFilter } from '../../ui/DateRange';
 
 type Kind = 'users' | 'products' | 'warehouses';
 type Row = Out<'archive.list'>[number];
@@ -77,14 +78,7 @@ export function Archive({ initial }: { initial?: Kind }) {
               <option value="activity">{t('admin.archive.byActivity')}</option>
               <option value="created">{t('admin.archive.byCreated')}</option>
             </select>
-            <label className="px-arch-d">
-              <span>{t('admin.archive.from')}</span>
-              <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
-            </label>
-            <label className="px-arch-d">
-              <span>{t('admin.archive.to')}</span>
-              <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
-            </label>
+            <DateFilter inline from={from} to={to} onChange={(d) => (setFrom(d.from), setTo(d.to))} />
             <input className="px-arch-q" type="search" value={q} aria-label={t('admin.archive.search')} placeholder={t('admin.archive.search')} onChange={(e) => setQ(e.target.value)} />
             {filtered && (
               <button type="button" className="btn small ghost" onClick={() => (setFrom(''), setTo(''), setQ(''))}>

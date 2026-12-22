@@ -571,20 +571,6 @@ export function BulkBar({ count, children, onClear }: { count: number; children:
   );
 }
 
-/** Period picker shared by stats cards. */
-export function PeriodSelect({ value, onChange, options = ['today', 'yesterday', '7d', '30d', 'month', 'lastmonth'] }: { value: string; onChange: (v: string) => void; options?: string[] }) {
-  const { t } = useTranslation();
-  return (
-    <select className="bjkf-sel" aria-label={t('common.period')} value={value} onChange={(e) => onChange(e.target.value)} style={{ width: 'auto' }}>
-      {options.map((o) => (
-        <option key={o} value={o}>
-          {t(`common.periods.${o}`)}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 /** Copy to clipboard with a fallback (some app views refuse the clipboard). */
 export async function copyText(text: string): Promise<boolean> {
   try {

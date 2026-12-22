@@ -67,7 +67,7 @@ export function DepotFilters({ f, setF, agents, products }: { f: DepotF; setF: (
   const kf: Kf = { per: f.per, basis: 'created', from: f.from, to: f.to, view: 'conf' };
   return (
     <div className="px-sx-fb">
-      <DateRange custom kf={kf} onChange={(p) => setF({ per: p.per, from: p.from, to: p.to })} />
+      <DateRange kf={kf} onChange={(p) => setF({ per: p.per, from: p.from, to: p.to })} />
       {agents && (agents.length > 0 || f.agent) && (
         <select aria-label={t('depot.sx.agent')} className="px-sx-pill ag" value={f.agent ?? ''} onChange={(e) => setF({ agent: e.target.value ? Number(e.target.value) : null })}>
           <option value="">{t('depot.sx.agentAll')}</option>

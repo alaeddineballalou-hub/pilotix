@@ -11,7 +11,7 @@ import { ErrorBox, Icon, Loading, StatusBadge } from '../../ui/kit';
 import { useBoardPeriod } from './board/Board';
 import type { AreaKey } from './board/defs';
 import { TeamHealth } from './board/Health';
-import { PeriodChips } from './board/parts';
+import { PeriodDates } from './board/parts';
 import { prevRangeOf } from './util';
 // one orange family for the parts of a whole (top products / channels); "other" is neutral
 const SHADES = ['#E8730C', '#F59E2B', '#F9C06A', '#FCDDAE'];
@@ -51,7 +51,7 @@ export function Overview({ areas }: { areas: AreaKey[] }) {
             <span className="tb-capvs"> · {t('dashboard.tb.vs', { range: dayRange(prev.from, prev.to) })}</span>
           </p>
         </div>
-        <PeriodChips value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
+        <PeriodDates inline value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
       </header>
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
