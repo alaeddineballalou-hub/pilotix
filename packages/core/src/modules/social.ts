@@ -1429,6 +1429,7 @@ export const socialProcs = {
     z.object({
       token: z.string().trim().min(30, 'Collez la clé en entier.').max(700).regex(/^\S+$/, 'La clé ne contient pas d’espace : collez-la en entier.'),
       phoneId: z.string().trim().regex(/^\d{5,30}$/, 'L’ID du numéro ne contient que des chiffres (ce n’est pas le numéro de téléphone).'),
+      wabaId: z.string().trim().regex(/^(\d{5,30})?$/, 'L’ID du compte WhatsApp ne contient que des chiffres.').optional(),
     }),
     async (ctx, i) => {
       if (!live(ctx)) {

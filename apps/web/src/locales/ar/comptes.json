@@ -464,6 +464,7 @@
     "toggle": "طريقة أخرى: لصق مفتاح واتساب",
     "help": "إذا لم تعطِ نافذة Meta رقمك. في Meta Business Suite، أنشئ مفتاح مستخدم نظام لتطبيق Pilotix، مع whatsapp_business_management و whatsapp_business_messaging. يحتفظ به Pilotix على خادمه ولا يعرضه مرة أخرى.",
     "phoneId": "معرّف الرقم (من WhatsApp Manager، وليس رقم الهاتف)",
+    "wabaId": "معرّف حساب واتساب (في WhatsApp Manager، تحت اسم الحساب)",
     "label": "مفتاح واتساب",
     "save": "تحقق واربط"
   },

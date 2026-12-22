@@ -458,6 +458,7 @@
     "toggle": "Another way: paste a WhatsApp key",
     "help": "If Meta’s window does not give your number. In your Meta Business Suite, make a system user key for Pilotix’s app, with whatsapp_business_management and whatsapp_business_messaging. Pilotix keeps it on its server and never shows it again.",
     "phoneId": "Phone number ID (WhatsApp Manager, not the phone number)",
+    "wabaId": "WhatsApp account ID (WhatsApp Manager, under the account’s name)",
     "label": "WhatsApp key",
     "save": "Check and connect"
   },

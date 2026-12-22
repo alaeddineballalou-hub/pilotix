@@ -471,7 +471,7 @@ export async function finishWhatsappPopup(t: Tenancy, shopId: number, a: { state
  * not give: the business that owns Pilotix's app, and every boutique until Meta approves the WhatsApp permissions. Meta
  * says for which app and which WhatsApp accounts the key was made; the number must be in one of those accounts.
  */
-export async function pasteWaKey(t: Tenancy, a: { token: string; phoneId: string; shopId: number }) {
+export async function pasteWaKey(t: Tenancy, a: { token: string; phoneId: string; wabaId?: string; shopId: number }) {
   const apps = await socialApps(t);
   const secret = await socialSecret(t, 'meta');
   if (!apps.meta.appId || !secret) throw new AppError('bad_request', 'L’app Meta de Pilotix n’est pas prête.');
@@ -482,7 +482,11 @@ export async function pasteWaKey(t: Tenancy, a: { token: string; phoneId: string
   const missing = ['whatsapp_business_management', 'whatsapp_business_messaging'].filter((x) => !scopes.includes(x));
   if (missing.length) throw new AppError('bad_request', `Il manque une permission à cette clé : ${missing.join(', ')}.`);
   const granular: any[] = Array.isArray(dbg.granular_scopes) ? dbg.granular_scopes : [];
-  const wabas = [...new Set(granular.filter((x) => x?.scope === 'whatsapp_business_management').flatMap((x) => (Array.isArray(x.target_ids) ? x.target_ids.map(String) : [])))].filter((x) => /^\d{1,30}$/.test(x));
+  // a system user's key does not always say its accounts (no target_ids: every account it was given). The account's ID,
+  // typed by the person, is then tried with the key itself: Meta gives its numbers only to a key that may use it.
+  const given = granular.filter((x) => x?.scope === 'whatsapp_business_management').flatMap((x) => (Array.isArray(x.target_ids) ? x.target_ids.map(String) : []));
+  const wabas = [...new Set([String(a.wabaId ?? ''), ...given])].filter((x) => /^\d{1,30}$/.test(x));
+  if (!wabas.length) throw new AppError('bad_request', 'La clé est bonne, mais Meta ne dit pas quel compte WhatsApp elle ouvre : ajoutez l’ID du compte WhatsApp (WhatsApp Manager), puis réessayez.');
   for (const id of wabas) {
     const nums = await graph(`${id}/phone_numbers`, { fields: 'id,display_phone_number,verified_name', limit: '100', access_token: a.token }).catch(() => null);
     const n = (Array.isArray(nums?.data) ? nums.data : []).find((x: any) => String(x?.id ?? '') === a.phoneId);
@@ -500,7 +504,7 @@ export async function pasteWaKey(t: Tenancy, a: { token: string; phoneId: string
       whatsapp: { wabaId: id, phoneId: a.phoneId, phone, name: String(n.verified_name || 'WhatsApp').slice(0, 200) },
     });
   }
-  throw new AppError('bad_request', 'Cette clé ne voit pas ce numéro : donnez d’abord le compte WhatsApp à l’utilisateur système (Ajouter des ressources), puis générez la clé. Vérifiez aussi l’ID du numéro.');
+  throw new AppError('bad_request', 'Cette clé ne voit pas ce numéro : donnez d’abord le compte WhatsApp à l’utilisateur système (Ajouter des ressources), puis générez la clé. Vérifiez aussi l’ID du numéro et l’ID du compte WhatsApp.');
 }
 
 /** A TikTok for Business login: the advertiser's token and the ad accounts it opened to Pilotix. */
@@ -765,7 +769,7 @@ export async function pasteAdsKey(t: Tenancy, a: { token: string; shopId: number
 export async function runSocial(action: string, args: any, ctx: Ctx): Promise<unknown> {
   if (action === 'test') return testLink(ctx.t!, num(args?.shopId), num(args?.linkId), ctx.server?.publicUrl ?? '');
   if (action === 'waFinish') return finishWhatsappPopup(ctx.t!, num(args?.shopId), args ?? {});
-  if (action === 'waKey') return pasteWaKey(ctx.t!, { token: String(args?.token ?? ''), phoneId: String(args?.phoneId ?? ''), shopId: num(args?.shopId) });
+  if (action === 'waKey') return pasteWaKey(ctx.t!, { token: String(args?.token ?? ''), phoneId: String(args?.phoneId ?? ''), wabaId: String(args?.wabaId ?? ''), shopId: num(args?.shopId) });
   if (action === 'adsKey') return pasteAdsKey(ctx.t!, { token: String(args?.token ?? ''), shopId: num(args?.shopId), ownerId: num(args?.ownerId), by: String(args?.by ?? '') });
   if (action.startsWith('ttCatalog')) return runTtCatalog(action, args ?? {}, ctx);
   throw new AppError('bad_request', `Action inconnue : ${action}`);

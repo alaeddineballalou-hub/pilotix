@@ -721,10 +721,12 @@ function WaKeyBox() {
   const { t } = useTranslation();
   const [key, setKey] = useState('');
   const [phoneId, setPhoneId] = useState('');
+  const [wabaId, setWabaId] = useState('');
   const save = useAction('social.waKey', {
     onDone: (r) => {
       setKey('');
       setPhoneId('');
+      setWabaId('');
       toast(r.warn ? r.warn : t(K + 'wa.done'), r.warn ? 'bad' : 'ok');
     },
   });
@@ -740,11 +742,13 @@ function WaKeyBox() {
         className="cpt-key-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready && !save.isPending) save.mutate({ token: key.trim(), phoneId });
+          if (ready && !save.isPending) save.mutate({ token: key.trim(), phoneId, ...(wabaId ? { wabaId } : {}) });
         }}
       >
         <label htmlFor="cpt-wakey-id">{t(K + 'waKey.phoneId')}</label>
         <input id="cpt-wakey-id" className="ltr cpt-key-row" inputMode="numeric" autoComplete="off" value={phoneId} maxLength={30} placeholder="106540352242922" onChange={(e) => setPhoneId(e.target.value.replace(/\D/g, ''))} />
+        <label htmlFor="cpt-wakey-waba">{t(K + 'waKey.wabaId')}</label>
+        <input id="cpt-wakey-waba" className="ltr cpt-key-row" inputMode="numeric" autoComplete="off" value={wabaId} maxLength={30} placeholder="102290129340398" onChange={(e) => setWabaId(e.target.value.replace(/\D/g, ''))} />
         <label htmlFor="cpt-wakey-in">{t(K + 'waKey.label')}</label>
         <input id="cpt-wakey-in" type="password" className="ltr" autoComplete="off" spellCheck={false} value={key} placeholder="EAA…" onChange={(e) => setKey(e.target.value)} />
         <button type="submit" className="btn small" disabled={!ready || save.isPending}>

@@ -458,6 +458,7 @@
     "toggle": "Autre moyen : coller une clé WhatsApp",
     "help": "Si la fenêtre de Meta ne donne pas votre numéro. Dans votre Meta Business Suite, faites une clé d’utilisateur système pour l’app de Pilotix, avec whatsapp_business_management et whatsapp_business_messaging. Pilotix la garde sur son serveur et ne la montre plus jamais.",
     "phoneId": "ID du numéro (WhatsApp Manager, pas le numéro de téléphone)",
+    "wabaId": "ID du compte WhatsApp (WhatsApp Manager, sous le nom du compte)",
     "label": "Clé WhatsApp",
     "save": "Vérifier et connecter"
   },

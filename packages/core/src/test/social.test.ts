@@ -55,7 +55,7 @@ let tiktok: { token: string; ids: string[]; list: any[]; user: any } = { token: 
 // a configuration « System-user access token »: Facebook will not turn its token into another one
 let refuseSwap = false;
 // « Connecter WhatsApp »: the WhatsApp Business account the key was given ('' : none), its numbers, its number's registration
-let wa: { waba: string; numbers: any[]; registerFail: boolean } = { waba: '', numbers: [], registerFail: false };
+let wa: { waba: string; numbers: any[]; registerFail: boolean; quiet?: boolean } = { waba: '', numbers: [], registerFail: false };
 // what « Tester » finds on Facebook's side
 const ALL_PERMS = ['pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'pages_read_engagement', 'pages_manage_engagement', 'pages_read_user_content', 'instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments', 'ads_read'];
 // scopes / granular / expiresAt: what Meta's debug_token says of the key (without scopes, « Tester » asks me/permissions);
@@ -120,7 +120,7 @@ before(async () => {
             ...(probe.keyApp ? { app_id: probe.keyApp } : {}),
             ...(probe.keyType ? { type: probe.keyType } : {}),
             granular_scopes: [
-              ...(wa.waba ? [{ scope: 'whatsapp_business_management', target_ids: [wa.waba] }, { scope: 'whatsapp_business_messaging', target_ids: [wa.waba] }] : [{ scope: 'business_management' }]),
+              ...(wa.waba && !wa.quiet ? [{ scope: 'whatsapp_business_management', target_ids: [wa.waba] }, { scope: 'whatsapp_business_messaging', target_ids: [wa.waba] }] : [{ scope: 'business_management' }]),
               ...(probe.granular ?? []),
             ],
           },
@@ -761,6 +761,14 @@ test('« Coller une clé WhatsApp »: the key and the number’s ID, asked to Me
     assert.equal((await setting(b, 'dellal')).whatsappPhoneId, phoneId);
     assert.equal((await setting(b, 'notify')).wabaId, '102030405090');
     assert.ok(calls.some((c) => c.method === 'POST' && new URL(c.url).pathname.endsWith('/102030405090/subscribed_apps')), 'its messages come to Pilotix');
+    // a system user's key whose accounts Meta does not list: the account's ID says it, and the key must open it
+    await call('social.waRemove', b, {});
+    wa = { ...wa, quiet: true };
+    await assert.rejects(() => call('social.waKey', b, { token: key, phoneId }), /ajoutez l’ID du compte WhatsApp/);
+    await assert.rejects(() => call('social.waKey', b, { token: key, phoneId, wabaId: '102030409999' }), /ne voit pas ce numéro/);
+    assert.notEqual(await setting(b, 'secret_dellal_wa_token'), key, 'nothing kept from a refusal');
+    assert.equal(((await call('social.waKey', b, { token: key, phoneId, wabaId: '102030405090' })) as any).ok, true);
+    assert.equal((await setting(b, 'notify')).wabaId, '102030405090');
   } finally {
     await call('social.waRemove', b, {});
     probe = before;
