@@ -624,3 +624,15 @@ The next run applies it.
   after (recommended)  B) start the next tasks now: « P1 done » means every P1 row done except P1-01b, P1-06b2 and
   P1-07c2b
 - Answer: A — answer D38 and D39 and say « push P1-01b » (and « push P1-07c2b ») in your own chat; Phase 2 starts after. 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
+
+### D43 — Dellal's delivery price: say the product's real price (P2-04)
+- Status: open
+- Holds: P2-04
+- Why it needs you: when a customer asks Dellal « ch7al tawsil ? », Dellal answers with the shop's general delivery
+  price for the wilaya (`dellal.ts › deliveryFee`, `clientFee`). The order Dellal then creates uses the real one
+  (`orders.ts › customerFee`): a product with its own price grid, or a heavy product (« Surpoids »), can cost more than
+  Dellal said. Customers would hear a different (sometimes higher) price than today, so it is your choice.
+- Options: A) once the product is known, Dellal says the product's real delivery price (the same as the order); before
+  that, the general price « à partir de … » (recommended: no surprise at the door)  B) keep it as it is
+- Answer:
+
