@@ -1,8 +1,8 @@
 // Marketing › Publicité › Pro: one graph for every number (the owner, 22 Dec 2026: « we can change the graph per cost final
 // per any kpi and we have all filters in it, something easy to use and contain everything in », his design « 1 » with every
-// KPI he uses). The numbers are its buttons: one pressed, its graph is shown, by day, product, campaign or video, against
+// KPI he uses, then « put it as drop down and we choose the KPI tracked »). A KPI chosen in the list: its graph, by day, product, campaign or video, against
 // the days before when « Comparer » is on. The rates are worked out in shared/adskpis.ts, by the products table's rules.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ADS_KPI, ADS_KPIS, type AdsKpi, kpiLimit, kpiOpen, type KpiFacts, sumKpiFacts } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
@@ -151,17 +151,6 @@ export function kpiText(k: AdsKpi, v: number | null, fxOk = true): string {
       return n(Math.round(v));
   }
 }
-/** A button's number: its currency smaller, so a big amount stays on one line. */
-const short = (s: string) => {
-  const m = /^(.*\d)[\s\u00a0]*(\$|DA|د\.ج)$/.exec(s);
-  return m ? (
-    <>
-      {m[1]} <i>{m[2]}</i>
-    </>
-  ) : (
-    s
-  );
-};
 const axisText = (k: AdsKpi, v: number): string => {
   switch (ADS_KPI[k].unit) {
     case 'pct':
@@ -189,16 +178,6 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
     store.set('ads-graph', `${x.k}|${x.by}`);
   };
   const [all, setAll] = useState(false);
-  // on a phone the numbers scroll sideways: the one shown is in sight when the page opens
-  const tiles = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const box = tiles.current;
-    const on = box?.querySelector('.on');
-    if (!box || !on || box.scrollWidth <= box.clientWidth) return;
-    const a = box.getBoundingClientRect();
-    const b = on.getBoundingClientRect();
-    box.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
-  }, []);
   const [card, setCard] = useState<{ line: CardLine; kind: CardKind; from: string; to: string } | null>(null);
   const { k } = view;
   const rule = ADS_KPI[k];
@@ -232,6 +211,8 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
     return { text: r ? `${r > 0 ? '▲' : '▼'} ${size}` : '=', tone: !r || !up || open ? '' : r * up > 0 ? 'good' : 'bad' };
   };
 
+  const ch = change(k);
+
   const buckets = bucketsOf(d.from, d.to, algToday());
   const limit = whole && (rule.unit !== 'da' || fxOk) ? kpiLimit(k, whole) : null;
   const canList = d.owner && !s.marketerId;
@@ -251,34 +232,25 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
 
   return (
     <div className="agx">
-      <div className="agx-tiles" ref={tiles}>
-        {GROUPS.map((gr) => {
-          const list = ADS_KPIS.filter((x) => ADS_KPI[x].group === gr);
-          return (
-            <div key={gr} className={`agx-gr g-${gr}`} role="group" aria-label={t(`ads.graph.g.${gr}`)} style={{ ['--n' as string]: list.length }}>
-              <span className="agx-gt">{t(`ads.graph.g.${gr}`)}</span>
-              <div className="agx-ks">
-                {list.map((x) => {
-                  const v = val(x, whole);
-                  const ch = change(x);
-                  return (
-                    <button key={x} type="button" className={`agx-k${x === k ? ' on' : ''}${x === 'net' && v !== null && v < 0 ? ' neg' : ''}`} aria-pressed={x === k} title={t(`ads.graph.how.${x}`)} onClick={() => show({ k: x })}>
-                      <span className="l">{t(`ads.graph.k.${x}`)}</span>
-                      <b className="ltr">{short(x === 'spend' ? usd(v, 0) : kpiText(x, v))}</b>
-                      <small className={`ltr ${ch?.tone ?? ''}`}>{ch?.text ?? ' '}</small>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
       <div className="agx-head">
-        <div>
-          <h3>{t(`ads.graph.k.${k}`)}</h3>
-          <p className="note">{t(`ads.graph.how.${k}`)}</p>
+        <label className="agx-pick">
+          <span className="lab">{t('ads.graph.kpi')}</span>
+          <select value={k} onChange={(e) => show({ k: e.target.value as AdsKpi })}>
+            {GROUPS.map((gr) => (
+              <optgroup key={gr} label={t(`ads.graph.g.${gr}`)}>
+                {ADS_KPIS.filter((x) => ADS_KPI[x].group === gr).map((x) => (
+                  <option key={x} value={x}>
+                    {t(`ads.graph.k.${x}`)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <div className={`agx-now${k === 'net' && (val(k, whole) ?? 0) < 0 ? ' neg' : ''}`}>
+          <b className="ltr">{kpiText(k, val(k, whole))}</b>
+          {ch && <small className={`ltr ${ch.tone}`}>{ch.text}</small>}
+          <span className="note">{t(`ads.graph.how.${k}`)}</span>
         </div>
         {own && (
           <div className="agx-own">

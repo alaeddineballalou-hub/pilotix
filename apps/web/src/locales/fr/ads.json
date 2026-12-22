@@ -510,7 +510,7 @@
     "loading": "Chargement des chiffres des vidéos…",
     "openCall": "Des commandes sont encore à appeler : ce chiffre va changer.",
     "openRoad": "Des commandes ne sont pas encore livrées : le coût va baisser, les livrées et le bénéfice vont monter.",
-    "people": "Par jour, une personne est comptée chaque jour où elle voit la pub. Le chiffre du bouton la compte une seule fois.",
+    "people": "Par jour, une personne est comptée chaque jour où elle voit la pub. Le chiffre du haut la compte une seule fois.",
     "noAd": "{{n}} leads sur {{of}} n’ont pas de pub connue (message, appel) : ils ne sont dans aucune campagne ni vidéo.",
     "onlyGraph": "La campagne et la vidéo choisies changent seulement ce bloc, pas les tableaux dessous.",
     "pick": "Cliquez pour voir son graphique",
@@ -569,6 +569,7 @@
     "leads_other": "{{count}} leads",
     "more_one": "Voir {{count}} de plus",
     "more_other": "Voir {{count}} de plus",
-    "clear": "Enlever ce filtre"
+    "clear": "Enlever ce filtre",
+    "kpi": "KPI suivi"
   }
 }

@@ -510,7 +510,7 @@
     "loading": "Loading the videos’ numbers…",
     "openCall": "Some orders are still to call: this number will change.",
     "openRoad": "Some orders are not delivered yet: the cost will go down, delivered and profit will go up.",
-    "people": "By day, a person counts once for each day they see the ad. The number on the button counts them only once.",
+    "people": "By day, a person counts once for each day they see the ad. The number on top counts them only once.",
     "noAd": "{{n}} of {{of}} leads have no known ad (chat, call): they are in no campaign and no video.",
     "onlyGraph": "The campaign and video you choose change only this block, not the tables below.",
     "pick": "Click to see its graph",
@@ -569,6 +569,7 @@
     "leads_other": "{{count}} leads",
     "more_one": "Show {{count}} more",
     "more_other": "Show {{count}} more",
-    "clear": "Remove this filter"
+    "clear": "Remove this filter",
+    "kpi": "KPI to track"
   }
 }
