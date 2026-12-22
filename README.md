@@ -220,7 +220,8 @@ sealed in the database with `DATA_KEY` (AES-256-GCM; `deploy/.env`, made once by
 a copy of the database alone shows none of them. The server seals each one as it is saved and opens it as it is read
 (`apps/server/src/secretbox.ts`); what an older version saved readable is sealed at the next start. **Never change or
 lose `DATA_KEY`**: the secrets sealed with it could not be read with another (they would have to be typed again). The
-off-site backup keeps it with the database, under the backup's passphrase (`deploy/backup.sh`).
+off-site backup keeps it with the database, under the backup's passphrase (`deploy/backup.sh`). Every other key, and how to
+replace it: [docs/secrets.md](docs/secrets.md).
 
 
 **Updates from GitHub, without logging in to the server:** once, on the server, run

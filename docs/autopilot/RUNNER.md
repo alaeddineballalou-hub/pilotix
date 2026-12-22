@@ -111,7 +111,9 @@ The first run on a Monday also writes `docs/weekly/YYYY-MM-DD.md`: shipped commi
 8 indicators where measured, the « Base de données » line (S-08a: size, growth, cache hit, busiest hour's commits,
 biggest shops, in `dbWeekMarkdown`'s words; production numbers are read by the owner in the Doctor « Base, 7 jours » and
 control room › Serveur: the autopilot never reads production, so it writes « Unverified — see the Doctor » unless the
-owner gave the numbers), next tasks, open decisions.
+owner gave the numbers), next tasks, open decisions. **The keys (R-11):** once the date « Next check of the keys » of
+`docs/secrets.md` is reached, every checkpoint says « Time to check the keys (docs/secrets.md) » until the owner says it is
+done; then both dates of that page move. The autopilot never reads or changes a live key.
 
 ## 9. End of run
 

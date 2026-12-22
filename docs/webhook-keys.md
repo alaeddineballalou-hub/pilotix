@@ -56,4 +56,4 @@ it matches. After that, Meta's messages (`POST /api/hooks/meta`) are checked wit
 the address is edited in Meta's dashboard, paste the new token there. Pilotix's own Meta app (`hooks/meta-app`) has its
 own token, in the platform's settings, not this one.
 
-A key of Pilotix itself (`JWT_SECRET`, `DATA_KEY`, Meta, Brevo…) is not a webhook key: see ledger R-11.
+A key of Pilotix itself (`JWT_SECRET`, `DATA_KEY`, Meta, Brevo…) is not a webhook key: see [secrets.md](secrets.md).

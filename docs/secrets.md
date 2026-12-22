@@ -1,0 +1,247 @@
+# Changing the keys: every secret, where it lives, how to replace it
+
+> Ledger R-11 (22 Dec 2026). `packages/core/src/test/secretsroutine.test.ts` refuses a new secret without its line here.
+> This page holds **names only, never a value** (the repository is public). No agent reads or changes a live key: the
+> owner does it, or a person he chooses.
+
+- Last check of the keys: 2026-12-22 (this page written; no live key was changed)
+- Next check of the keys: 2027-06-22
+
+The weekly checkpoint (RUNNER.md §8) reminds the owner from that date on. After a check, both dates move: the next one is
+6 months later at most.
+
+## When to change a key
+
+- **At once**: it was seen by someone who should not have it (a screenshot, a chat, a log, a lost computer), or a person
+  who could read it left.
+- **At the 6-month check**: the keys that can be changed with no cut (marked « no cut »). The others only when they leaked.
+- **Never** `DATA_KEY` with today's code (gap R-11b): the saved keys could no longer be read.
+
+Three rules, whatever the key:
+
+1. **The new one first, the old one deleted last.** Where the provider allows two keys, make the second, give it to
+   Pilotix, check, and only then delete the old one. If the key **leaked**, the old one is deleted the same hour.
+2. **A change that restarts the server is done at night**, like a deploy (the agents work all day). A leak does not wait.
+3. **Never paste a key in a chat, an issue or a commit.** It is typed on the server or in the page that keeps it.
+
+## 1. On the server (`/opt/pilotix/deploy/.env`)
+
+Who can read this file: whoever opens the server as `root` (the owner's SSH key or password, the Contabo console). It is
+not in the database, nor in git.
+
+| Secret | What it opens; if it leaks | How to replace it | Cut |
+|---|---|---|---|
+| `JWT_SECRET` | Signs every login: a shop, the control room, the store picker, the backup door, the AI assistants' links. With it, anyone makes themselves a login of any shop **and of the control room** | §1.1 | Everyone logs in again (browser, phone app, control room; « remember this device » too) and **each AI assistant is linked again** in Mon profil. Server restarted. Two keys at once: not possible today, gap R-11a |
+| `DATA_KEY` | Seals the secrets saved in the database (§3, §4). Alone it opens nothing; with a copy of the database it shows them all | **Do not change it** (gap R-11b). If it leaked **with** a copy of the database: replace each key of §3 and §4 at its provider: that is what makes those useless (not the ones that cannot be replaced: R-11e and the pepper) | — |
+| `POSTGRES_PASSWORD` | The database. It is not reachable from the internet (only Docker's own network): useful only to someone already on the server | §1.2 | Database and server restarted |
+| `SMTP_PASS` (with `SMTP_USER`) | Sends e-mails as Pilotix (Brevo): false e-mails to the shops, the quota used up | §1.3 | No cut: two keys at Brevo; the server restarts |
+| `FIREBASE_SERVICE_ACCOUNT_B64` | Sends notifications to the phone app; reads the Play Integrity proofs | Never by hand here: it comes from GitHub (§2) | No cut |
+| `BACKUP_B2_KEY_ID`, `BACKUP_B2_KEY` (bucket: `BACKUP_B2_BUCKET`) | Reads and deletes the off-site copies. They are encrypted: unreadable without the passphrase, but they can be **deleted** | §1.4 | No cut: two keys at Backblaze |
+| `BACKUP_PASSPHRASE` | Reads the off-site copies (all the shops' data, and `DATA_KEY`) | §1.4 | No cut, but **keep the old one** as long as a copy made with it exists |
+
+Before any change, on the server as root:
+
+```bash
+cd /opt/pilotix && install -m 600 deploy/.env "/root/pilotix-env.before-keys-$(date +%F-%H%M)"
+```
+
+That copy (in `/root`, never in the code's folder: the boxes are built from it) is the way back: put it in place again
+as `deploy/.env`, then `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --no-build`.
+Delete it once the change is checked (it holds the old keys). « Restart » below is that same `docker compose … up -d --no-build`.
+
+### 1.1 `JWT_SECRET`
+
+```bash
+sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/" deploy/.env
+```
+
+Restart. Check: Pilotix asks for the password; it opens; the control room too. Tell the shops the evening before.
+Back: the copy of `deploy/.env` in place, restart: the logins made before work again (those not yet expired).
+
+### 1.2 `POSTGRES_PASSWORD`
+
+PostgreSQL reads this line **only the first time it starts** (an empty disk): changed there alone, the server could no
+longer open the database. So PostgreSQL first, then the file. Letters and digits only (it is part of an address).
+
+```bash
+NEW=$(openssl rand -hex 32)
+if echo "ALTER USER pilotix PASSWORD '$NEW';" | docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T postgres psql -v ON_ERROR_STOP=1 -U pilotix -d pilotix; then
+  sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$NEW/" deploy/.env && echo "CHANGED: restart now"
+else echo "NOT CHANGED: do not restart, nothing to undo"; fi; unset NEW
+```
+
+Neither line shown: PostgreSQL may have the new password and the file the old one; run the block again before any
+restart. After « CHANGED », restart **at once** (the running server can no longer open new connections). Back: the same with the old password.
+
+### 1.3 `SMTP_PASS` (Brevo)
+
+1. Brevo → Settings → SMTP & API → SMTP: make a **second** SMTP key.
+2. `sudo bash /opt/pilotix/deploy/set-email.sh`: it asks for the new key, restarts the server and checks the login
+   (« E-mail: OK »).
+3. Ask for a « Mot de passe oublié » e-mail; once it arrives, delete the old key at Brevo, and the
+   `deploy/.env.before-email-…` file.
+
+### 1.4 The backups (Backblaze)
+
+They can be set in **two places**: `deploy/.env` (the night copy of `backup.sh` and the change log of `wal-ship.sh`) and
+the control room › Sauvegardes › « Copie hors du serveur » (`backup_offsite`, §3). Change both when both are filled.
+
+1. Backblaze → Application Keys: a **second** key for this bucket only. Put it in the two lines (or the page). No restart:
+   the scripts read the file each time.
+2. `sudo bash /opt/pilotix/deploy/backup.sh` must say « Off-site copy: OK » (or « Tester » on the page).
+3. Delete the old key at Backblaze.
+
+A new passphrase (16 characters or more) is for the **next** copies; the older ones open only with the old one. Until
+the next night's full copy, a restore to a chosen minute needs **both** (the last full copy with the old one, the change log
+written since with the new one). Keep both away from the server, with their dates. If it leaked: also delete
+the old copies in the bucket once two nights of new ones are there.
+
+## 2. In GitHub (Settings › Secrets and variables › Actions)
+
+Who can read them: nobody (GitHub never shows a secret again), but **whoever can push a workflow can use them**: the
+owner's GitHub account is the real key. Two-step login on it, and no unknown collaborator.
+
+| Secret | What it opens; if it leaks | How to replace it | Cut |
+|---|---|---|---|
+| `DEPLOY_SSH_KEY` | On the server: runs `deploy/update.sh` and nothing else (puts a version **of `main`** live, or changes the Firebase key). **And it is the phone app's signing key** while `ANDROID_TEST_KEYSTORE_BASE64` is empty: who has it can sign a false app that installs over the real one | §2.1 | No cut of the site. **It changes the phone app's signing key** (gap R-11c): read §2.1 first |
+| `DEPLOY_HOST` | The server's address, not a key | Only when the server changes | — |
+| `DEPLOY_KNOWN_HOSTS` | The server's public SSH key: proves GitHub talks to the right server | Only when the server changes: the « Host key: » line of an update | — |
+| `FIREBASE_SERVICE_ACCOUNT` | The phone app's notifications (see §1) | Google Cloud → the service account → Keys: a second key (JSON), pasted in this secret; the next deploy sends it to the server; the test notification arrives; then the old key deleted | No cut: two keys at Google |
+| `ANDROID_TEST_KEYSTORE_BASE64` | Signs the phone app: with it, someone makes a false app that installs over the real one | Only if it leaked: §2.1, « A new app key » | Every phone removes the app and installs it again by hand |
+| `GITHUB_TOKEN` | Made by GitHub for each run, ends with it | Nothing to do | — |
+
+### 2.1 `DEPLOY_SSH_KEY`
+
+While `ANDROID_TEST_KEYSTORE_BASE64` is empty, the phone app's signing key is **made from this key** by a public script
+(`mobile/scripts/app-key.mjs`): a new deploy key = a new app key. And `mobile.yml` publishes only an app signed with **today's**
+key (its certificate is written in the step « The app's key », then the new app must install over the published one).
+
+- **Planned change** (nothing leaked): R-11c first (today's app key saved on its own), then the steps below. No phone is
+  touched. Without R-11c, the site's deploys work but no new phone app can be published any more.
+- **It leaked**: the app's signing key leaked with it. Do the steps below at once (they protect the server), and **do not** save
+  today's app key (R-11c): the false-app risk would stay. The published app keeps the leaked key until « A new app key » is done.
+
+**A new app key** (gap R-11f, not possible today without a code change). It needs: the new certificate written in `mobile.yml` and
+the install-over test skipped that once; if the key is a keystore of its own, PKCS12, alias `androiddebugkey`, password `android`,
+in base64 in `ANDROID_TEST_KEYSTORE_BASE64`; the new certificate added to
+`PLAY_INTEGRITY_CERTS` in `deploy/.env` if that line is set. Pushing the `mobile.yml` change to `main` **runs « Pilotix app » and
+publishes to the phones by itself**: the owner's yes comes before the push. Then every phone removes the old app and installs the
+new one, only from Pilotix's own download page.
+
+On the server as root:
+
+1. The old key set aside (both names matter: step 3 reads the second), and a new one made and added. Both are accepted.
+   Run it **once** (a second time would set the new key aside as « old »):
+
+```bash
+mv /root/.ssh/pilotix_github_deploy /root/.ssh/pilotix_github_deploy.old
+mv /root/.ssh/pilotix_github_deploy.pub /root/.ssh/pilotix_github_deploy.old.pub
+bash /opt/pilotix/deploy/setup-github-deploy.sh
+```
+
+2. Paste the new one in the GitHub secret. The next « Deploy » proves it.
+3. Then the old key's line goes (the script never removes it: a leaked key works until its line is gone). Both lines end with the
+   same name, so it is found by the old key itself, never by eye:
+
+```bash
+OLD=$(cut -d' ' -f2 /root/.ssh/pilotix_github_deploy.old.pub)
+[ -n "$OLD" ] && cp -p /root/.ssh/authorized_keys /root/.ssh/authorized_keys.before && grep -vF "$OLD" /root/.ssh/authorized_keys.before > /root/.ssh/authorized_keys && echo "OLD KEY REMOVED"
+```
+
+   No « OLD KEY REMOVED » line: the old key still opens the server, do not stop here.
+
+   Keep the SSH window open, check a second one still gets in, then delete the `.old` and `.before` files. If it leaked, this step
+   comes right after step 1: a deploy waits for step 2, the site does not.
+
+### 2.2 The server's own access to the code
+
+`deploy/install.sh` and `update.sh` read the code from GitHub over SSH (`git@github.com:…`), so the server's root should hold
+an SSH key GitHub accepts. **Not seen from here** (nothing in the code makes it): the owner looks at GitHub › the repository ›
+Settings › Deploy keys, and at his account › SSH keys. It must be a **deploy key, read only**. If it can write, or is a key of the
+whole account, a leak of the server lets someone change the code: replace it with a read-only one. Order: look at which file
+`/root/.ssh` uses (`ssh -v git@github.com` says it), make the new key under **another name** (`ssh-keygen -t ed25519 -N '' -f
+/root/.ssh/pilotix_code`: never over the old file, no passphrase or the night update stops), add its `.pub` on GitHub, point `/root/.ssh/config` to it, check
+`git -C /opt/pilotix fetch`, and only then delete the old one on GitHub.
+
+## 3. In the control room (kept sealed in the database, `platform.settings`)
+
+Who can read them: nobody on a screen (a saved key is never shown again); the server with `DATA_KEY`. Each is changed on
+its page, without a restart, at the next use. Make the new key at the provider, save it, press the page's test when it has one, then
+delete the old one.
+
+| Setting | Where | Provider; if it leaks |
+|---|---|---|
+| `pilot_key`, `pilot_voice_key`, `openai_key` | Pilot AI › Les 3 IA | The three AI companies: someone spends on Pilotix's account |
+| `spy_key_scrapecreators`, `spy_key_searchapi` | Pilot AI › « La clé de recherche de Pilotix » | The two search services: credits used up |
+| `social_secrets` | Pilot AI › « Comptes Meta et TikTok des boutiques » | The **app secrets** of Pilotix's Meta and TikTok apps: false Meta messages accepted as true. Whether Meta keeps the old secret alive for a while after « Reset » was not checked: do it at night, the page open, and paste the new one at once |
+| `social_apps` (its `verifyToken`) | same page | Made by Pilotix, only checked when the webhook's address is saved at Meta. **No page replaces it** (gap R-11e). Alone it lets nobody send a message: those are signed with the app secret |
+| `cloudflare_turnstile` | Réglages › « Cloudflare (robots) » › « Remplacer par un nouveau » | Cloudflare token limited to Turnstile: the anti-robot boxes changed |
+| `whatsapp_otp` | Réglages › « Code WhatsApp » | Meta system-user token: WhatsApp messages sent as Pilotix |
+| `photo_store` | Pilot AI › « Stockage des photos HD (Cloudflare R2) » | The R2 bucket: photos read or deleted. Two keys possible at Cloudflare |
+| `backup_offsite` | Sauvegardes › « Copie hors du serveur » | §1.4 |
+| `courier_test_keys` | Sociétés de livraison › the company's test | Test accounts of the couriers |
+| `fraud_reputation_pepper` | Made by the server, no page | **Never change it**: the fake-order network would forget every number. Alone it shows no number |
+
+Three kinds of secrets are not settings:
+
+| Column | How it is replaced |
+|---|---|
+| `platform.accounts.totp_secret` (a shop person's second step) | The person turns it off, then on; or an administrator resets it |
+| `platform.staff.totp_secret` (the control room's second step) | The person turns it off with a code of the app, then on. **Nobody can reset it for them** (gap R-11e): keep the app on two phones |
+| `platform.social_links.token`, `platform.social_assets.token` | The shop links its Meta / TikTok account again |
+| `platform.turnstile_widgets.secret` | **No way in Pilotix** (gap R-11e). Do not « rotate » it in Cloudflare alone: Pilotix would keep the old one and customers' forms could be refused. A leak lets someone check anti-robot answers, not read data |
+
+## 4. In each shop
+
+Kept sealed in the shop's settings and `delivery_companies`, except the webhook keys and `push_keys` (last two lines).
+
+The shop's administrator changes them, without a restart. What leaks is that shop's only.
+
+| Secret | Where in Pilotix |
+|---|---|
+| A courier's API keys (`delivery_companies.credentials`: ZR, Yalidine, Ecotrack, Noest, Maystro…) | Livraison › the company. The new key is made in the courier's own space (or asked from the courier). A leaked key creates and cancels parcels, and reads the customers' names and phones |
+| Messages: `secret_dellal_page_token`, `secret_dellal_ig_token`, `secret_dellal_wa_token`, `secret_dellal_wa_pin`, `secret_dellal_meta_app_secret`, `secret_dellal_tiktok_token`, `secret_dellal_ai_key` | Pilot Message › Réglages |
+| Ads: `secret_meta_token`, `secret_tiktok_ads_token` | the ads page: link the account again |
+| Landing pages: `secret_pixel_…`, `secret_landing_capi_token`, `secret_landing_turnstile`; `landing_secret` (made by Pilotix, no page) | the landing pages' settings |
+| SMS: `secret_notify_sms`, `secret_notify_sms_sign` | Pilot Automations › Réglages |
+| AI Spy and Studio with the shop's own keys: `secret_spy_scrapecreators`, `secret_spy_searchapi`, `secret_studio_key` | the settings of each page |
+| The keys of the webhooks (`?key=`) | [webhook-keys.md](webhook-keys.md) |
+| The notifications' key pair (`push_keys`) | Made by Pilotix, no page. A new pair = every device turns its notifications on again. **Its private half is not sealed** in the database: gap R-11d |
+
+## 5. Accounts that open everything
+
+Not keys of the code, but each one is worth more than all the lines above. A strong password of its own and two-step login
+on each: **Contabo** (the server's console), **Cloudflare** (the domain), **GitHub** (code and deploy), **Backblaze**
+(copies), **Google Cloud / Firebase**, **Brevo**, **Meta for Developers**, **the domain's registrar**, and the e-mail address that
+receives their « forgot password ».
+
+Caddy's HTTPS certificates and their keys (volume `caddydata`) are made and renewed by Caddy itself: nothing to do.
+
+## Gaps found (each its own change, ledger)
+
+| Row | Gap |
+|---|---|
+| R-11a | `JWT_SECRET`: one key at a time, so a change logs everyone out. For a planned change (not a leak), the old key could be accepted for reading during a few days |
+| R-11b | `DATA_KEY`: no way to change it. The server would need to open with the old key and seal again with the new one |
+| R-11c | The phone app's signing key is made from `DEPLOY_SSH_KEY`: the same key must first be saved on its own in `ANDROID_TEST_KEYSTORE_BASE64` |
+| R-11d | `push_keys.private_key` is saved readable in the database |
+| R-11e | No way in Pilotix to replace a Turnstile widget's secret or the Meta app's `verifyToken`, nor to reset the second step of a control-room person who lost the phone |
+| R-11f | A new phone app key cannot be published: `mobile.yml` accepts only today's certificate and tests the install over the published app. After a leak of `DEPLOY_SSH_KEY` or of the keystore, the phones stay on the leaked key |
+
+## Rehearsal
+
+`node scripts/keys-rehearsal.mjs` after `bash scripts/staging-local.sh` (Docker, made-up keys, the demo shop).
+
+Done once on 22 Dec 2026 (23 s, PASSED):
+
+| Key | Seen |
+|---|---|
+| `JWT_SECRET` | A browser's and the phone app's logins refused at once (401); the same password opens again; a saved courier key still works; the old key back = the old logins work again |
+| `SMTP_PASS` (the outside key) | With a made-up provider that takes two keys (Brevo's own page not checked): both work during the change; after the old one is deleted, the new one logs in, the old one is refused, and a « Mot de passe oublié » e-mail leaves |
+| `POSTGRES_PASSWORD` | PostgreSQL first, then the server: Pilotix works, the old password is refused |
+| `DATA_KEY` | With another one, a saved courier key is unreadable (its webhook refused); the first one back, nothing is lost |
+
+The server gave no answer for about 2 s at each restart. On the real server count more (Docker makes the box again, and
+PostgreSQL's too for its password). The lines of §1.1 and §1.2 were also run as
+written against `deploy/docker-compose.yml` (PostgreSQL's box alone). **Not rehearsed**: a restart of all the boxes, the providers' own pages, §2.1, and the AI assistants' links (read in the code: `apps/server/src/mcp.ts` signs them with
+`JWT_SECRET`).
