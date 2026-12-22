@@ -11,7 +11,8 @@ order form and landing pages. The CI-only `JWT_SECRET` / `DATA_KEY` were P1-07a 
 
 Every token is a signed JWT (`@nestjs/jwt`). A shop's tokens are signed with `JWT_SECRET`; the platform's staff, the
 store picker, the second step and the backup door use their own secrets derived from it (`staffSecret`, `pickSecret`, `twoStepSecret`, `doorSecret`), so
-one kind is never accepted as another.
+one kind is never accepted as another. During a planned change of `JWT_SECRET` the old key still reads what it signed,
+until a date (`apps/server/src/loginkeys.ts`, R-11a, [secrets.md](secrets.md) §1.1); it never signs.
 
 | Token | Lives | Where it is made | How it ends early |
 |---|---|---|---|

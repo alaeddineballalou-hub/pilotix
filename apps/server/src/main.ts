@@ -176,6 +176,10 @@ async function bootstrap() {
   await startShields(app.get(CoreService));
   await app.listen(config.port, '0.0.0.0');
   new Logger('Pilotix').log(`Server ready on port ${config.port}`);
+  // R-11a: a planned change of JWT_SECRET is going on (or its two lines are wrong: the Doctor keeps the warning)
+  const { key: oldKey, why } = config.oldLoginKey;
+  if (oldKey) new Logger('Logins').log(`JWT_SECRET_OLD still reads the logins made before the change, until ${new Date(oldKey.untilMs).toISOString()}`);
+  else if (why) new Logger('Logins').warn(`JWT_SECRET_OLD is not used: ${why}`);
   // what was saved readable before (an older version, no DATA_KEY yet): sealed now, in the background
   if (sealing)
     void core

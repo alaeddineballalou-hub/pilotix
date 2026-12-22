@@ -22,6 +22,7 @@ import { offsiteStatus, saveOffsite, sendOffsite, testOffsite } from './offsite'
 import { otpStatus, saveOtp, testOtp } from './otp';
 import { checkLogin, clearLogin, failedLogin, settleLogin } from './limits';
 import { couriers, runCheck, runCheckAll, testable, watchNow, watchRunning } from './courierWatch';
+import { readLogin } from './loginkeys';
 import { mailConfigured, sendMail } from './mail';
 import { queueMail } from './mailqueue';
 import { ownerMail, ReceiptData, receiptMail, staffCodeMail } from './mails';
@@ -56,7 +57,7 @@ export class PlatformGuard implements CanActivate {
     if (!token) throw new UnauthorizedException('Connectez-vous');
     let c: StaffClaims;
     try {
-      c = await this.jwt.verifyAsync<StaffClaims>(token, { secret: staffSecret() });
+      c = await readLogin<StaffClaims>(this.jwt, token, ':platform');
     } catch {
       throw new UnauthorizedException('Session expirée, reconnectez-vous');
     }
@@ -103,7 +104,7 @@ export class PlatformController {
   private async deviceOk(device: string | undefined, staffId: number, tv: number): Promise<boolean> {
     if (!device) return false;
     try {
-      const c = await this.jwt.verifyAsync<{ st: number; tv: number; typ: string }>(device, { secret: staffSecret() });
+      const c = await readLogin<{ st: number; tv: number; typ: string }>(this.jwt, device, ':platform');
       return c.typ === 'device' && Number(c.st) === staffId && Number(c.tv) === tv;
     } catch {
       return false;
@@ -182,7 +183,7 @@ export class PlatformController {
     if (!b.success) throw new core.AppError('bad_request', 'Code à 6 chiffres');
     let c: { st: number; tv: number; typ: string };
     try {
-      c = await this.jwt.verifyAsync(b.data.ticket, { secret: staffSecret() });
+      c = await readLogin(this.jwt, b.data.ticket, ':platform');
     } catch {
       throw new core.AppError('unauthorized', 'Code expiré : reconnectez-vous');
     }
@@ -211,7 +212,7 @@ export class PlatformController {
     if (!b.success) throw new core.AppError('bad_request', 'Code à 6 chiffres');
     let c: { st: number; tv: number; typ: string };
     try {
-      c = await this.jwt.verifyAsync(b.data.ticket, { secret: staffSecret() });
+      c = await readLogin(this.jwt, b.data.ticket, ':platform');
     } catch {
       throw new core.AppError('unauthorized', 'Code expiré : reconnectez-vous');
     }

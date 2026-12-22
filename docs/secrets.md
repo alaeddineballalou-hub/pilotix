@@ -31,7 +31,8 @@ not in the database, nor in git.
 
 | Secret | What it opens; if it leaks | How to replace it | Cut |
 |---|---|---|---|
-| `JWT_SECRET` | Signs every login: a shop, the control room, the store picker, the backup door, the AI assistants' links. With it, anyone makes themselves a login of any shop **and of the control room** | §1.1 | Everyone logs in again (browser, phone app, control room; « remember this device » too) and **each AI assistant is linked again** in Mon profil. Server restarted. Two keys at once: not possible today, gap R-11a |
+| `JWT_SECRET` | Signs every login: a shop, the control room, the store picker, the backup door, the AI assistants' links. With it, anyone makes themselves a login of any shop **and of the control room** | §1.1 | Everyone logs in again (browser, phone app, control room; « remember this device » too) and **each AI assistant is linked again** in Mon profil. Server restarted. **A planned change (no leak): nobody logs in again**, two keys during 8 days, §1.1 |
+| `JWT_SECRET_OLD` (with `JWT_SECRET_OLD_UNTIL`, its end) | Only during a planned change of `JWT_SECRET`: the key before it, which still **reads** the logins it signed. As dangerous as `JWT_SECRET` until its end | §1.1: both lines taken away after the end | No cut |
 | `DATA_KEY` | Seals the secrets saved in the database (§3, §4). Alone it opens nothing; with a copy of the database it shows them all | **Do not change it** (gap R-11b). If it leaked **with** a copy of the database: replace each key of §3 and §4 at its provider: that is what makes those useless (not the ones that cannot be replaced: R-11e and the pepper) | — |
 | `POSTGRES_PASSWORD` | The database. It is not reachable from the internet (only Docker's own network): useful only to someone already on the server | §1.2 | Database and server restarted |
 | `SMTP_PASS` (with `SMTP_USER`) | Sends e-mails as Pilotix (Brevo): false e-mails to the shops, the quota used up | §1.3 | No cut: two keys at Brevo; the server restarts |
@@ -51,12 +52,42 @@ Delete it once the change is checked (it holds the old keys). « Restart » belo
 
 ### 1.1 `JWT_SECRET`
 
+**It leaked, or may have: this way, and no other.** Everyone logs in again; whoever took the key is out at once.
+
 ```bash
+sed -i '/^JWT_SECRET_OLD/d' deploy/.env
 sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/" deploy/.env
 ```
 
 Restart. Check: Pilotix asks for the password; it opens; the control room too. Tell the shops the evening before.
 Back: the copy of `deploy/.env` in place, restart: the logins made before work again (those not yet expired).
+
+**A planned change (nobody has the key): nobody logs in again.** The old key only reads, for 8 days; the new one signs.
+
+```bash
+if grep -q '^JWT_SECRET_OLD=.' deploy/.env; then echo "NOT CHANGED: JWT_SECRET_OLD is still there (a change going on, or an old one: past its date, take both lines away first)"; else
+  OLD=$(sed -n 's/^JWT_SECRET=//p' deploy/.env); sed -i '/^JWT_SECRET_OLD/d' deploy/.env
+  printf '\nJWT_SECRET_OLD=%s\nJWT_SECRET_OLD_UNTIL=%s\n' "$OLD" "$(date -u -d '+8 days' +%FT%TZ)" >> deploy/.env
+  sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/" deploy/.env; unset OLD; echo "CHANGED: restart now"
+fi
+```
+
+Restart. Check: Pilotix opens without asking the password, and the server's log says « JWT_SECRET_OLD still reads the
+logins made before the change, until … » (« is not used » instead: it says why, and everyone logs in again).
+
+- 8 days: the phone app moves to the new key at its first use an hour or more after its last login, and lives 7 days at
+  most. A browser lives 12 h. An AI assistant moves the first time it renews its key (every hour when it is used).
+- After the date the old key opens nothing, by itself. Then take the two lines away and restart whenever convenient:
+  `sed -i '/^JWT_SECRET_OLD/d' deploy/.env`. The Doctor's list of errors gets a warning at each restart until then.
+- Still to do again after the date: « remember this device » in the control room (the code is asked once), an AI assistant
+  not used during the 8 days (linked again), and an assistant linked before the change that someone wants to link anew
+  (take the connector out of the assistant, then add it again).
+- A date more than 14 days away, the same key, a short one or an example: the server does not use it and says so when it
+  starts. Correct the lines at once: a date too far is looked at again at each start, and is taken once 14 days or less remain.
+- Going back to a version of Pilotix older than R-11a (22 Dec 2026): it does not know the old key. During the 8 days the
+  logins not yet moved end; and even later, an assistant linked before the change is refused until the newer version is back
+  (no link is cut in the database).
+- The key leaks during the 8 days: the first way at once (it takes the two lines away).
 
 ### 1.2 `POSTGRES_PASSWORD`
 
@@ -221,7 +252,6 @@ Caddy's HTTPS certificates and their keys (volume `caddydata`) are made and rene
 
 | Row | Gap |
 |---|---|
-| R-11a | `JWT_SECRET`: one key at a time, so a change logs everyone out. For a planned change (not a leak), the old key could be accepted for reading during a few days |
 | R-11b | `DATA_KEY`: no way to change it. The server would need to open with the old key and seal again with the new one |
 | R-11c | The phone app's signing key is made from `DEPLOY_SSH_KEY`: the same key must first be saved on its own in `ANDROID_TEST_KEYSTORE_BASE64` |
 | R-11d | `push_keys.private_key` is saved readable in the database |
@@ -232,16 +262,17 @@ Caddy's HTTPS certificates and their keys (volume `caddydata`) are made and rene
 
 `node scripts/keys-rehearsal.mjs` after `bash scripts/staging-local.sh` (Docker, made-up keys, the demo shop).
 
-Done once on 22 Dec 2026 (23 s, PASSED):
+Done on 22 Dec 2026 (23 s, PASSED; again the same day with the planned change, 36 s, PASSED):
 
 | Key | Seen |
 |---|---|
 | `JWT_SECRET` | A browser's and the phone app's logins refused at once (401); the same password opens again; a saved courier key still works; the old key back = the old logins work again |
+| `JWT_SECRET`, planned (R-11a) | With the old key and an end date 15 s away: the browser and the phone app logins made before still open Pilotix; the date reached, they are refused with no restart; a login made during the change goes on, also once both lines are taken away |
 | `SMTP_PASS` (the outside key) | With a made-up provider that takes two keys (Brevo's own page not checked): both work during the change; after the old one is deleted, the new one logs in, the old one is refused, and a « Mot de passe oublié » e-mail leaves |
 | `POSTGRES_PASSWORD` | PostgreSQL first, then the server: Pilotix works, the old password is refused |
 | `DATA_KEY` | With another one, a saved courier key is unreadable (its webhook refused); the first one back, nothing is lost |
 
 The server gave no answer for about 2 s at each restart. On the real server count more (Docker makes the box again, and
 PostgreSQL's too for its password). The lines of §1.1 and §1.2 were also run as
-written against `deploy/docker-compose.yml` (PostgreSQL's box alone). **Not rehearsed**: a restart of all the boxes, the providers' own pages, §2.1, and the AI assistants' links (read in the code: `apps/server/src/mcp.ts` signs them with
+written against `deploy/docker-compose.yml` (PostgreSQL's box alone). **Not rehearsed**: a restart of all the boxes, the providers' own pages, §2.1, and the AI assistants' links on a running server (their planned change is tested in `mcp.test.ts`; `apps/server/src/mcp.ts` signs them with
 `JWT_SECRET`).

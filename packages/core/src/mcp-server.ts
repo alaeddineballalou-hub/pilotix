@@ -59,8 +59,14 @@ export type McpPersonOf = (shopId: number, profileId: number) => Promise<{ tv: n
 
 // ---------------------------------------------------------------- signed values (nothing of them is kept)
 type Kind = 'c' | 'q' | 'a' | 'r' | 's' | 'u';
+/** The door's signing key, or during a planned change of it [the new key, the old one] (R-11a): the first signs, all read. */
+export type McpKeys = string | readonly [string, ...string[]];
+const signer = (k: McpKeys): string => (typeof k === 'string' ? k : k[0]);
+const readers = (k: McpKeys): readonly string[] => (typeof k === 'string' ? [k] : k);
 const keyOf = (secret: string, kind: Kind) => createHmac('sha256', secret).update(`pilotix-mcp:${kind}`).digest();
-const sign = (secret: string, kind: Kind, body: string) => createHmac('sha256', keyOf(secret, kind)).update(body).digest('base64url');
+const signWith = (secret: string, kind: Kind, body: string) => createHmac('sha256', keyOf(secret, kind)).update(body).digest('base64url');
+const sign = (k: McpKeys, kind: Kind, body: string) => signWith(signer(k), kind, body);
+const signedBy = (k: McpKeys, kind: Kind, body: string, mark: string) => readers(k).some((secret) => same(signWith(secret, kind, body), mark));
 const sha = (s: string) => createHash('sha256').update(s).digest('base64url');
 const same = (a: string, b: string) => {
   const x = Buffer.from(a);
@@ -69,17 +75,17 @@ const same = (a: string, b: string) => {
 };
 
 /** A value only this server can have written: px<kind>_<what it says>.<its signature>. */
-function seal(secret: string, kind: 'c' | 'q' | 'a' | 'u', payload: Record<string, unknown>): string {
+function seal(secret: McpKeys, kind: 'c' | 'q' | 'a' | 'u', payload: Record<string, unknown>): string {
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `px${kind}_${body}.${sign(secret, kind, body)}`;
 }
 /** What a sealed value says; null: not ours, changed, or (with `now`) over. */
-function unseal<T>(secret: string, kind: 'c' | 'q' | 'a' | 'u', token: unknown, now?: number): T | null {
+function unseal<T>(secret: McpKeys, kind: 'c' | 'q' | 'a' | 'u', token: unknown, now?: number): T | null {
   if (typeof token !== 'string' || token.length > 6000 || !token.startsWith(`px${kind}_`)) return null;
   const dot = token.lastIndexOf('.');
   if (dot < 5) return null;
   const body = token.slice(4, dot);
-  if (!/^[A-Za-z0-9_-]+$/.test(body) || !same(sign(secret, kind, body), token.slice(dot + 1))) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(body) || !signedBy(secret, kind, body, token.slice(dot + 1))) return null;
   try {
     const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
     if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
@@ -220,11 +226,11 @@ const cleanName = (v: unknown) =>
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 60);
-const clientSecret = (secret: string, clientId: string) => `pxs_${sign(secret, 's', clientId)}`;
+const clientSecret = (secret: McpKeys, clientId: string) => `pxs_${sign(secret, 's', clientId)}`;
 const clientHash = (clientId: string) => sha(clientId).slice(0, 32);
 
 /** POST /api/mcp/register (RFC 7591): the assistant's name and answer addresses, signed into its client id. */
-export function mcpRegister(secret: string, body: any, now = Date.now()): Reply {
+export function mcpRegister(secret: McpKeys, body: any, now = Date.now()): Reply {
   const uris: unknown = body?.redirect_uris;
   if (!Array.isArray(uris) || !uris.length || uris.length > 5 || uris.some((u) => typeof u !== 'string')) return refuse(400, 'invalid_redirect_uri', 'redirect_uris: 1 to 5 addresses');
   const bad1 = (uris as string[]).find((u) => !redirectKind(u));
@@ -253,7 +259,7 @@ export function mcpRegister(secret: string, body: any, now = Date.now()): Reply 
 }
 
 /** The assistant a client id names; null: not one this server gave (or its sites are no longer accepted). */
-export function mcpClient(secret: string, clientId: unknown): McpClient | null {
+export function mcpClient(secret: McpKeys, clientId: unknown): McpClient | null {
   const p = unseal<ClientTag>(secret, 'c', clientId);
   if (!p || typeof p.n !== 'string' || !Array.isArray(p.r) || !p.r.length || p.r.some((u) => !redirectKind(u))) return null;
   return { name: p.n, uris: p.r, secret: p.m === 1 };
@@ -293,7 +299,7 @@ export interface McpAsk {
  * Anything else wrong goes back to the assistant's site, as OAuth asks. All good: on to the app's « Autoriser » page
  * (`app`: the site where the person uses Pilotix, when the assistant came through the backup door).
  */
-export function mcpAuthorize(secret: string, base: string, q: Record<string, unknown>, now = Date.now(), app = base): { show: string; status: number } | { redirect: string } {
+export function mcpAuthorize(secret: McpKeys, base: string, q: Record<string, unknown>, now = Date.now(), app = base): { show: string; status: number } | { redirect: string } {
   const s = (k: string): string => {
     const v = q?.[k];
     return typeof v === 'string' ? v : Array.isArray(v) && typeof v[0] === 'string' ? v[0] : '';
@@ -318,14 +324,14 @@ export function mcpAuthorize(secret: string, base: string, q: Record<string, unk
 }
 
 const EXPIRED = 'Cette demande de connexion a expiré. Relancez la connexion depuis votre assistant (Claude, ChatGPT).';
-const readTicket = (secret: string, ticket: unknown, now: number): AskTicket => {
+const readTicket = (secret: McpKeys, ticket: unknown, now: number): AskTicket => {
   const a = unseal<AskTicket>(secret, 'q', ticket, now);
   if (!a || typeof a.b !== 'string' || typeof a.ru !== 'string' || !redirectKind(a.ru) || typeof a.cc !== 'string' || typeof a.ch !== 'string') throw bad(EXPIRED);
   return a;
 };
 
 /** What the « Autoriser » page shows of a question. */
-export function mcpAsk(secret: string, ticket: unknown, now = Date.now()): McpAsk {
+export function mcpAsk(secret: McpKeys, ticket: unknown, now = Date.now()): McpAsk {
   const a = readTicket(secret, ticket, now);
   return { client: a.n, host: new URL(a.ru).host, site: redirectKind(a.ru)!, scope: a.sc.split(' '), expiresIn: Math.max(0, a.exp - Math.floor(now / 1000)) };
 }
@@ -334,7 +340,7 @@ export function mcpAsk(secret: string, ticket: unknown, now = Date.now()): McpAs
  * The person's answer on the « Autoriser » page. No: the assistant's site is told. Yes: a link is made for this person
  * in this boutique, and the site gets a code (5 minutes, used once) it will change for its keys.
  */
-export async function mcpAnswer(t: Tenancy, secret: string, ticket: unknown, who: { shopId: number; profileId: number; tv: number }, yes: boolean, now = Date.now()): Promise<{ redirect: string }> {
+export async function mcpAnswer(t: Tenancy, secret: McpKeys, ticket: unknown, who: { shopId: number; profileId: number; tv: number }, yes: boolean, now = Date.now()): Promise<{ redirect: string }> {
   const a = readTicket(secret, ticket, now);
   // the door the assistant came through (written in the ticket by this server)
   const iss = a.b;
@@ -380,6 +386,8 @@ interface GrantRow {
   client_hash: string;
   /** the assistant has a secret: no key without it */
   client_auth: boolean;
+  /** its fingerprint, from the last time it was shown and right ('': never yet) */
+  client_secret_hash: string;
   client_name: string;
   redirect_uri: string;
   scope: string;
@@ -403,10 +411,10 @@ const grantById = async (t: Tenancy, id: number): Promise<GrantRow | null> => {
 };
 const cut = (t: Tenancy, id: number, why: string, now: number) =>
   t.platform.query('UPDATE platform.mcp_grants SET revoked_at = $2, revoked_why = $3 WHERE id = $1 AND revoked_at IS NULL', [id, new Date(now).toISOString(), why]);
-const renewalKey = (secret: string, g: GrantRow, n: number) => `pxr_${g.id}.${n}.${sign(secret, 'r', `${g.id}.${n}.${g.refresh_salt}`)}`;
+const renewalKey = (secret: McpKeys, g: GrantRow, n: number) => `pxr_${g.id}.${n}.${sign(secret, 'r', `${g.id}.${n}.${g.refresh_salt}`)}`;
 const idleEnd = (now: number) => new Date(now + IDLE_DAYS * DAY_MS).toISOString();
 
-function keys(secret: string, base: string, g: GrantRow, n: number, now: number): Reply {
+function keys(secret: McpKeys, base: string, g: GrantRow, n: number, now: number): Reply {
   const access: AccessKey = { g: g.id, s: g.shop_id, p: g.profile_id, v: g.token_version, sc: g.scope, aud: mcpUrls(base).resource, exp: Math.floor(now / 1000) + ACCESS_SECONDS };
   return { status: 200, json: { access_token: seal(secret, 'a', access as unknown as Record<string, unknown>), token_type: 'Bearer', expires_in: ACCESS_SECONDS, refresh_token: renewalKey(secret, g, n), scope: g.scope } };
 }
@@ -415,7 +423,7 @@ function keys(secret: string, base: string, g: GrantRow, n: number, now: number)
  * POST /api/mcp/token: the code of « Autoriser » for the first keys (with the PKCE key that proves who asked), or a
  * renewal key for the next ones. `basic`: the assistant's id and secret when it sent them in the Authorization header.
  */
-export async function mcpToken(t: Tenancy, secret: string, base: string, body: Record<string, unknown> | null | undefined, basic: { id: string; secret: string } | null, person: McpPersonOf, now = Date.now()): Promise<Reply> {
+export async function mcpToken(t: Tenancy, secret: McpKeys, base: string, body: Record<string, unknown> | null | undefined, basic: { id: string; secret: string } | null, person: McpPersonOf, now = Date.now()): Promise<Reply> {
   const s = (k: string): string => {
     const v = body?.[k];
     return typeof v === 'string' ? v : '';
@@ -432,10 +440,18 @@ export async function mcpToken(t: Tenancy, secret: string, base: string, body: R
   const clientOk = (g: GrantRow, needId: boolean): Reply | null => {
     if (!clientId) return needId ? refuse(400, 'invalid_request', 'client_id is required') : g.client_auth ? refuse(401, 'invalid_client', 'This client must show its id and secret') : null;
     const c = mcpClient(secret, clientId);
-    if (!c) return refuse(401, 'invalid_client', 'Unknown client');
-    if (c.secret && !same(clientSecret(secret, clientId), given)) return refuse(401, 'invalid_client', 'Wrong client secret');
+    if (!c) {
+      // R-11a: its id can no longer be read (the key that signed it is over, or one of its other sites is no longer
+      // accepted). Its renewal key is good (checked before) and this link's own site is still accepted, so a link already
+      // made goes on: the same id, and the same secret when it has one.
+      const known = !needId && !!redirectKind(g.redirect_uri) && same(clientHash(clientId), g.client_hash) && (!g.client_auth || (!!g.client_secret_hash && same(sha(given), g.client_secret_hash)));
+      return known ? null : refuse(401, 'invalid_client', 'Unknown client');
+    }
+    if (c.secret && !(given.startsWith('pxs_') && signedBy(secret, 's', clientId, given.slice(4)))) return refuse(401, 'invalid_client', 'Wrong client secret');
     return same(clientHash(clientId), g.client_hash) ? null : no('This was given to another client');
   };
+  /** written with the keys it opens: the fingerprint of the secret just shown (clientOk said it is right) */
+  const shown = (g: GrantRow) => (g.client_auth ? sha(given) : '');
   const rs = s('resource');
   if (rs && !sameResource(base, rs)) return refuse(400, 'invalid_target', `resource must be ${mcpUrls(base).resource}`);
 
@@ -461,14 +477,14 @@ export async function mcpToken(t: Tenancy, secret: string, base: string, body: R
     }
     const at = new Date(now).toISOString();
     // « last used » stays empty until the assistant really asks something (mcpAccess): Mon profil says « pas encore utilisé »
-    const took = await t.platform.query('UPDATE platform.mcp_grants SET code_used_at = $2, expires_at = $3 WHERE id = $1 AND code_used_at IS NULL AND revoked_at IS NULL RETURNING id', [g.id, at, idleEnd(now)]);
+    const took = await t.platform.query('UPDATE platform.mcp_grants SET code_used_at = $2, expires_at = $3, client_secret_hash = $4 WHERE id = $1 AND code_used_at IS NULL AND revoked_at IS NULL RETURNING id', [g.id, at, idleEnd(now), shown(g)]);
     if (!took.length) return no('This code was already used');
     return keys(secret, base, g, 0, now);
   }
 
   const m = /^pxr_([1-9]\d{0,15})\.(\d{1,9})\.([A-Za-z0-9_-]{43})$/.exec(s('refresh_token'));
   let g = m ? await grantById(t, Number(m[1])) : null;
-  if (!m || !g || !g.code_used_at || !same(sign(secret, 'r', `${g.id}.${Number(m[2])}.${g.refresh_salt}`), m[3])) return no('Unknown refresh token');
+  if (!m || !g || !g.code_used_at || !signedBy(secret, 'r', `${g.id}.${Number(m[2])}.${g.refresh_salt}`, m[3])) return no('Unknown refresh token');
   const n = Number(m[2]);
   const wrong = clientOk(g, false);
   if (wrong) return wrong;
@@ -485,8 +501,8 @@ export async function mcpToken(t: Tenancy, secret: string, base: string, body: R
   const at = new Date(now).toISOString();
   if (n === g.refresh_n) {
     const next = await t.platform.query(
-      'UPDATE platform.mcp_grants SET refresh_n = refresh_n + 1, rotated_at = $3, expires_at = $4 WHERE id = $1 AND refresh_n = $2 AND revoked_at IS NULL RETURNING refresh_n',
-      [g.id, n, at, idleEnd(now)],
+      'UPDATE platform.mcp_grants SET refresh_n = refresh_n + 1, rotated_at = $3, expires_at = $4, client_secret_hash = $5 WHERE id = $1 AND refresh_n = $2 AND revoked_at IS NULL RETURNING refresh_n',
+      [g.id, n, at, idleEnd(now), shown(g)],
     );
     if (next.length) return keys(secret, base, g, n + 1, now);
     // the same key came twice at the same moment: the other one changed it, this one is its retry
@@ -528,7 +544,7 @@ async function liveGrant(t: Tenancy, k: { g: unknown; s: unknown; p: unknown; v:
 const accessOf = (g: GrantRow): McpAccess => ({ grantId: g.id, shopId: g.shop_id, profileId: g.profile_id, tv: g.token_version, scope: g.scope.split(' '), write: partsOf(g.write_parts), client: g.client_name, host: hostOf(g.redirect_uri) });
 
 /** The link an access key opens, checked now: not cut, not over, its person still allowed in with the same password. */
-export async function mcpAccess(t: Tenancy, secret: string, base: string, bearer: unknown, person: McpPersonOf, now = Date.now()): Promise<McpAccess | null> {
+export async function mcpAccess(t: Tenancy, secret: McpKeys, base: string, bearer: unknown, person: McpPersonOf, now = Date.now()): Promise<McpAccess | null> {
   const k = unseal<AccessKey>(secret, 'a', bearer, now);
   if (!k || k.aud !== mcpUrls(base).resource) return null;
   const g = await liveGrant(t, k, person, now);
@@ -730,7 +746,7 @@ interface PhotoTicket {
 }
 
 /** The one-time address where an assistant sends one photo for a product: it waits 10 minutes (PHOTO_SECONDS). */
-export function mcpPhotoTicket(secret: string, base: string, a: McpAccess, p: { productId: number; variantId: number | null }, now = Date.now()): { url: string; expiresIn: number } {
+export function mcpPhotoTicket(secret: McpKeys, base: string, a: McpAccess, p: { productId: number; variantId: number | null }, now = Date.now()): { url: string; expiresIn: number } {
   const k: PhotoTicket = { g: a.grantId, s: a.shopId, p: a.profileId, v: a.tv ?? 0, pr: p.productId, vr: p.variantId, n: randomBytes(12).toString('base64url'), exp: Math.floor(now / 1000) + PHOTO_SECONDS };
   return { url: `${trim(base)}/mcp/upload/${seal(secret, 'u', k as unknown as Record<string, unknown>)}`, expiresIn: PHOTO_SECONDS };
 }
@@ -753,7 +769,7 @@ const photoReply = (status: number, ok: boolean, message: string, extra: Record<
  * log. `envOf`: that person's tools in their boutique (null: no longer possible). A photo that could not be added gives
  * its address back: it can be sent again within its 10 minutes.
  */
-export async function mcpPhotoAdd(t: Tenancy, secret: string, ticket: unknown, file: Uint8Array | null, person: McpPersonOf, envOf: (a: McpAccess) => Promise<McpEnv | null>, now = Date.now()): Promise<Reply> {
+export async function mcpPhotoAdd(t: Tenancy, secret: McpKeys, ticket: unknown, file: Uint8Array | null, person: McpPersonOf, envOf: (a: McpAccess) => Promise<McpEnv | null>, now = Date.now()): Promise<Reply> {
   const k = unseal<PhotoTicket>(secret, 'u', ticket);
   if (!k || typeof k.n !== 'string' || !Number.isSafeInteger(k.pr)) return photoReply(404, false, 'Adresse de photo inconnue.');
   if (!(typeof k.exp === 'number' && k.exp * 1000 > now)) return photoReply(410, false, 'Cette adresse a expiré (10 minutes) : demandez-en une autre avec add_product_photo.');

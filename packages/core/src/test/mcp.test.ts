@@ -342,6 +342,57 @@ test(`a link nobody uses for ${IDLE_DAYS} days is cut; one that is used goes on`
   }
 });
 
+test('R-11a: the server’s key changed as planned: the links go on, during the change and after the old key’s end', async () => {
+  const NEXT = 'next-secret-0123456789abcdefghijklmnopqrstuv:mcp';
+  const both = [NEXT, SECRET] as const;
+  const form = (token: string, more: Record<string, string> = {}) => ({ grant_type: 'refresh_token', refresh_token: token, ...more });
+  const renew = (k: Parameters<typeof mcpToken>[1], token: string, more: Record<string, string>, now: number) => mcpToken(t, k, BASE, form(token, more), null, person, now);
+
+  // an assistant without a secret (its id sent with each renewal)
+  const l = await link();
+  const id = { client_id: l.client.client_id };
+  assert.ok(await mcpAccess(t, both, BASE, l.access, person, T0), 'its access key goes on');
+  assert.equal(await mcpAccess(t, NEXT, BASE, l.access, person, T0), null, 'not without the old key');
+  assert.equal((await renew(NEXT, l.refresh, id, T0)).status, 400, 'its renewal key neither');
+  const moved = await renew(both, l.refresh, id, T0 + 1000);
+  assert.equal(moved.status, 200, JSON.stringify(moved.json));
+  // what it gets is the new key's alone
+  assert.ok(await mcpAccess(t, NEXT, BASE, moved.json.access_token, person, T0 + 1000));
+  assert.equal(await mcpAccess(t, SECRET, BASE, moved.json.access_token, person, T0 + 1000), null, 'never signed with the old key');
+  // the old key is over: the link goes on, with the id the old key signed
+  const after = await renew(NEXT, moved.json.refresh_token as string, id, T0 + 20 * DAY);
+  assert.equal(after.status, 200, JSON.stringify(after.json));
+  // another assistant's id, or one made up, never
+  const other = register();
+  assert.equal((await renew(NEXT, after.json.refresh_token as string, { client_id: other.client_id }, T0 + 20 * DAY)).status, 401);
+  // and an id signed by a key that is over starts no new link
+  const p = pkce();
+  assert.ok('show' in mcpAuthorize(NEXT, BASE, { response_type: 'code', client_id: l.client.client_id, redirect_uri: CLAUDE, code_challenge: p.challenge, code_challenge_method: 'S256' }, T0));
+  assert.ok('redirect' in mcpAuthorize(both, BASE, { response_type: 'code', client_id: l.client.client_id, redirect_uri: CLAUDE, code_challenge: p.challenge, code_challenge_method: 'S256' }, T0));
+
+  // an assistant with a secret: the same, and never without its secret
+  const g = register({ client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'], token_endpoint_auth_method: 'client_secret_post' });
+  const q = pkce();
+  const code = new URL((await mcpAnswer(t, SECRET, question(g, q.challenge), ME, true, T0)).redirect).searchParams.get('code')!;
+  const shown = { client_id: g.client_id, client_secret: g.client_secret };
+  const first = await mcpToken(t, SECRET, BASE, { grant_type: 'authorization_code', code, code_verifier: q.verifier, ...shown }, null, person, T0);
+  assert.equal(first.status, 200, JSON.stringify(first.json));
+  // a link made before this step has no fingerprint yet: the renewal during the change writes it
+  await t.platform.query("UPDATE platform.mcp_grants SET client_secret_hash = '' WHERE client_auth");
+  assert.equal((await renew(both, first.json.refresh_token as string, { ...shown, client_secret: 'pxs_nope' }, T0)).status, 401);
+  const second = await renew(both, first.json.refresh_token as string, shown, T0 + 1000);
+  assert.equal(second.status, 200, JSON.stringify(second.json));
+  const last = second.json.refresh_token as string;
+  for (const wrong of [{ client_id: g.client_id }, { ...shown, client_secret: 'pxs_nope' }, { ...shown, client_secret: '' }, {}]) assert.equal((await renew(NEXT, last, wrong as Record<string, string>, T0 + 20 * DAY)).status, 401, JSON.stringify(wrong));
+  const third = await renew(NEXT, last, shown, T0 + 20 * DAY);
+  assert.equal(third.status, 200, JSON.stringify(third.json));
+  // no fingerprint: no key
+  await t.platform.query("UPDATE platform.mcp_grants SET client_secret_hash = '' WHERE client_auth");
+  assert.equal((await renew(NEXT, third.json.refresh_token as string, shown, T0 + 20 * DAY)).status, 401);
+  // the secret itself is not in the database
+  assert.ok(!JSON.stringify(await t.platform.query('SELECT * FROM platform.mcp_grants')).includes(g.client_secret));
+});
+
 test('a new password, or a closed account, cuts the person’s links', async () => {
   const who = { shopId: 1, profileId: 8, tv: 0 };
   const a = await link(who);

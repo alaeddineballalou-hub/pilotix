@@ -40,6 +40,7 @@ import { queueMail } from './mailqueue';
 import { PlatformController, PlatformGuard } from './platform';
 import { PUBLIC, Public } from './public';
 import { newNonce, phoneLogin } from './integrity';
+import { readLogin } from './loginkeys';
 import { limitMail, resetMail } from './resetMail';
 import { answerForgot, type PasswordChangeBy, passwordChangedNotice } from './passwordMails';
 import { promises as dns } from 'node:dns';
@@ -194,7 +195,7 @@ export class AuthGuard implements CanActivate {
     if (!token) throw new UnauthorizedException('Connectez-vous');
     let c: ShopClaims & { typ?: string; imp?: number; jti?: string; app?: number; iat?: number; exp?: number };
     try {
-      c = await this.jwt.verifyAsync<ShopClaims>(token);
+      c = await readLogin<ShopClaims>(this.jwt, token);
     } catch {
       throw new UnauthorizedException('Session expirée, reconnectez-vous');
     }
@@ -679,7 +680,7 @@ class ApiController {
   private async ticketAccount(ticket: string): Promise<core.Account> {
     let c: { acc?: number; atv?: number; typ?: string };
     try {
-      c = await this.jwt.verifyAsync(ticket, { secret: pickSecret() });
+      c = await readLogin(this.jwt, ticket, ':pick');
     } catch {
       throw new core.AppError('unauthorized', 'Session expirée, reconnectez-vous');
     }
@@ -849,7 +850,7 @@ class ApiController {
     };
     let c: { acc?: number; atv?: number; typ?: string };
     try {
-      c = await this.jwt.verifyAsync(b.data.ticket, { secret: twoStepSecret() });
+      c = await readLogin(this.jwt, b.data.ticket, ':two-step');
     } catch {
       throw expired();
     }
@@ -1054,7 +1055,7 @@ class ApiController {
   @Post('auth/door/ticket')
   async doorTicket(@Req() req: ShopRequest) {
     const h = String(this.httpRequest.headers.authorization || '');
-    const from = await this.jwt.verifyAsync<{ jti?: string; tv?: number }>(h.startsWith('Bearer ') ? h.slice(7) : '').catch(() => null);
+    const from = await readLogin<{ jti?: string; tv?: number }>(this.jwt, h.startsWith('Bearer ') ? h.slice(7) : '').catch(() => null);
     if (!from) throw new core.AppError('unauthorized', 'Session expirée, reconnectez-vous');
     const ticket = await this.jwt.signAsync(
       { typ: 'door', sub: req.session.profile.id, shop: req.shop.shop.id, tv: Number(from.tv ?? 0), from: from.jti ?? null, jti: randomUUID() },
@@ -1077,7 +1078,7 @@ class ApiController {
     if (!ticket || ticket.length > 2000) throw refused();
     let c: { typ?: string; sub?: number; shop?: number; tv?: number; from?: string | null; jti?: string; exp?: number };
     try {
-      c = await this.jwt.verifyAsync(ticket, { secret: doorSecret() });
+      c = await readLogin(this.jwt, ticket, ':door');
     } catch {
       throw refused();
     }
@@ -1336,7 +1337,7 @@ class ApiController {
     const token = h.startsWith('Bearer ') ? h.slice(7) : '';
     if (!token) return { ok: true };
     try {
-      const c = await this.jwt.verifyAsync<core.AppTokenClaims>(token);
+      const c = await readLogin<core.AppTokenClaims>(this.jwt, token);
       // a phone session's id is refused as long as any of its renewed tokens could live (core appsession.ts)
       if (c.jti && !c.typ && c.exp) await this.core.revoke(String(c.jti), core.revokeUntil(c, Date.now()));
     } catch {

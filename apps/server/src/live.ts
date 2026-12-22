@@ -1,5 +1,6 @@
 import { Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { readLogin } from './loginkeys';
 import { OnGatewayConnection, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import * as core from '@pilotix/core';
@@ -62,7 +63,7 @@ export class LiveGateway implements OnGatewayConnection, OnModuleInit, OnModuleD
 
   async handleConnection(socket: Socket) {
     try {
-      const c = await this.jwt.verifyAsync<{ sub: number; tv?: number; shop?: number; typ?: string; jti?: string }>(String(socket.handshake.auth?.token || ''));
+      const c = await readLogin<{ sub: number; tv?: number; shop?: number; typ?: string; jti?: string }>(this.jwt, String(socket.handshake.auth?.token || ''));
       if (!c.sub || c.typ) throw new Error('refused');
       if (await this.core.isRevoked(c.jti)) throw new Error('refused');
       const ref = c.shop ? await this.core.shop({ id: Number(c.shop) }) : await this.core.primary();

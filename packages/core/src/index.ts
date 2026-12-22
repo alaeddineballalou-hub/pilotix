@@ -19,6 +19,7 @@ export * from './privacy';
 export * from './secretbox';
 export * from './settings';
 export { expandIp, ipNet } from './net';
+export { OLD_LOGIN_KEY, loginKeysAt, readOldLoginKey, type OldLoginKey } from './loginkeys';
 export { APP_SESSION, APP_EXPIRES, isAppUserAgent, isAppSession, appRenewal, revokeUntil, type AppTokenClaims } from './appsession';
 // The phone app's Play Integrity rule (appintegrity.ts, P1-07c2a) is server-only (node:crypto): the server reads it at
 // '@pilotix/core/dist/appintegrity', like dellal-server and the other server-only files. Exported here it went into the

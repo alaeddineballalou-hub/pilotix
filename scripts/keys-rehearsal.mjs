@@ -5,6 +5,7 @@
 //
 // Its own server (port 3040), restarted with each new key like « docker compose up -d server » does on the real one:
 //   1. JWT_SECRET: every login ends, the passwords and the saved secrets still work; the old key back = the old logins back
+//      and the planned change (R-11a): JWT_SECRET_OLD reads the old logins until its date, nobody logs in again
 //   2. an outside key (the e-mail account's SMTP key): two keys valid at the provider during the change, so no e-mail is lost
 //   3. the database password: changed in PostgreSQL first, then for the server
 //   4. DATA_KEY: why it must NOT be changed today (a saved courier key can no longer be read), and nothing lost once back
@@ -189,6 +190,27 @@ try {
   await restart();
   assert.ok(await opens(web));
   ok('rollback: the old key back, the old logins work again');
+
+  step('JWT_SECRET, the planned change (JWT_SECRET_OLD)');
+  // the lines of docs/secrets.md §1.1, with an end in a few seconds instead of 8 days
+  const planned = hex();
+  const until = Math.ceil(Date.now() / 1000) * 1000 + 15_000;
+  Object.assign(keys, { JWT_SECRET: planned, JWT_SECRET_OLD: oldJwt, JWT_SECRET_OLD_UNTIL: `${new Date(until).toISOString().slice(0, 19)}Z` });
+  await restart();
+  assert.ok(Date.now() < until - 2000, 'this PC is too slow for the 15 s of the change');
+  assert.ok((await opens(web)) && (await opens(phone)));
+  ok('nobody logs in again: the browser and the phone app logins made before still open Pilotix');
+  const fresh = await login();
+  assert.ok(await opens(fresh));
+  await sleep(Math.max(0, until - Date.now()) + 300);
+  assert.equal(await read(web), 401);
+  assert.equal(await read(phone), 401);
+  assert.ok(await opens(fresh));
+  ok('the date reached, with no restart: the old logins are refused (401), a login made during the change goes on');
+  Object.assign(keys, { JWT_SECRET_OLD: '', JWT_SECRET_OLD_UNTIL: '' });
+  await restart();
+  assert.ok(await opens(fresh));
+  ok('both lines taken away: the logins made during the change go on (the new key signed them)');
 
   step('An outside key: the e-mail account (SMTP_PASS)');
   const oldPass = keys.SMTP_PASS;

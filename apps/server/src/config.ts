@@ -1,4 +1,4 @@
-import { DB_POOLS, processRole } from '@pilotix/core';
+import { DB_POOLS, processRole, readOldLoginKey } from '@pilotix/core';
 // server-only (node:crypto): at its own path, never through the package's index (integrity.ts)
 import { integrityMode } from '@pilotix/core/dist/appintegrity';
 import { resolve } from 'path';
@@ -32,6 +32,9 @@ if (prod && process.env.DATA_KEY?.trim() && CI_ONLY_SECRETS.DATA_KEY.some((k) =>
 
 /** The proxies Pilotix's own installation has: Caddy on the same machine or in Docker's private network. */
 export const PRIVATE_PROXIES = 'loopback,linklocal,uniquelocal';
+
+/** Values anyone can read in the code: never a key in production. */
+const publicKey = (s: string) => /change-me|dev-only|example/i.test(s) || CI_ONLY_SECRETS.JWT_SECRET.includes(s.trim());
 
 export const config = {
   port: Number(process.env.PORT || 3000),
@@ -70,6 +73,11 @@ export const config = {
     if (prod && CI_ONLY_SECRETS.JWT_SECRET.includes(s.trim())) throw new Error('JWT_SECRET is the CI value written in build.yml: set a long random secret');
     return s;
   })(),
+  /**
+   * R-11a: during a planned change of JWT_SECRET, the old key still reads the logins it signed, until its end date
+   * (core loginkeys.ts; never after a leak). Both lines empty, the default: one key, as before.
+   */
+  oldLoginKey: readOldLoginKey(process.env.JWT_SECRET_OLD, process.env.JWT_SECRET_OLD_UNTIL, process.env.JWT_SECRET ?? '', Date.now(), publicKey),
   /** '12h', '7d', or seconds */
   jwtExpires: (process.env.JWT_EXPIRES || '12h') as `${number}${'s' | 'm' | 'h' | 'd'}` | number,
   corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:5173,capacitor://localhost,https://localhost')

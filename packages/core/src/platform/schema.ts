@@ -683,6 +683,11 @@ CREATE TABLE IF NOT EXISTS platform.mcp_grants (
 CREATE INDEX IF NOT EXISTS mcp_grants_person ON platform.mcp_grants (shop_id, profile_id) WHERE revoked_at IS NULL;
 `;
 
+/** R-11a: the fingerprint of the secret an assistant showed last (never the secret), for mcp-server.ts › mcpToken. */
+const MCP_CLIENT_SECRET_SQL = `
+ALTER TABLE platform.mcp_grants ADD COLUMN IF NOT EXISTS client_secret_hash text NOT NULL DEFAULT '';
+`;
+
 /**
  * The AI assistants' log (Mon profil › Assistants IA › Journal): one line per tool an assistant used, and per change of
  * what a link may do — whose link (a person in a boutique), which assistant (its name and site, kept here so a line
@@ -886,6 +891,8 @@ export const PLATFORM_MIGRATIONS: [string, string][] = [
   ['p049_business', BUSINESS_SQL],
   // the second step of a shop person's login (ledger R-06, optional)
   ['p050_account_two_step', ACCOUNT_TWO_STEP_SQL],
+  // an AI assistant's own secret, its fingerprint: its link outlives a change of the server's login key (R-11a)
+  ['p051_mcp_client_secret', MCP_CLIENT_SECRET_SQL],
 ];
 
 /** Creates or updates the platform's tables. */

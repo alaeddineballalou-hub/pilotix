@@ -59,6 +59,10 @@ services:
       # S-15e2: the site's private source maps, from the web box on the boxes' own network (deploy/Caddyfile › :8079)
       WEB_MAPS_URL: http://web:8079
       JWT_SECRET: ${JWT_SECRET:?missing in deploy/.env}
+      # only during a planned change of JWT_SECRET, never after a leak: the old key still reads the logins it signed, until
+      # that date (docs/secrets.md §1.1). Empty: one key.
+      JWT_SECRET_OLD: ${JWT_SECRET_OLD:-}
+      JWT_SECRET_OLD_UNTIL: ${JWT_SECRET_OLD_UNTIL:-}
       # seals the secrets saved in the database (made by install.sh; never change it: apps/server/src/secretbox.ts)
       DATA_KEY: ${DATA_KEY:-}
       JWT_EXPIRES: 12h

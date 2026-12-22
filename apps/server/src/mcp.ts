@@ -18,11 +18,12 @@ import { AuthGuard, ShopRequest, tokenVersion } from './api';
 import { config } from './config';
 import { CoreService, ShopRef } from './core.service';
 import { checkLogin, failedLogin } from './limits';
+import { readKeys } from './loginkeys';
 import { Public } from './public';
 import { overMcpCall, overMcpPhoto } from './ratelimit';
 
-/** the link's own signing secret: made from the server's, never the same as the app's sessions */
-const secret = () => `${config.jwtSecret}:mcp`;
+/** the link's own signing keys: made from the server's, never the same as the app's sessions (the first signs; R-11a) */
+const secret = () => readKeys(':mcp');
 const ipOf = (req: { ip?: string }) => core.ipNet(req.ip || '') || 'unknown';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 /** the link's version, as an assistant sees it */
