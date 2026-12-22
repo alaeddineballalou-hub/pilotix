@@ -142,8 +142,8 @@ async function endSessions(t: Tenancy, email: string): Promise<void> {
   for (const schema of await schemasOf(t, email)) await t.shop(schema).query('UPDATE profiles SET token_version = token_version + 1 WHERE email = $1', [email]);
 }
 
-/** What happened to a person's second step: on, off, new backup codes, taken off by a store's administrator, 5 wrong codes. */
-export type TwoStepEvent = 'on' | 'off' | 'codes' | 'reset' | 'wrong';
+/** What happened to a person's second step: on, off, new backup codes, taken off by a store's administrator, 5 wrong codes in a row, 10 in a day. */
+export type TwoStepEvent = 'on' | 'off' | 'codes' | 'reset' | 'wrong' | 'wrongDay';
 
 /** A line in the control room's journal. `by`: the administrator who took it off; `shopId`: where (null: at the login). */
 export async function twoStepLog(t: Tenancy, acc: { email: string; name: string }, event: TwoStepEvent, shopId: number | null, by?: string): Promise<void> {

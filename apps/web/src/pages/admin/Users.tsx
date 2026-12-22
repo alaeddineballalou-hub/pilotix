@@ -3,7 +3,7 @@ import { ACCOUNT_LIMITS, ADMIN_LIMITS, type AgencyJob, LEADING_JOBS, AgencySelle
 import { FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { canSee, NAV } from '../../layout/nav';
-import { rpc } from '../../lib/backend';
+import { backend, rpc, server } from '../../lib/backend';
 import { currentShop, pageIsOn, payOn, rightInShop } from '../../lib/features';
 import { usePhoneProblem } from '../../lib/phoneCheck';
 import { useAction, useRpc } from '../../lib/query';
@@ -23,7 +23,7 @@ import { usePartnerKind, useTp } from '../agency/parts';
 import { BossField, JobAlso, JobField, type JobPick, JobsPage, jobsUnder, Pyramid, rolesOfPick, useJobName, useJobs } from '../agency/Jobs';
 import { useAllMode } from '../../layout/AllBoutiques';
 import { BoutiqueLogo } from '../../layout/Boutiques';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 // no « Vendeurs »: a seller never adds another seller (each seller has his own Pilotix account, with his boutiques)
 // no « Marketeurs » either: a marketer has his own Pilotix account (Partenaires › Marketers)
@@ -923,6 +923,7 @@ function UserForm({ user, role, onClose, agency, under }: { user: Profile | null
         </div>
         {err && <p className="error">{err}</p>}
       </form>
+      {user && user.id !== me && user.id !== ownerId && isAdmin && <TwoStepReset id={user.id} />}
       {user && (
         <div className="row" style={{ marginTop: 14, gap: 8, flexWrap: 'wrap', borderTop: '1px solid var(--line)', paddingTop: 12 }}>
           {newPw ? (
@@ -1144,6 +1145,35 @@ function ProductsPick({ store, value, onChange }: { store: number; value: number
         );
       })}
       {!value.length && <small className="form-err">{t('agency.users.pickProduct')}</small>}
+    </div>
+  );
+}
+
+/**
+ * The person's second login step (they lost their phone and their backup codes): shown only when it is on. The server
+ * refuses it for someone who also works elsewhere, and says so.
+ */
+function TwoStepReset({ id }: { id: number }) {
+  const { t } = useTranslation();
+  const real = backend.kind !== 'demo';
+  const q = useQuery({ queryKey: ['auth.twostep.of', id], queryFn: () => server.twoStepOf(id), enabled: real });
+  const reset = useMutation({
+    mutationFn: () => server.request<{ ok: true }>('/auth/twostep/reset', { id }),
+    onSuccess: () => {
+      toast(t('admin.users.twoStep.done'), 'ok');
+      void q.refetch();
+    },
+    onError: (e) => toast(e.message || t('common.error'), 'bad', 8000),
+  });
+  if (!q.data?.on) return null;
+  return (
+    <div className="row" style={{ marginTop: 14, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <span className="small">
+        <Icon name="lock" /> {t('admin.users.twoStep.on')}
+      </span>
+      <ConfirmButton question={t('admin.users.twoStep.confirm')} disabled={reset.isPending} onConfirm={() => reset.mutate()}>
+        {t('admin.users.twoStep.reset')}
+      </ConfirmButton>
     </div>
   );
 }

@@ -298,6 +298,7 @@
     "twostep_codes": "New backup codes: {{email}}",
     "twostep_reset": "Two-step login removed by an administrator: {{email}}",
     "twostep_wrong": "5 wrong login codes: {{email}}",
+    "twostep_wrongDay": "10 wrong login codes in a day: {{email}}",
     "twostep_staffReset": "Two-step login removed by Pilotix: {{email}} — {{reason}}",
     "shopCreate": "Shop created ({{plan}} plan, {{days}}-day trial)",
     "shopUpdate": "Changed: {{fields}}",
@@ -2033,6 +2034,18 @@
     "together_one": "Their {{count}} boutique together (one plan).",
     "together_other": "Their {{count}} boutiques together (one plan).",
     "ownNumbers": "This boutique’s own numbers: the limits are counted with all their boutiques, on « {{main}} »."
+  },
+  "twoStep": {
+    "title": "Two-step login",
+    "on": "On",
+    "off": "Off",
+    "open": "Reset a two-step login",
+    "ask": "Reset two-step login · {{name}}",
+    "text": "For someone of this store who lost their phone and backup codes. Their password is still asked, all their devices are logged out and an e-mail tells them.",
+    "how": "How did you make sure it is really them?",
+    "howHint": "Kept in the journal. E.g. called on their account’s number.",
+    "go": "Reset",
+    "done": "Two-step login reset for {{email}}"
   },
   "totp": {
     "menu": "Authenticator app",

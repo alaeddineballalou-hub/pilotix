@@ -201,7 +201,7 @@ export function passwordChangedMail(m: { email: string; name: string; language: 
 export type TwoStepNews = TwoStepEvent | 'staffReset';
 
 /**
- * After every change of the person's second login step, and after 5 wrong codes in a row (ledger R-06b1): the time, and
+ * After every change of the person's second login step, after 5 wrong codes in a row or 10 in a day (ledger R-06b1, R-06b2): the time, and
  * what to do when it was not them. Never a code, nor the secret.
  */
 export function twoStepMail(m: { email: string; name: string; language: string; what: TwoStepNews }, now = new Date()): Mail {
@@ -215,6 +215,7 @@ export function twoStepMail(m: { email: string; name: string; language: string; 
       reset: { t: 'Connexion en deux étapes retirée', a: 'Un administrateur de votre boutique a retiré la connexion en deux étapes de votre compte Pilotix. Tous vos appareils ont été déconnectés ; le mot de passe suffit pour entrer.' },
       staffReset: { t: 'Connexion en deux étapes retirée', a: 'L’équipe Pilotix a retiré la connexion en deux étapes de votre compte, à la demande faite en votre nom. Tous vos appareils ont été déconnectés ; le mot de passe suffit pour entrer.' },
       wrong: { t: 'Plusieurs codes incorrects', a: 'Cinq codes incorrects ont été tapés pour votre compte Pilotix. Les codes sont bloqués pendant 15 minutes.' },
+      wrongDay: { t: 'Plusieurs codes incorrects', a: 'Dix codes incorrects ont été tapés pour votre compte Pilotix en moins de 24 heures.' },
       b: 'Ce n’était pas vous ? Quelqu’un connaît peut-être votre mot de passe : choisissez-en un nouveau tout de suite avec « Mot de passe oublié », puis prévenez votre administrateur ou l’équipe Pilotix.',
       acc: 'Compte',
       at: 'Date',
@@ -228,6 +229,7 @@ export function twoStepMail(m: { email: string; name: string; language: string; 
       reset: { t: 'Two-step login removed', a: 'An administrator of your store removed two-step login from your Pilotix account. All your devices were logged out; the password alone is enough to log in.' },
       staffReset: { t: 'Two-step login removed', a: 'The Pilotix team removed two-step login from your account, after a request made in your name. All your devices were logged out; the password alone is enough to log in.' },
       wrong: { t: 'Several wrong codes', a: 'Five wrong codes were typed for your Pilotix account. Codes are blocked for 15 minutes.' },
+      wrongDay: { t: 'Several wrong codes', a: 'Ten wrong codes were typed for your Pilotix account in less than 24 hours.' },
       b: 'Was it not you? Someone may know your password: choose a new one right away with “Forgot password”, then tell your administrator or the Pilotix team.',
       acc: 'Account',
       at: 'Date',
@@ -241,6 +243,7 @@ export function twoStepMail(m: { email: string; name: string; language: string; 
       reset: { t: 'تمت إزالة الدخول بخطوتين', a: 'أزال أحد مسؤولي متجرك الدخول بخطوتين من حسابك في Pilotix. تم تسجيل الخروج من كل أجهزتك؛ كلمة المرور وحدها تكفي للدخول.' },
       staffReset: { t: 'تمت إزالة الدخول بخطوتين', a: 'أزال فريق Pilotix الدخول بخطوتين من حسابك، بعد طلب قُدّم باسمك. تم تسجيل الخروج من كل أجهزتك؛ كلمة المرور وحدها تكفي للدخول.' },
       wrong: { t: 'عدة رموز خاطئة', a: 'كُتبت خمسة رموز خاطئة لحسابك في Pilotix. الرموز محظورة لمدة 15 دقيقة.' },
+      wrongDay: { t: 'عدة رموز خاطئة', a: 'كُتبت عشرة رموز خاطئة لحسابك في Pilotix خلال أقل من 24 ساعة.' },
       b: 'لم تكن أنت؟ ربما يعرف شخص ما كلمة مرورك: اختر كلمة جديدة فورًا عبر «نسيت كلمة المرور»، ثم أخبر مسؤولك أو فريق Pilotix.',
       acc: 'الحساب',
       at: 'التاريخ',

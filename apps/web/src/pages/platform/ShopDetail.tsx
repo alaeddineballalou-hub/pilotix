@@ -1,7 +1,7 @@
 // One shop: its subscription (plan, trial, paid period, limits), its own menus, payments and receipts, its numbers
 // (accounts, livreurs, orders — never what is inside), its owner, details and notes, and its journal. Actions: payment
 // received, longer trial, suspend, archive. Pilotix never opens a store nor sets the password of its people.
-import { effectiveFeatures, featureOn, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, effectiveFeatures, featureOn, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { da, dateOnly, dateTime, n, when } from '../../lib/format';
@@ -370,6 +370,40 @@ function VoidModal({ id, onClose }: { id: number; onClose: () => void }) {
   );
 }
 
+/** Takes the second login step off a person of this shop, with how Pilotix's team made sure who is asking (kept in the journal). */
+function TwoStepResetModal({ id, name, email: first, onClose }: { id: number; name: string; email: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [email, setEmail] = useState(first);
+  const [reason, setReason] = useState('');
+  const m = usePAction('p.shops.twoStepReset', { success: (r) => t('platform.twoStep.done', { email: r.email }), onDone: onClose });
+  const ok = email.includes('@') && reason.trim().length >= 3;
+  return (
+    <Modal
+      sheet
+      title={t('platform.twoStep.ask', { name })}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className="btn pp-danger" disabled={!ok || m.isPending} onClick={() => m.mutate({ id, email: email.trim().toLowerCase(), reason: reason.trim() })}>
+            {t('platform.twoStep.go')}
+          </button>
+        </>
+      }
+    >
+      <p>{t('platform.twoStep.text')}</p>
+      <Field label={t('login.email')}>
+        <input type="email" dir="ltr" autoComplete="off" maxLength={ACCOUNT_LIMITS.emailMax} value={email} onChange={(e) => setEmail(e.target.value)} />
+      </Field>
+      <Field label={t('platform.twoStep.how')} hint={t('platform.twoStep.howHint')}>
+        <input maxLength={PLATFORM_SHOP_LIMITS.statusReasonMax} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </Field>
+    </Modal>
+  );
+}
+
 /** The owner: the account that made the store (only they see everything and can delete it). */
 function Owner({ s, manager }: { s: Detail; manager: boolean }) {
   const { t } = useTranslation();
@@ -379,6 +413,7 @@ function Owner({ s, manager }: { s: Detail; manager: boolean }) {
   const [max, setMax] = useState(a?.maxStores === null || a?.maxStores === undefined ? '' : String(a.maxStores));
   useEffect(() => setMax(a?.maxStores === null || a?.maxStores === undefined ? '' : String(a.maxStores)), [a?.maxStores]);
   const [move, setMove] = useState(false);
+  const [unlock, setUnlock] = useState(false);
   // « Changer le propriétaire »: never the server's own shop, the demo, nor a store its owner deleted
   const movable = manager && !s.primary && !s.demo && s.status !== 'deleted';
   return (
@@ -392,6 +427,8 @@ function Owner({ s, manager }: { s: Detail; manager: boolean }) {
             <dd>{a.invited ? <span className="pp-bad">{t('platform.owner.invited')}</span> : a.verified ? t('platform.owner.ok') : t('platform.owner.unverified')}</dd>
             <dt>{t('platform.owner.lastLogin')}</dt>
             <dd>{a.lastLoginAt ? when(a.lastLoginAt) : '—'}</dd>
+            <dt>{t('platform.twoStep.title')}</dt>
+            <dd>{t(a.twoStep ? 'platform.twoStep.on' : 'platform.twoStep.off')}</dd>
           </dl>
           {a.invited && manager && s.status !== 'deleted' && (
             <button type="button" className="btn small" disabled={resend.isPending} onClick={() => resend.mutate({ id: s.id })}>
@@ -414,6 +451,15 @@ function Owner({ s, manager }: { s: Detail; manager: boolean }) {
       ) : (
         <Empty>{t('platform.owner.none')}</Empty>
       )}
+      {/* someone of this shop who lost their phone and backup codes, whom no administrator may help (the owner, several boutiques) */}
+      {manager && !s.demo && (
+        <div className="pp-owner-move">
+          <button type="button" className="btn small" onClick={() => setUnlock(true)}>
+            <Icon name="key" /> {t('platform.twoStep.open')}
+          </button>
+        </div>
+      )}
+      {unlock && <TwoStepResetModal id={s.id} name={s.name} email={a?.twoStep ? a.email : ''} onClose={() => setUnlock(false)} />}
       {movable && (
         <div className="pp-owner-move">
           <OwnerButton long onClick={() => setMove(true)} />

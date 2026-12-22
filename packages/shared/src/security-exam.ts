@@ -482,6 +482,7 @@ export const EXAM_DOORS: Record<string, { guard: DoorGuard; paths?: readonly str
   'POST /api/auth/social': { guard: 'login' },
   'POST /api/auth/twostep': { guard: 'login' },
   'GET /api/auth/twostep/state': { guard: 'session' },
+  'GET /api/auth/twostep/of': { guard: 'session' },
   'POST /api/auth/twostep/start': { guard: 'session' },
   'POST /api/auth/twostep/confirm': { guard: 'session' },
   'POST /api/auth/twostep/codes': { guard: 'session' },

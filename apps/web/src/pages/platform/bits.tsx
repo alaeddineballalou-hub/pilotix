@@ -97,6 +97,7 @@ export function auditText(t: TFunction, a: AuditRow): string {
     case 'twostep.codes':
     case 'twostep.reset':
     case 'twostep.wrong':
+    case 'twostep.wrongDay':
     case 'twostep.staffReset':
       return t(`platform.log.${a.action.replace('.', '_')}`, { email: d.email ?? '', reason: d.reason ?? '' });
     case 'settings.save':

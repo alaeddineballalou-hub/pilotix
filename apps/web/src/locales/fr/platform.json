@@ -298,6 +298,7 @@
     "twostep_codes": "Nouveaux codes de secours : {{email}}",
     "twostep_reset": "Connexion en deux étapes retirée par un administrateur : {{email}}",
     "twostep_wrong": "5 codes de connexion incorrects : {{email}}",
+    "twostep_wrongDay": "10 codes de connexion incorrects en un jour : {{email}}",
     "twostep_staffReset": "Connexion en deux étapes retirée par Pilotix : {{email}} — {{reason}}",
     "shopCreate": "Boutique créée (formule {{plan}}, essai {{days}} j)",
     "shopUpdate": "Modifié : {{fields}}",
@@ -2033,6 +2034,18 @@
     "together_one": "Ses {{count}} boutiques ensemble (une seule formule).",
     "together_other": "Ses {{count}} boutiques ensemble (une seule formule).",
     "ownNumbers": "Les chiffres de cette boutique seule : les limites se comptent avec toutes ses boutiques, sur « {{main}} »."
+  },
+  "twoStep": {
+    "title": "Connexion en deux étapes",
+    "on": "Active",
+    "off": "Désactivée",
+    "open": "Réinitialiser une connexion en deux étapes",
+    "ask": "Réinitialiser la connexion en deux étapes · {{name}}",
+    "text": "Pour une personne de cette boutique qui a perdu son téléphone et ses codes de secours. Son mot de passe reste demandé, tous ses appareils sont déconnectés et un e-mail la prévient.",
+    "how": "Comment avez-vous vérifié que c’est bien elle ?",
+    "howHint": "Gardé dans le journal. Ex. appelée au numéro de son compte.",
+    "go": "Réinitialiser",
+    "done": "Connexion en deux étapes réinitialisée pour {{email}}"
   },
   "totp": {
     "menu": "Application d’authentification",

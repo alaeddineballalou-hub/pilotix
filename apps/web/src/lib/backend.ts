@@ -89,6 +89,22 @@ export interface PhoneInfo {
   otp: boolean;
   shop: number | null;
 }
+/**
+ * After the password (or Google, or the sign-up link) of a person with the second login step on: the 6-digit code of
+ * their phone, or a backup code, with this ticket (10 minutes) — no store is named before it.
+ */
+export interface CodeInfo {
+  twoStep: true;
+  ticket: string;
+  account: { name: string; email: string };
+  shop: number | null;
+}
+/** Mon profil › Sécurité: the person's own second step. */
+export interface TwoStepState {
+  on: boolean;
+  since: string | null;
+  backupLeft: number;
+}
 /** The WhatsApp code left: where, when the next one can be asked, how long it lives (seconds). */
 export interface PhoneSent {
   sent: true;
@@ -97,8 +113,10 @@ export interface PhoneSent {
   wait: number;
   ttl: number;
 }
-export type LoginResult = Session | PickInfo | PhoneInfo;
+export type LoginResult = Session | PickInfo | PhoneInfo | CodeInfo;
+type Entered = { token: string; session: Session };
 export const isPick = (r: LoginResult): r is PickInfo => (r as PickInfo).pick === true;
+export const isCode = (r: unknown): r is CodeInfo => (r as CodeInfo)?.twoStep === true;
 export const isPhone = (r: unknown): r is PhoneInfo => (r as PhoneInfo)?.phone === true;
 
 export interface Backend {
@@ -306,8 +324,9 @@ class RemoteBackend implements Backend {
     else noteNetOk();
     const data = await res.json().catch(() => undefined);
     this.renewed(res, sent);
-    // after a password change the server hands this session a fresh token (the old ones stop working in every store)
-    if (res.ok && path === '/rpc/me.password' && typeof (data as any)?.token === 'string') this.keep((data as any).token);
+    // after a password change, or the second login step turned on, the server hands this session a fresh token (the old
+    // ones stop working in every store)
+    if (res.ok && (path === '/rpc/me.password' || path === '/auth/twostep/confirm') && typeof (data as any)?.token === 'string') this.keep((data as any).token);
     if (res.status === 401) this.unauthorized(sent, path === '/rpc/me.get');
     if (res.status === 402 && this.token && this.token === sent) this.onLocked();
     if (!res.ok) throw new ApiError(res.status, (data as any)?.message || res.statusText, data);
@@ -337,10 +356,25 @@ class RemoteBackend implements Backend {
     this.connect();
     return r.session;
   }
+  /** What a login answers: a store entered, or what comes before it (the code, the number, the picker). */
+  private entered(r: Entered | PickInfo | PhoneInfo | CodeInfo): LoginResult {
+    return 'session' in r ? this.enterWith(r) : r;
+  }
   async login(email: string, password: string): Promise<LoginResult> {
     // after a few wrong passwords the server asks Cloudflare's robot check too: done here, then the same login again
-    const r = await withRobotCheck((turnstile) => this.req<{ token: string; session: Session } | PickInfo | PhoneInfo>('/auth/login', { email, password, ...(turnstile ? { turnstile } : {}) }));
-    return 'pick' in r || 'phone' in r ? r : this.enterWith(r);
+    const r = await withRobotCheck((turnstile) => this.req<Entered | PickInfo | PhoneInfo | CodeInfo>('/auth/login', { email, password, ...(turnstile ? { turnstile } : {}) }));
+    return this.entered(r);
+  }
+  /** The second login step: the phone's code or a backup code, with the login's ticket. */
+  async twoStep(input: { ticket: string; code: string; shop?: number | null }): Promise<LoginResult> {
+    return this.entered(await this.req<Entered | PickInfo | PhoneInfo>('/auth/twostep', { ticket: input.ticket, code: input.code, ...(input.shop ? { shop: input.shop } : {}) }));
+  }
+  /** Utilisateurs (administrators): is this person's second step on? */
+  twoStepOf(id: number) {
+    return this.req<{ on: boolean }>(`/auth/twostep/of?id=${id}`);
+  }
+  twoStepState() {
+    return this.req<TwoStepState>('/auth/twostep/state');
   }
   /** « Vérifiez votre numéro »: the number (code off: saved, then on), or the WhatsApp code asked / checked. */
   async phone(input: { ticket: string; phone: string; code?: string; shop?: number | null }): Promise<LoginResult | PhoneSent> {
@@ -350,8 +384,8 @@ class RemoteBackend implements Backend {
   }
   /** Google: its proof, checked by the server ('access': the plain button's window); a new person gets an account. */
   async socialLogin(provider: 'google', token: string, language?: string, kind: 'id' | 'access' = 'id'): Promise<LoginResult> {
-    const r = await this.req<{ token: string; session: Session } | PickInfo | PhoneInfo>('/auth/social', { provider, token, kind, language });
-    return 'pick' in r || 'phone' in r ? r : this.enterWith(r);
+    const r = await this.req<Entered | PickInfo | PhoneInfo | CodeInfo>('/auth/social', { provider, token, kind, language });
+    return this.entered(r);
   }
   /** The store chosen in the picker. */
   async pick(ticket: string, shop: number) {
@@ -374,9 +408,9 @@ class RemoteBackend implements Backend {
   }
   /** The sign-up e-mail's link: the store is made and entered (or « you already have an account »). */
   /** The sign-up e-mail's link: the store is made and entered, or (account-only sign-up) the picker to create it, or « you already have an account ». */
-  async confirmSignup(token: string): Promise<Session | PickInfo | PhoneInfo | { exists: true; email: string }> {
-    const r = await this.req<{ token: string; session: Session } | PickInfo | PhoneInfo | { exists: true; email: string }>('/auth/signup/confirm', { token });
-    return 'exists' in r ? r : 'pick' in r || 'phone' in r ? r : this.enterWith(r);
+  async confirmSignup(token: string): Promise<LoginResult | { exists: true; email: string }> {
+    const r = await this.req<Entered | PickInfo | PhoneInfo | CodeInfo | { exists: true; email: string }>('/auth/signup/confirm', { token });
+    return 'exists' in r ? r : this.entered(r);
   }
   /** The e-mail check link (from the store picker: with its ticket). */
   verifySend(ticket?: string) {
@@ -647,7 +681,7 @@ class DemoBackend implements Backend {
     try {
       const { DEMO_PASSWORD } = await import('@pilotix/shared');
       const r = await this.login(email, DEMO_PASSWORD);
-      return isPick(r) || isPhone(r) ? null : r;
+      return isPick(r) || isPhone(r) || isCode(r) ? null : r;
     } catch {
       return null;
     }

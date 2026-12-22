@@ -160,9 +160,11 @@ test('the server: every proof of a person goes through the second step; only one
   assert.match(body('proven'), /if \(!acc\.twoStep\) return this\.proceed\(acc, shop\);/);
   assert.match(body('twoStepStart'), /if \(!core\.ownPassword\(acc\)\) throw/);
   // every change is told to the person and written in the journal
-  for (const [name, event] of [['twoStepConfirm', 'on'], ['twoStepCodes', 'codes'], ['twoStepOff', 'off'], ['twoStepReset', 'reset'], ['twoStepTry<T>', 'wrong']] as const) assert.match(body(name), new RegExp(`this\\.twoStepNews\\(acc, '${event}'`), name);
+  for (const [name, event] of [['twoStepConfirm', 'on'], ['twoStepCodes', 'codes'], ['twoStepOff', 'off'], ['twoStepReset', 'reset'], ['twoStepTry<T>', 'wrong'], ['twoStepTry<T>', 'wrongDay']] as const) assert.match(body(name), new RegExp(`this\\.twoStepNews\\(acc, '${event}'`), name);
   const start = body('twoStepStart');
   assert.ok(start.indexOf('if (acc.twoStep) throw') > 0 && start.indexOf('if (acc.twoStep) throw') < start.indexOf('this.twoStepTry('), 'a right password would empty the count of wrong codes while it is on');
+  // who has it on: told to a boutique's administrators only, about their own people
+  for (const guard of [/mayUseRoute\(req\.session, 'auth\.twostep\.reset'\)/, /profileById\(req\.shop\.db, id\)/, /shop\.demo/]) assert.match(body('twoStepOf'), guard);
   const reset = body('twoStepReset');
   for (const guard of [/mayUseRoute\(req\.session, 'auth\.twostep\.reset'\)/, /shop\.demo/, /ownerProfileId/, /adminMaySetPassword/]) assert.match(reset, guard);
   assert.match(body('twoStepAccount'), /shop\.demo/);

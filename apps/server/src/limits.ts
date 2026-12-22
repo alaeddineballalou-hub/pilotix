@@ -39,18 +39,19 @@ export function checkLogin(raw: string, max: number, held = false) {
   a.pending = [...live, now];
 }
 
-export function failedLogin(raw: string) {
+/** One failure more. `windowMs`: how long its count lasts from the first one (15 minutes; a day for the slow tries, api.ts › twoStepTry). */
+export function failedLogin(raw: string, windowMs = WINDOW_MS) {
   const key = fp(raw);
   const now = Date.now();
   if (attempts.size > 10_000) for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
   const a = attempts.get(key);
-  if (!a || a.until < now) attempts.set(key, { n: 1, until: now + 15 * 60_000, pending: [] });
+  if (!a || a.until < now) attempts.set(key, { n: 1, until: now + windowMs, pending: [] });
   else {
     a.n++;
     // its try is known now: no longer « being checked »
     a.pending.shift();
   }
-  addShared(key);
+  addShared(key, windowMs);
 }
 
 export function clearLogin(raw: string) {
@@ -85,6 +86,7 @@ export function failuresOf(raw: string): number {
 // after a failed answer Redis is left alone 5 s (like ratelimit.ts).
 export const SHARED_KEY_PREFIX = 'pilotix:ll:';
 const WINDOW_MS = 15 * 60_000;
+export const DAY_MS = 24 * 3600_000;
 /** the longest a shared count is waited for */
 export const SHARED_TIMEOUT_MS = 300;
 const SHARED_PAUSE_MS = 5_000;
@@ -147,12 +149,12 @@ function refreshShared(key: string) {
     .catch(sharedFailed);
 }
 
-function addShared(key: string) {
+function addShared(key: string, windowMs: number) {
   if (!sharedReady()) return;
   const s = ++seq;
   shared!
     .multi()
-    .set(sharedPrefix + key, '0', 'PX', WINDOW_MS, 'NX')
+    .set(sharedPrefix + key, '0', 'PX', windowMs, 'NX')
     .incr(sharedPrefix + key)
     .pttl(sharedPrefix + key)
     .exec()
@@ -236,7 +238,8 @@ export async function saveLimits(): Promise<void> {
   if (!keeper || keeper.status !== 'ready') return;
   const now = Date.now();
   const live = [...attempts].filter(([, v]) => v.until > now && v.n > 0).map(([k, v]) => [k, v.n, v.until]);
-  await keeper.set(KEEP_KEY, JSON.stringify(live), 'PX', 15 * 60_000).catch(() => null);
+  // (each counter keeps its own end; a day's counter outlives a server stopped for more than 15 minutes)
+  await keeper.set(KEEP_KEY, JSON.stringify(live), 'PX', DAY_MS).catch(() => null);
 }
 
 export async function stopKeepingLimits(): Promise<void> {

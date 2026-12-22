@@ -19,6 +19,7 @@ import type { PageProps } from '../registry';
 import { Assistants } from './Assistants';
 import { Avatar } from './Avatar';
 import { Calls } from './Calls';
+import { TwoStep } from './TwoStep';
 
 const TABS = [
   ['infos', 'tInfos', 'usercog'],
@@ -265,7 +266,7 @@ function Settings() {
 
 function Security({ p }: { p: Profile }) {
   const { t } = useTranslation();
-  const { logout } = useSession();
+  const { logout, session } = useSession();
   const [cur, setCur] = useState('');
   const [nw, setNw] = useState('');
   const [cf, setCf] = useState('');
@@ -303,6 +304,8 @@ function Security({ p }: { p: Profile }) {
           </button>
         </div>
       </form>
+      {/* the demo's accounts are everyone's: never there (the server refuses it too) */}
+      {backend.kind !== 'demo' && !session?.shop?.demo && <TwoStep email={p.email} />}
       <section className="card px-pf-card px-pf-danger">
         <h2>{t('profil.del')}</h2>
         <p className="muted">{t('profil.delTxt')}</p>

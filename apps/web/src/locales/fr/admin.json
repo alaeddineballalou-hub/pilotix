@@ -97,6 +97,12 @@
     "deactivated": "Compte désactivé",
     "activated": "Compte réactivé",
     "reset": "Nouveau mot de passe",
+    "twoStep": {
+      "on": "Connexion en deux étapes active",
+      "reset": "Réinitialiser",
+      "confirm": "La personne a perdu son téléphone et ses codes de secours ? Son mot de passe suffira et tous ses appareils seront déconnectés.",
+      "done": "Connexion en deux étapes réinitialisée"
+    },
     "resetConfirm": "Générer un nouveau mot de passe ? L’ancien ne marchera plus.",
     "resetDone": "Nouveau mot de passe (à transmettre, il ne sera plus affiché) :",
     "needRole": "Choisissez au moins un rôle",

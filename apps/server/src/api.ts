@@ -33,7 +33,7 @@ import { brotliCompressSync, constants as zlibConst, gzipSync } from 'node:zlib'
 import { z } from 'zod';
 import { config } from './config';
 import { CoreService, intake, ShopRef } from './core.service';
-import { checkLogin, clearLogin, failedLogin, failuresOf, settleLogin } from './limits';
+import { checkLogin, clearLogin, DAY_MS, failedLogin, failuresOf, settleLogin } from './limits';
 import { overLanding, overLandingPhone, overUser, TOO_MANY_ACTIONS } from './ratelimit';
 import { mailConfigured } from './mail';
 import { queueMail } from './mailqueue';
@@ -865,7 +865,9 @@ class ApiController {
 
   /**
    * One try of an account's code or password for the second step: 5 failures per 15 minutes, whatever the address. The
-   * 5th wrong code tells the person (someone may have their password). `shop`: where (null: at the login).
+   * 5th wrong code tells the person (someone may have their password). So does the 10th of a day, once a day: 4 codes
+   * every 15 minutes never reach 5 (a right code in between does not empty the day's count). `shop`: where (null: at
+   * the login).
    */
   private async twoStepTry<T>(acc: core.Account, shop: number | null, run: () => Promise<T>): Promise<T> {
     const key = `twostep-acc:${acc.id}`;
@@ -877,7 +879,17 @@ class ApiController {
     } catch (e) {
       failedLogin(key);
       // (off yet: « start » asks the password and « confirm » the first code, nothing to protect)
-      if (acc.twoStep && failuresOf(key) >= 5) this.twoStepNews(acc, 'wrong', shop);
+      if (acc.twoStep) {
+        const day = `twostep-day:${acc.id}`;
+        const told = `twostep-told:${acc.id}`;
+        failedLogin(day, DAY_MS);
+        const burst = failuresOf(key) >= 5;
+        if (burst || (failuresOf(day) >= 10 && !failuresOf(told))) {
+          failedLogin(told, DAY_MS);
+          if (burst) this.twoStepNews(acc, 'wrong', shop);
+          else this.twoStepNews(acc, 'wrongDay', shop);
+        }
+      }
       throw e;
     }
   }
@@ -945,6 +957,17 @@ class ApiController {
     await this.twoStepTry(acc, req.shop.shop.id, () => core.twoStepOff(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
     this.twoStepNews(acc, 'off', req.shop.shop.id);
     return { ok: true };
+  }
+
+  /** Utilisateurs › a person's sheet: is their second step on (administrators only: « Réinitialiser » shows then)? */
+  @Get('auth/twostep/of')
+  async twoStepOf(@Query('id') q: string, @Req() req: ShopRequest) {
+    if (!mayUseRoute(req.session, 'auth.twostep.reset')) throw new core.AppError('forbidden', 'Réservé aux administrateurs de la boutique');
+    const id = Number(q);
+    if (!Number.isInteger(id) || id <= 0) throw new core.AppError('bad_request', 'Choisissez une personne');
+    const p = req.shop.shop.demo ? null : await core.profileById(req.shop.db, id);
+    const acc = p ? await core.accountByEmail(this.core.t, p.email) : null;
+    return { on: !!acc?.twoStep };
   }
 
   /**

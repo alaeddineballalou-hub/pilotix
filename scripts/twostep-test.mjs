@@ -1,6 +1,6 @@
 // End-to-end check of the optional second step of a shop person's login (ledger R-06a, R-06b1, core platform/twostep.ts) on the
 // running demo server: a team member turns it on (password, then the app's first code), the login then gives no session
-// and no store before the code, each code and backup code once, wrong codes counted (429), off with a code, reset by an
+// and no store before the code, each code and backup code once, wrong codes counted (429; 10 in a day told to the person), off with a code, reset by an
 // administrator only (the person's sessions end), never in someone else's place; by the control room for the others; each
 // change in the journal, and by e-mail when the server sends them (SMTP_HOST + MAILS_DIR, scripts/mailbox.mjs).
 //   API=http://localhost:3000/api DATABASE_URL=… node scripts/twostep-test.mjs      (no waiting: a few seconds)
@@ -183,6 +183,34 @@ try {
   assert.equal((await post('/auth/twostep/off', { code: cb[0] }, b.token)).status, 429, 'still counted after « start »');
   ok('5 wrong codes per account, even sent at the same moment, then 429');
 
+  // slow tries (R-06b2): 4 wrong codes, never 5 in a row — the person is told at the 10th of the day, once; a right code
+  // in between empties the count of 15 minutes, never the day's
+  const c = await member(admin, 'lent', ['sav']);
+  await pg.query("UPDATE platform.accounts SET password_by = 'self', password_owner = NULL, email_verified_at = now() WHERE email = $1", [c.email]);
+  const sc = await must(post('/auth/twostep/start', { password: c.password }, c.token), 'start');
+  const on3 = await must(post('/auth/twostep/confirm', { code: codeAt(sc.secret, stepNow()) }, c.token), 'confirm');
+  let cc = on3.codes;
+  c.token = on3.token;
+  const told = async () => (await pg.query("SELECT count(*)::int AS n FROM platform.audit WHERE action = 'twostep.wrongDay' AND details->>'email' = $1", [c.email])).rows[0].n;
+  for (const k of [4, 4, 1]) {
+    for (let i = 0; i < k; i++) assert.equal((await post('/auth/twostep/off', { code: wrongCode(sc.secret) }, c.token)).status, 400);
+    cc = (await must(post('/auth/twostep/codes', { code: cc[0] }, c.token), 'a right code')).codes;
+  }
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await told(), 0, '9 in the day: not yet');
+  for (let i = 0; i < 3; i++) assert.equal((await post('/auth/twostep/off', { code: wrongCode(sc.secret) }, c.token)).status, 400);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await told(), 1, 'the 10th tells, the next ones do not again');
+  ok('10 wrong codes in a day, never 5 in a row: the person is told once');
+
+  // Utilisateurs: an administrator sees who has it on, nobody else
+  assert.deepEqual((await must(call('GET', `/auth/twostep/of?id=${c.id}`, null, admin), 'of')), { on: true });
+  assert.deepEqual((await must(call('GET', `/auth/twostep/of?id=${a.id}`, null, admin), 'of')), { on: false });
+  assert.equal((await call('GET', `/auth/twostep/of?id=${c.id}`, null, c.token)).status, 403);
+  assert.equal((await call('GET', `/auth/twostep/of?id=${c.id}`)).status, 401);
+  assert.equal((await call('GET', '/auth/twostep/of?id=x', null, admin)).status, 400);
+  ok('« is it on » : administrators only');
+
   // the control room: for the ones no administrator may touch; the wrong codes typed before count no more
   await pg.query(`INSERT INTO platform.staff (name, email, password_hash, role) VALUES ('Two-step Test', $1, $2, 'manager')`, [STAFF.email, await bcrypt.hash(STAFF.password, 10)]);
   const staff = (await must(staffLogin(API, STAFF.email, STAFF.password), 'control room')).token;
@@ -199,7 +227,7 @@ try {
   ok('the control room takes it off: sessions ended, the password alone, the count of wrong codes empty');
 
   // the journal: one line per change (written just after the answer)
-  const want = { [a.email]: ['codes', 'off', 'on', 'on', 'reset'], [b.email]: ['on', 'staffReset', 'wrong'] };
+  const want = { [a.email]: ['codes', 'off', 'on', 'on', 'reset'], [b.email]: ['on', 'staffReset', 'wrong'], [c.email]: ['codes', 'codes', 'codes', 'on', 'wrongDay'] };
   for (const [email, list] of Object.entries(want)) {
     let got = [];
     for (let i = 0; i < 20; i++) {
@@ -211,7 +239,7 @@ try {
   }
   ok('each change is one line of the control room’s journal, the 5 wrong codes too (once)');
   if (process.env.SMTP_HOST) {
-    for (const [who, re] of [[a, /étapes activée/], [a, /Nouveaux codes/], [a, /étapes désactivée/], [a, /administrateur de votre boutique a retiré/], [b, /codes incorrects/], [b, /équipe Pilotix a retiré/]]) await mailTo(who.email, mails0, re);
+    for (const [who, re] of [[a, /étapes activée/], [a, /Nouveaux codes/], [a, /étapes désactivée/], [a, /administrateur de votre boutique a retiré/], [b, /codes incorrects/], [b, /équipe Pilotix a retiré/], [c, /Dix codes incorrects/]]) await mailTo(who.email, mails0, re);
     ok('and an e-mail to the person for each');
   } else console.log('   – no SMTP here: the e-mails are not checked');
   console.log('\nAll second step checks passed.');

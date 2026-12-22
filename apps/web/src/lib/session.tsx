@@ -2,7 +2,7 @@ import { isShopManager, isShopOwner } from '@pilotix/shared';
 import type { Role, Session } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { backend, isPhone, isPick, LoginResult, PhoneInfo, PickInfo, rpc, server, setOnLocked, setOnUnauthorized } from './backend';
+import { backend, CodeInfo, isCode, isPhone, isPick, LoginResult, PhoneInfo, PickInfo, rpc, server, setOnLocked, setOnUnauthorized } from './backend';
 import { allOnRaw } from './allMode';
 import { atMost } from './calm';
 import { setShop } from './features';
@@ -16,6 +16,8 @@ interface SessionState {
   ready: boolean;
   /** the password was right and the person has several stores (or none): the picker shows them */
   picker: PickInfo | null;
+  /** the person's second login step is on: the code of their phone before anything else */
+  codeStep: CodeInfo | null;
   /** the account has no number of its own yet (or not proven): « Vérifiez votre numéro » before anything else */
   phoneStep: PhoneInfo | null;
   /** what the server answered after the person was proven: the number step, the picker, or a store */
@@ -101,6 +103,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [picker, setPicker] = useState<PickInfo | null>(null);
   const [phoneStep, setPhoneStep] = useState<PhoneInfo | null>(null);
+  const [codeStep, setCodeStep] = useState<CodeInfo | null>(null);
   // the shop's menus are known before anything renders with the new session
   const setSession = useCallback((s: Session | null) => {
     setShop(s?.shop);
@@ -118,6 +121,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setPicker(null);
     setPhoneStep(null);
+    setCodeStep(null);
     qc.clear();
   }, [qc, setSession]);
 
@@ -181,13 +185,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       keep(s);
       setPicker(null);
       setPhoneStep(null);
+      setCodeStep(null);
       if (!store.get('lang')) applyLanguage(s.profile.language);
       setSession(s);
     },
     [qc, setSession],
   );
   const afterLogin = (r: LoginResult) => {
-    if (isPhone(r)) {
+    setCodeStep(isCode(r) ? r : null);
+    if (isCode(r)) {
+      setPicker(null);
+      setPhoneStep(null);
+    } else if (isPhone(r)) {
       setPicker(null);
       setPhoneStep(r);
     } else if (isPick(r)) {
@@ -207,9 +216,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const has = (...roles: Role[]) => !!session && (session.isAdmin || roles.some((r) => session.roles.includes(r)));
 
   return (
-    <Ctx.Provider value={{ session, ready, picker, phoneStep, afterLogin, login, loginSocial, pick, cancelPick: () => {
+    <Ctx.Provider value={{ session, ready, picker, codeStep, phoneStep, afterLogin, login, loginSocial, pick, cancelPick: () => {
         setPicker(null);
         setPhoneStep(null);
+        setCodeStep(null);
       }, showPicker: setPicker, enter, switchStore, logout, refresh, has, me: session?.profile.id ?? 0 }}>{children}</Ctx.Provider>
   );
 }

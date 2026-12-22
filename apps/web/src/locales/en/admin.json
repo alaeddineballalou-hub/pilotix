@@ -97,6 +97,12 @@
     "deactivated": "Account deactivated",
     "activated": "Account reactivated",
     "reset": "New password",
+    "twoStep": {
+      "on": "Two-step login is on",
+      "reset": "Reset",
+      "confirm": "Did this person lose their phone and backup codes? Their password alone will be enough and all their devices will be logged out.",
+      "done": "Two-step login reset"
+    },
     "resetConfirm": "Generate a new password? The old one will stop working.",
     "resetDone": "New password (pass it on, it will not be shown again):",
     "needRole": "Choose at least one role",

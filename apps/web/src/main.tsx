@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, StrictMode, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Legal, PhoneStep, Signup, SignupConfirm, StorePicker, VerifyEmail } from './layout/Accounts';
+import { Legal, CodeStep, PhoneStep, Signup, SignupConfirm, StorePicker, VerifyEmail } from './layout/Accounts';
 import { LockScreen } from './layout/LockScreen';
 import { Login } from './layout/Login';
 import { ResetPassword } from './layout/ResetPassword';
@@ -183,7 +183,7 @@ function useTryLink(ready: boolean): boolean {
 const useTryLinkHere: (ready: boolean) => boolean = DEMO_ONLY ? useTryLink : () => false;
 
 function App() {
-  const { session, ready, picker, phoneStep } = useSession();
+  const { session, ready, picker, codeStep, phoneStep } = useSession();
   // #/page/sub/rest… — on the site: /<boutique>/page/sub/rest… (lib/route)
   const parts = useRoute();
   const canRules = useCanRules();
@@ -228,8 +228,9 @@ function App() {
   if (parts[0] === 'inscription-marketer') return <Signup kind="marketer" />;
   // the link of the first sign-up e-mails (before accounts): every account counts as confirmed now, the app opens
   if (parts[0] === 'confirmer') go('#/accueil', { replace: true });
-  // the account's own number first (« Vérifiez votre numéro »), then the store picker
-  if (!session) return phoneStep ? <PhoneStep /> : picker ? <StorePicker /> : <Login />;
+  // the second login step's code first (when the person turned it on), the account's own number (« Vérifiez votre
+  // numéro »), then the store picker
+  if (!session) return codeStep ? <CodeStep key={codeStep.ticket} /> : phoneStep ? <PhoneStep /> : picker ? <StorePicker /> : <Login />;
   // the address names another of the person's boutiques: it opens first
   if (opening) return <Loading />;
   // an assistant asks to be linked: yes or no, before anything else (a closed boutique says so there)

@@ -1995,3 +1995,13 @@ html[data-theme="dark"] .topbar .px-lang-sel option { background: #16202B; color
 .side .nav-item.px-soon.px-soon.px-soon:hover { background: transparent !important; }
 .px-soon-tag { margin-inline-start: auto; flex: none; padding: 2px 8px; border-radius: 999px; background: rgba(127, 127, 127, .2); font-size: 11px; font-weight: 800; line-height: 1.4; white-space: nowrap; opacity: .9; }
 @media (min-width: 901px) { .px-folded .px-soon-tag { display: none; } }
+/* Mon profil › Sécurité › the second login step (pages/profil/TwoStep.tsx) */
+.px-2s-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.px-2s-p{margin:0}
+.chip.px-2s-on{background:color-mix(in srgb,#16a34a 16%,var(--surface));color:color-mix(in srgb,#16a34a 80%,var(--ink))}
+.px-2s-form{display:grid;gap:12px}
+.px-2s-form p{margin:0}
+.px-2s-code{font-size:22px!important;font-weight:700;letter-spacing:.2em;text-align:center;font-variant-numeric:tabular-nums}
+.px-2s-key{display:block;word-break:break-all;user-select:all;padding:8px 0}
+.px-2s-codes{list-style:none;margin:0;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;border:1px solid var(--line);border-radius:12px;font:700 16px/1.5 ui-monospace,Consolas,monospace;text-align:center;user-select:text}
+.px-otp.px-otp-backup{font-size:20px;letter-spacing:.12em}

@@ -5,7 +5,7 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { ACCOUNT_LIMITS, type Business, BUSINESSES, isBusiness } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
-import { ApiError, DEMO_ONLY, isPhone, LegalInfo, legalText, phoneCheck, publisherName, publisherOf, PhoneSent, requestPasswordReset, server, signup, signupCode, SignupInfo, signupInfo, StoreChoice, storeNameCheck, verifyEmail } from '../lib/backend';
+import { ApiError, DEMO_ONLY, isCode, isPhone, LegalInfo, legalText, phoneCheck, publisherName, publisherOf, PhoneSent, requestPasswordReset, server, signup, signupCode, SignupInfo, signupInfo, StoreChoice, storeNameCheck, verifyEmail } from '../lib/backend';
 import { usePhoneProblem } from '../lib/phoneCheck';
 import { useRpcFor } from '../lib/query';
 import { addressShop, go, leaveAddress } from '../lib/route';
@@ -14,6 +14,7 @@ import { Icon } from '../ui/kit';
 
 import { Modal } from '../ui/modal';
 import { toast } from '../ui/toast';
+import { APP_CODE_DIGITS, BACKUP_CODE_CHARS, TWO_STEP_CODE_MAX } from '../lib/twoStep';
 import { AuthShell, AuthTabs, AuthTitle, PasswordInput } from './AuthShell';
 import { SOCIAL_KIND, SocialButtons } from './SocialButtons';
 import { BrandBig } from './PxWordmark';
@@ -108,6 +109,75 @@ function StoreList({ stores, onPick, busy }: { stores: StoreChoice[]; onPick: (i
         </li>
       ))}
     </ul>
+  );
+}
+
+// ---------------------------------------------------------------- the second login step
+/** After the password (or Google, or the sign-up link) of a person who turned it on: their app's code, or a backup code. */
+export function CodeStep() {
+  const { t } = useTranslation();
+  const { codeStep: info, afterLogin, cancelPick } = useSession();
+  const [code, setCode] = useState('');
+  const [backup, setBackup] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  if (!info) return null;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      afterLogin(await server.twoStep({ ticket: info.ticket, code: code.trim(), shop: info.shop }));
+    } catch (err: any) {
+      setError(err?.message || t('common.error'));
+      setCode('');
+      setBusy(false);
+      ref.current?.focus();
+    }
+  };
+  const first = (info.account.name || '').split(' ')[0] || info.account.email;
+  const ready = backup ? code.replace(/[\s-]/g, '').length === BACKUP_CODE_CHARS : code.length === APP_CODE_DIGITS;
+  return (
+    <Page title={t(backup ? 'auth.stepBackup1' : 'auth.step1')} mark={t(backup ? 'auth.stepBackup2' : 'auth.step2')} sub={t(backup ? 'auth.stepBackupText' : 'auth.stepText', { name: first })}>
+      <form className="px-acc-form" onSubmit={submit}>
+        <label className="field">
+          <span className="lab">{t(backup ? 'auth.stepBackup' : 'auth.code')}</span>
+          {backup ? (
+            <input key="backup" ref={ref} dir="ltr" className="px-otp px-otp-backup" autoFocus required autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={TWO_STEP_CODE_MAX} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXXX-XXXXX" />
+          ) : (
+            <input key="app" ref={ref} dir="ltr" className="px-otp" autoFocus required inputMode="numeric" autoComplete="one-time-code" maxLength={TWO_STEP_CODE_MAX} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, APP_CODE_DIGITS))} placeholder="••••••" />
+          )}
+          <span className="hint">{t(backup ? 'auth.stepBackupHint' : 'auth.stepHint')}</span>
+        </label>
+        {error && (
+          <p className="form-err" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="pxa-submit" disabled={busy || !ready}>
+          {busy ? '…' : t('auth.codeCheck')}
+        </button>
+        <p className="pxa-alt">
+          <button
+            type="button"
+            className="login-link"
+            disabled={busy}
+            onClick={() => {
+              setBackup(!backup);
+              setCode('');
+              setError('');
+            }}
+          >
+            {t(backup ? 'auth.stepUseApp' : 'auth.stepUseBackup')}
+          </button>
+        </p>
+        <p className="pxa-note">{t('auth.stepLost')}</p>
+      </form>
+      <button type="button" className="pxa-back" onClick={cancelPick}>
+        {t('login.backToLogin')}
+      </button>
+    </Page>
   );
 }
 
@@ -763,9 +833,9 @@ export function SignupConfirm({ token }: { token: string }) {
       .confirmSignup(token)
       .then((r) => {
         if ('exists' in r) return setState('exists');
-        // the number's WhatsApp code first (when Pilotix asks it), or (account-only sign-up) the picker, where the
+        // the second login step's code (an account that turned it on), the number's WhatsApp code first (when Pilotix asks it), or (account-only sign-up) the picker, where the
         // first store is created
-        if (isPhone(r) || 'pick' in r) {
+        if (isCode(r) || isPhone(r) || 'pick' in r) {
           afterLogin(r);
           return home('#/');
         }

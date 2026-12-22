@@ -80,7 +80,7 @@ export const ROUTE_ROLES = {
   'mcp.log.team': [],
   /** PUT /api/cm/video/:id/:key: a piece of a planned post's or an ad's video */
   'cm.video.part': ['marketer'],
-  /** POST /api/auth/twostep/reset: takes off a team member's second login step (phone lost) */
+  /** POST /api/auth/twostep/reset: takes off a team member's second login step (phone lost); GET …/of: is it on */
   'auth.twostep.reset': [],
 } as const satisfies Record<string, readonly Role[]>;
 export type RouteKey = keyof typeof ROUTE_ROLES;
