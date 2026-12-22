@@ -40,11 +40,11 @@ export function ChannelBadge({ ch }: { ch: Channel }) {
 }
 
 /**
- * Messenger and Instagram: Meta's own logo files (assets/brand, never redrawn) in the corner of the customer's photo,
+ * Messenger, Instagram and WhatsApp (the owner, 22 Dec 2026): Meta's own logo files (assets/brand, never redrawn) in the corner of the customer's photo,
  * the owner's choice 2 (15 Dec 2026: « here we put facebook and instgram logo not fb in »), small, knowing that
- * Instagram's rule asks 29 px. The other channels, or a logo file missing: the channel's letters, as before.
+ * Instagram's rule asks 29 px. WhatsApp gives no customer photo: the initials stay. The other channels, or a logo file missing: the channel's letters, as before.
  */
-const CORNER_LOGO: Partial<Record<Channel, 'facebook' | 'instagram'>> = { messenger: 'facebook', instagram: 'instagram' };
+const CORNER_LOGO: Partial<Record<Channel, 'facebook' | 'instagram' | 'whatsapp'>> = { messenger: 'facebook', instagram: 'instagram', whatsapp: 'whatsapp' };
 
 function CornerChannel({ ch }: { ch: Channel }) {
   const { t } = useTranslation();
