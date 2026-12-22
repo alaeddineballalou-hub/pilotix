@@ -430,6 +430,7 @@ export const ED_FAN: Fan = {
     const outs = parts.map((p) => p.out).filter(Boolean);
     return {
       sum: addEd(outs.map((o) => o.sum)),
+      hours: { calls: addLists(outs.map((o) => o.hours?.calls)), ok: addLists(outs.map((o) => o.hours?.ok)) },
       by: outs[0]?.by ?? 'people',
       lines: addEcLines(parts, addEd),
       ...ecChoices(parts),

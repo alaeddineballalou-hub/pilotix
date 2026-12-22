@@ -3,7 +3,7 @@
 // picks, the clients reached, at which call, and what was saved. Every number opens the very orders it counts.
 import assert from 'node:assert/strict';
 import { before, beforeEach, test } from 'node:test';
-import { type CallSettings, callsToReach, DEFAULT_CALL_SETTINGS } from '@pilotix/shared';
+import { bestHours, type CallSettings, callsToReach, DEFAULT_CALL_SETTINGS } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
 import { EC_SETS } from '../modules/confirmation';
 import { ageHours, ageOf, byCallFirst, callWhy, leftToday } from '../modules/encours';
@@ -56,6 +56,19 @@ test('« Appels pour joindre »: the middle call and the average', () => {
   assert.deepEqual(callsToReach([0, 4, 1]), { n: 5, mid: 2, avg: 2.2 });
   assert.equal(callsToReach([0, 5, 5])?.mid, 3, 'two middle ones: the upper, as every middle value here');
   assert.equal(callsToReach([0, 9, 0, 0, 0, 0, 0, 0, 0, 1])?.mid, 2, 'one customer called 10 times does not move it');
+});
+
+test('« Meilleures heures »: one hour per part of the day, never one with too few calls', () => {
+  const h = (x: Record<number, [number, number]>) => ({ calls: Array.from({ length: 24 }, (_, k) => x[k]?.[0] ?? 0), ok: Array.from({ length: 24 }, (_, k) => x[k]?.[1] ?? 0) });
+  const r = bestHours(h({ 2: [30, 30], 22: [30, 30], 9: [40, 12], 10: [9, 9], 11: [71, 24], 12: [20, 10], 13: [30, 15], 17: [50, 28], 19: [49, 33] }));
+  assert.deepEqual(r, [
+    { key: 'morning', best: { hour: 11, calls: 71, ok: 24 } }, // 10 h: 9 answers out of 9 is luck
+    { key: 'afternoon', best: { hour: 13, calls: 30, ok: 15 } }, // as good as 12 h, with more calls
+    { key: 'evening', best: { hour: 19, calls: 49, ok: 33 } },
+  ]);
+  assert.deepEqual(bestHours(h({ 16: [10, 0] })).map((x) => x.best), [null, { hour: 16, calls: 10, ok: 0 }, null]);
+  const part = (id: number, hours: object) => ({ seller: { id, name: `B${id}` }, out: { sum: {}, lines: [], hours } });
+  assert.deepEqual((ED_FAN.merge([part(1, h({ 9: [3, 1] })), part(2, h({ 9: [4, 2], 18: [1, 1] }))] as any, {}) as any).hours, h({ 9: [7, 3], 18: [1, 1] }), 'the sellers add up');
 });
 
 test('« Tous les vendeurs »: each seller keeps its own hours, a person is one line, the lists keep their order', () => {
@@ -268,6 +281,38 @@ test('over the days picked: reached and never, at which call, and what became of
   await close(O.no1, 5, 'confirmed', people.samira);
   const again = await days(EMAILS.admin);
   assert.deepEqual([again.sum.entered, again.sum.saved, again.sum.lost, again.sum.never, again.sum.at], [7, 4, 2, 2, [0, 3, 1, 1]]);
+});
+
+test('« Meilleures heures »: every call of the last 7 days at its hour in Algiers, the page’s filters apply, the dates do not', async () => {
+  const S = people.samira;
+  const [a, b2, c] = ids;
+  await put(a, { agent: S, enteredH: 50 });
+  await put(b2, { agent: people.rania, enteredH: 50 });
+  await put(c, { agent: S, enteredH: 50 });
+  await db.query('DELETE FROM order_events WHERE order_id = ANY($1)', [[a, b2, c]]);
+  const ev = (id: number, t: string, who: number | null, kind: string, from: string | null, to: string, note: string | null = null, data: object = {}) =>
+    db.query('INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value, note, data) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)', [id, t, who, kind, from, to, note, JSON.stringify(data)]);
+  await ev(a, '2026-12-17T08:30:00Z', S, 'conf_status', 'new', 'no_answer'); // 9:30 in Algiers
+  await ev(a, '2026-12-17T12:10:00Z', S, 'call', null, 'busy'); // 13:10
+  await ev(a, '2026-12-17T17:00:00Z', S, 'conf_status', 'no_answer', 'no_answer', null, { callback: '2026-12-18T10:00:00Z' }); // 18:00: « Rappel »
+  await ev(a, '2026-12-18T10:00:00Z', S, 'conf_status', 'no_answer', 'no_answer'); // 11:00, put right 2 min later: one call
+  await ev(a, '2026-12-18T10:02:00Z', S, 'conf_status', 'no_answer', 'confirmed');
+  await ev(a, '2026-12-18T15:00:00Z', S, 'conf_status', 'confirmed', 'cancelled', 'Changé d’avis'); // no call of the confirmation
+  await ev(a, '2026-12-18T16:00:00Z', S, 'call', null, 'busy', 'Occupé', { result: 'busy' }); // Suivi's
+  await ev(b2, '2026-12-17T08:45:00Z', people.rania, 'conf_status', 'new', 'cancelled', 'Prix trop élevé'); // 9:45: he said no, he answered
+  await ev(b2, '2026-12-01T08:45:00Z', people.rania, 'conf_status', 'new', 'no_answer'); // over 7 days ago
+  await ev(c, '2026-12-17T08:50:00Z', S, 'conf_status', 'new', 'wrong_number'); // 9:50
+  await ev(c, '2026-12-17T19:00:00Z', null, 'conf_status', 'no_answer', 'cancelled', 'Annulée automatiquement après 3 appels sans réponse'); // Pilotix itself
+  const hours = async (who: string, i: object = {}) => {
+    const h = (await days(who, i)).hours;
+    return h.calls.flatMap((n: number, k: number) => (n ? [[k, n, h.ok[k]]] : []));
+  };
+  const all = [[9, 3, 1], [11, 1, 1], [13, 1, 0], [18, 1, 1]];
+  assert.deepEqual(await hours(EMAILS.admin), all);
+  assert.deepEqual(await hours(EMAILS.admin, { dated: true, per: 'today' }), all, 'always the last 7 days');
+  const samira = [[9, 2, 0], [11, 1, 1], [13, 1, 0], [18, 1, 1]];
+  assert.deepEqual(await hours(EMAILS.admin, { agent: S }), samira);
+  assert.deepEqual(await hours(EMAILS.manager), samira, 'a manager: his team’s calls only');
 });
 
 // ---------------------------------------------------------------- the filters (19 Dec 2026)

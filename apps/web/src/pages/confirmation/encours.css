@@ -90,6 +90,22 @@ button.ecs-left:hover, button.ecs-left.on { text-decoration-color: currentColor;
 .ecs-m i { display: block; height: 100%; border-radius: 4px; background: var(--navy); }
 .ecs-m i.ok { background: var(--c-ok-line); }
 
+/* « Meilleures heures pour appeler » */
+.ecs-bh { margin-top: 14px; padding: 12px 16px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
+.ecs-bh .bh { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 15.5px; font-weight: 600; color: var(--ink); }
+.ecs-bh .bh .px-help { width: 17px; height: 17px; margin-inline-start: 7px; vertical-align: 0; }
+.ecs-bh small { font-size: 14px; font-weight: 400; color: var(--muted); }
+.ecs-bh .bh small { flex: none; white-space: nowrap; }
+.ecs-bh .bl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.ecs-bh .b { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 12px 14px 13px; border-radius: 14px; background: var(--raise); }
+.ecs-bh .b.top { background: var(--c-accent-tint); }
+.ecs-bh .p { font-size: 14.5px; font-weight: 500; color: var(--muted); }
+.ecs-bh .b b { margin: 2px 0 8px; font-size: 28px; font-weight: 600; line-height: 1.15; letter-spacing: -.01em; color: var(--ink); white-space: nowrap; }
+.ecs-bh .m { width: 100%; height: 8px; margin-bottom: 7px; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--navy) 13%, var(--surface)); }
+.ecs-bh .m i { display: block; height: 100%; border-radius: 4px; background: var(--navy); }
+.ecs-bh .top .m i { background: var(--c-accent-2); }
+.ecs-bh .r { font-size: 15.5px; font-weight: 500; color: var(--ink); }
+
 /* « À appeler en premier » */
 .ecs-f { margin-top: 14px; padding: 12px 16px 13px; border: 1px solid #F3DDB0; border-radius: 18px; background: var(--warn-soft); }
 .ecs-f .fh { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15.5px; font-weight: 600; color: var(--warn); }
@@ -201,6 +217,16 @@ html[data-theme="dark"] .ecs-f .o { border-color: color-mix(in srgb, var(--warn)
   .ecs-t { padding: 11px 14px 12px; }
   .ecs-t .v { font-size: 33px; }
   button.ecs-left { padding-block: 5px; margin-block: -5px; }
+  /* the three hours one under the other: the hour at the start, how many answer at the end */
+  .ecs-bh { padding: 12px 14px 14px; }
+  .ecs-bh .bl { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ecs-bh .b { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 12px; }
+  .ecs-bh .p { grid-row: 1; grid-column: 1; }
+  .ecs-bh .b b { grid-row: 2; grid-column: 1; margin: 0; font-size: 25px; }
+  .ecs-bh .b.none { display: flex; }
+  .ecs-bh .r { grid-row: 2; grid-column: 2; justify-self: end; }
+  .ecs-bh .b:not(.none) > small { grid-row: 1; grid-column: 2; justify-self: end; white-space: nowrap; }
+  .ecs-bh .m { grid-row: 3; grid-column: 1 / -1; margin: 8px 0 0; }
   .ecs-f .go { height: 40px; }
   .ecs-f .fl { grid-template-columns: minmax(0, 1fr); }
   .ecs-f .o, .ecs-f .o:first-child, .ecs-f .o:last-child { padding: 10px 0; border: 0; border-top: 1px solid #F0D9A8; }

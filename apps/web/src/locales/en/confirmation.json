@@ -1188,6 +1188,18 @@
     "callN": "Call {{n}}",
     "saved": "Saved",
     "savedSub": "{{a}} of {{n}} orders",
+    "best": "Best hours to call",
+    "best7": "Last 7 days",
+    "part": {
+      "morning": "Morning",
+      "afternoon": "Afternoon",
+      "evening": "Evening"
+    },
+    "hourRange": "{{a}}:00 – {{b}}:00",
+    "answer": "{{v}} answer",
+    "ofCalls": "{{a}} of {{n}} calls",
+    "fewCalls": "Not enough calls yet",
+    "hBest": "The hour of the morning (8:00 to 12:00), of the afternoon (12:00 to 17:00) and of the evening (17:00 to 21:00) when customers answer the most. Every confirmation call of the last 7 days counts, even if you pick other dates. An hour with fewer than 10 calls is never picked.",
     "first": "Call these first",
     "seeAll": "See all {{n}}",
     "why": {

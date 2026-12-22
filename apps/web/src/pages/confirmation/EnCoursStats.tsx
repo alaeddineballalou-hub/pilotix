@@ -13,7 +13,7 @@
 import { CSSProperties, ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n, { type TFunction } from 'i18next';
-import { callsToReach } from '@pilotix/shared';
+import { bestHours, callsToReach } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
 import { useAgentName } from '../../lib/agentName';
 import { da, dec1, n } from '../../lib/format';
@@ -365,6 +365,7 @@ function Body({ D, days, daysError, onRetry, wait: waiting, base, f, kf, product
         </div>
       </div>
 
+      {days && !daysError && <BestHours hours={days.hours} />}
       {D.first.length > 0 && <First first={D.first} left={S.left} onAll={() => drill.show(all, 'left')} />}
       <Table D={D} days={days} drill={drill} scope={scope} products={products} pick={pick} shown={shown} tables={tables} setBy={setBy} />
       {drill.layer}
@@ -401,6 +402,45 @@ function Tile({ label, help, value, sub, children }: { label: string; help: stri
       {children}
       <div className="s">{sub}</div>
     </div>
+  );
+}
+
+/** « Meilleures heures pour appeler » (the owner, 22 Dec 2026): one hour for the morning, the afternoon and the evening, over
+ *  the last 7 days whatever the dates picked; the best of the three in colour. */
+function BestHours({ hours }: { hours: Days['hours'] }) {
+  const { t } = useTranslation();
+  const parts = bestHours(hours);
+  const rate = (b: { ok: number; calls: number } | null) => (b ? b.ok / b.calls : -1);
+  const top = Math.max(...parts.map((p) => rate(p.best)));
+  return (
+    <section className="ecs-bh" aria-label={t('confirmation.ecs.best')}>
+      <div className="bh">
+        <span>
+          {t('confirmation.ecs.best')}
+          <Help text={t('confirmation.ecs.hBest')} label={t('confirmation.ecs.best')} />
+        </span>
+        <small>{t('confirmation.ecs.best7')}</small>
+      </div>
+      <div className="bl">
+        {parts.map(({ key, best }) => (
+          <div key={key} className={`b${best && best.ok > 0 && rate(best) === top ? ' top' : ''}${best ? '' : ' none'}`}>
+            <span className="p">{t(`confirmation.ecs.part.${key}`)}</span>
+            {best ? (
+              <>
+                <b className="ltr">{t('confirmation.ecs.hourRange', { a: best.hour, b: best.hour + 1 })}</b>
+                <span className="m" aria-hidden="true">
+                  <i style={{ width: `${rate(best) * 100}%` }} />
+                </span>
+                <span className="r">{t('confirmation.ecs.answer', { v: pct(best.ok, best.calls) })}</span>
+                <small>{t('confirmation.ecs.ofCalls', { a: n(best.ok), n: n(best.calls) })}</small>
+              </>
+            ) : (
+              <small>{t('confirmation.ecs.fewCalls')}</small>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

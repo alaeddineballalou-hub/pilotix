@@ -49,6 +49,42 @@ export function callsToReach(at: readonly number[]): { n: number; mid: number; a
   return { n, mid, avg: at.reduce((s, x, k) => s + x * (k + 1), 0) / n };
 }
 
+/** « Meilleures heures pour appeler » (En cours › Statistiques; the owner, 22 Dec 2026: « three times to be picked in morning,
+ *  afternoon and evening », over the last 7 days): the three parts of the day, in hours of Algiers. Never the night: a result
+ *  saved at 2 h is no hour to call a customer. */
+export const DAY_PARTS = [
+  { key: 'morning', from: 8, to: 12 },
+  { key: 'afternoon', from: 12, to: 17 },
+  { key: 'evening', from: 17, to: 21 },
+] as const;
+/** under this many calls, an hour says nothing (2 answers out of 2 is luck): it is never picked */
+export const HOUR_MIN_CALLS = 10;
+/** The calls made at each hour of the day (0 to 23), and the ones the customer answered. */
+export interface CallHours {
+  calls: number[];
+  ok: number[];
+}
+export interface BestHour {
+  hour: number;
+  calls: number;
+  ok: number;
+}
+/** The hour of each part of the day where the customers answer the most (as good: the one with more calls, then the first);
+ *  null: no hour of it has enough calls. */
+export function bestHours(h: CallHours): { key: (typeof DAY_PARTS)[number]['key']; best: BestHour | null }[] {
+  return DAY_PARTS.map(({ key, from, to }) => {
+    let best: BestHour | null = null;
+    for (let hour = from; hour < to; hour++) {
+      const calls = h.calls[hour] ?? 0;
+      const ok = h.ok[hour] ?? 0;
+      if (calls < HOUR_MIN_CALLS) continue;
+      const d = best ? ok * best.calls - best.ok * calls : 1;
+      if (!best || d > 0 || (d === 0 && calls > best.calls)) best = { hour, calls, ok };
+    }
+    return { key, best };
+  });
+}
+
 /** Algiers is UTC+1 all year (no daylight saving). */
 const ALGIERS_OFFSET = 60 * 60_000;
 export const algiersHour = (t: number) => new Date(t + ALGIERS_OFFSET).getUTCHours() + new Date(t + ALGIERS_OFFSET).getUTCMinutes() / 60;

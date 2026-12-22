@@ -1,7 +1,7 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
 import { CONF_MANAGERS, CONF_MOVES, CONF_NEEDS_REASON, CONF_NEEDS_WHY, isShopManager, isShopOwner, LOST_FIX, LOST_FIX_FAKE, type LostFix, ORDER_LIMITS, SHOP_MANAGERS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
-import { algiersDayStart, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, oldAfterMs, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
+import { algiersDayStart, algiersHour, type CallHours, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, oldAfterMs, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, forbidden, hasRole, proc } from '../rpc';
@@ -1303,12 +1303,61 @@ async function ecDays(ctx: Ctx, i: EcInput, v: EcView, prods: boolean) {
   return { entered, ended, sumOf, choices };
 }
 
+/** Two results saved on an order this close are one call, put right: the last one is its result. */
+const SAME_CALL = 5 * MIN;
+/**
+ * « Meilleures heures pour appeler » (the owner, 22 Dec 2026: « based on the last 7 days »): every confirmation call of the
+ * last 7 days — first calls too, whatever the dates picked — at the hour its result was saved, and the ones the customer
+ * answered: confirmed, said no, « Reportée », « Rappel » (the hour is picked with him), « fake ». Not answered: a try,
+ * « Occupé », a wrong number, a cancel for no answer. Never what Pilotix did by itself, nor Suivi's calls. The page's team,
+ * agent and product apply, by the order's agent of today as everywhere on it.
+ */
+async function ecHours(ctx: Ctx, i: EcInput, v: EcView): Promise<CallHours> {
+  const now = ctx.now();
+  const R = kfRange(now, { per: '7' });
+  const rows = (
+    await ctx.db.query(
+      `SELECT e.order_id, e.at, e.to_value, e.note, (e.data->>'callback') IS NOT NULL AS rappel, o.agent_id, o.conf_agency_id, o.conf_manager_id
+         FROM order_events e JOIN sales o ON o.id = e.order_id
+        WHERE e.at >= $1 AND e.at < $2 AND e.user_id IS NOT NULL
+          AND ((e.kind = 'conf_status' AND e.from_value = ANY($3) AND NOT (e.to_value = ANY($4)))
+            OR (e.kind = 'call' AND e.to_value = 'busy' AND e.data->>'result' IS NULL))${statsSql(ctx, 'o')}
+        ORDER BY e.order_id, e.at, e.id`,
+      [isoT(R.a), isoT(Math.min(R.b, now + 1)), ['new', ...EN_COURS], NOT_A_CALL],
+    )
+  ).map((r: any) => ({
+    id: num(r.order_id),
+    agentId: numOrNull(r.agent_id),
+    agencyId: numOrNull(r.conf_agency_id),
+    managerId: numOrNull(r.conf_manager_id),
+    prods: [] as EcHeld['prods'],
+    at: Date.parse(iso(r.at)),
+    ok: !!r.rappel || ((REACHED_FIRST.includes(String(r.to_value)) || r.to_value === 'callback') && !neverReached(String(r.to_value), (r.note ?? null) as string | null)),
+  }));
+  if (i.product) {
+    const P = await ecProducts(ctx.db, [...new Set(rows.map((o) => o.id))]);
+    for (const o of rows) o.prods = P.get(o.id) ?? [];
+  }
+  const out: CallHours = { calls: Array(24).fill(0), ok: Array(24).fill(0) };
+  rows.forEach((o, k) => {
+    const next = rows[k + 1];
+    if (next && next.id === o.id && next.at - o.at < SAME_CALL) return;
+    if (!v.inView(o) || !v.keep(o)) return;
+    const h = Math.floor(algiersHour(o.at));
+    out.calls[h]++;
+    if (o.ok) out.ok[h]++;
+  });
+  return out;
+}
+
 /** En cours › Statistiques, over the days picked: « Joints », « Appels pour joindre » and « Sauvées ». */
 async function enCoursDays(ctx: Ctx, i: EcInput) {
   const v = await ecView(ctx, i);
   const { entered, ended, sumOf, choices } = await ecDays(ctx, i, v, true);
   return {
     sum: sumOf(entered, ended),
+    /** the last 7 days' calls, hour by hour (shared › bestHours) */
+    hours: await ecHours(ctx, i, v),
     by: i.by,
     lines: ecLines(v, [...entered.map((e) => ({ ...e, e, x: null })), ...ended.map((x) => ({ ...x, e: null, x }))]).map((l): EcWho & EdSum => ({
       ...l.who,

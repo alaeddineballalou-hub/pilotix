@@ -1188,6 +1188,18 @@
     "callN": "Appel {{n}}",
     "saved": "Sauvées",
     "savedSub": "{{a}} sur {{n}} commandes",
+    "best": "Meilleures heures pour appeler",
+    "best7": "7 derniers jours",
+    "part": {
+      "morning": "Matin",
+      "afternoon": "Après-midi",
+      "evening": "Soir"
+    },
+    "hourRange": "{{a}}\u00a0h – {{b}}\u00a0h",
+    "answer": "{{v}} répondent",
+    "ofCalls": "{{a}} sur {{n}} appels",
+    "fewCalls": "Pas encore assez d’appels",
+    "hBest": "L’heure du matin (8\u00a0h à 12\u00a0h), de l’après-midi (12\u00a0h à 17\u00a0h) et du soir (17\u00a0h à 21\u00a0h) où les clients répondent le plus. Tous les appels de confirmation des 7 derniers jours comptent, même si vous choisissez d’autres dates. Une heure avec moins de 10 appels n’est jamais choisie.",
     "first": "À appeler en premier",
     "seeAll": "Voir les {{n}}",
     "why": {
