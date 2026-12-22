@@ -952,8 +952,12 @@
    "words": "Change the key that locks saved secrets; the Doctor shows how many still use the old one"
   },
   "R-11c": {
-   "hash": "4a8e57ed4908",
-   "words": "Keep the phone app's key apart, so phones don't reinstall; only you can add it to GitHub"
+   "hash": "68144d26a96b",
+   "words": "Tested lines keep the app's key apart, so phones don't reinstall; you add it to GitHub"
+  },
+  "R-11c2": {
+   "hash": "fd3b6a05297a",
+   "words": "You save today's phone app key in GitHub, once (waits for your D46 answer)"
   },
   "R-11d": {
    "hash": "a54e601639b4",
