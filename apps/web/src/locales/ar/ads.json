@@ -716,6 +716,7 @@
     "more_two": "عرض {{count}} أخرى",
     "more_few": "عرض {{count}} أخرى",
     "more_many": "عرض {{count}} أخرى",
-    "more_other": "عرض {{count}} أخرى"
+    "more_other": "عرض {{count}} أخرى",
+    "clear": "إزالة هذا الفلتر"
   }
 }

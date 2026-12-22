@@ -97,3 +97,9 @@ html[dir="rtl"] .agx-bars .bji { transform: rotate(90deg); }
 .pxm-graph .agx-sel select { width: 100%; min-width: 0; height: 42px; border-radius: 12px; }
 .agx-old { opacity: .55; }
 #ads .ad-head .agx { margin-top: 16px; }
+.agx .note { font-size: 13px; line-height: 1.5; color: var(--muted); }
+.agx-chart.none { height: 130px; }
+.agx-own { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.agx-own button { display: inline-flex; align-items: center; gap: 8px; max-width: 300px; padding: 9px 12px; border: 1px solid var(--px-orange); border-radius: 999px; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.agx-own bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agx-own .bji { flex: none; width: 13px; height: 13px; }

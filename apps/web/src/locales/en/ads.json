@@ -496,7 +496,7 @@
     "allCampaigns": "All campaigns",
     "video": "Video",
     "allVideos": "All videos",
-    "pts": "{{v}} pts",
+    "pts": "{{v}} pt",
     "goal": "Goal: {{v}}",
     "limit": "Limit before you lose: {{v}}",
     "notFinal": "Not final yet",
@@ -568,6 +568,7 @@
     "leads_one": "{{count}} lead",
     "leads_other": "{{count}} leads",
     "more_one": "Show {{count}} more",
-    "more_other": "Show {{count}} more"
+    "more_other": "Show {{count}} more",
+    "clear": "Remove this filter"
   }
 }

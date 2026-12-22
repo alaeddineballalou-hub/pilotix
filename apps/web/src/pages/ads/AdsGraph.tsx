@@ -2,7 +2,7 @@
 // per any kpi and we have all filters in it, something easy to use and contain everything in », his design « 1 » with every
 // KPI he uses). The numbers are its buttons: one pressed, its graph is shown, by day, product, campaign or video, against
 // the days before when « Comparer » is on. The rates are worked out in shared/adskpis.ts, by the products table's rules.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ADS_KPI, ADS_KPIS, type AdsKpi, kpiLimit, kpiOpen, type KpiFacts, sumKpiFacts } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
@@ -189,6 +189,16 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
     store.set('ads-graph', `${x.k}|${x.by}`);
   };
   const [all, setAll] = useState(false);
+  // on a phone the numbers scroll sideways: the one shown is in sight when the page opens
+  const tiles = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = tiles.current;
+    const on = box?.querySelector('.on');
+    if (!box || !on || box.scrollWidth <= box.clientWidth) return;
+    const a = box.getBoundingClientRect();
+    const b = on.getBoundingClientRect();
+    box.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
+  }, []);
   const [card, setCard] = useState<{ line: CardLine; kind: CardKind; from: string; to: string } | null>(null);
   const { k } = view;
   const rule = ADS_KPI[k];
@@ -241,7 +251,7 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
 
   return (
     <div className="agx">
-      <div className="agx-tiles">
+      <div className="agx-tiles" ref={tiles}>
         {GROUPS.map((gr) => {
           const list = ADS_KPIS.filter((x) => ADS_KPI[x].group === gr);
           return (
@@ -270,13 +280,27 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
           <h3>{t(`ads.graph.k.${k}`)}</h3>
           <p className="note">{t(`ads.graph.how.${k}`)}</p>
         </div>
-        <div className="agx-by" role="group" aria-label={t('ads.graph.by')}>
+        {own && (
+          <div className="agx-own">
+            {g.campaign && (
+              <button type="button" title={t('ads.graph.clear')} onClick={() => g.setCampaign(null)}>
+                <bdi>{g.campaign}</bdi> <Icon name="x" />
+              </button>
+            )}
+            {g.adId && (
+              <button type="button" title={t('ads.graph.clear')} onClick={() => g.setAd(null)}>
+                <bdi>{scopeName}</bdi> <Icon name="x" />
+              </button>
+            )}
+          </div>
+        )}
+        {bys.length > 1 && <div className="agx-by" role="group" aria-label={t('ads.graph.by')}>
           {bys.map((b) => (
             <button key={b} type="button" aria-pressed={b === by} className={b === by ? 'on' : ''} onClick={() => show({ by: b })}>
               {t(`ads.graph.b.${b}`)}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
 
       {g.now.error ? (
@@ -356,7 +380,7 @@ function LineChart({ k, points, limit, before, range, loc, fxOk, onOpen }: { k: 
   const dayBefore = (d: string) => new Date(Date.parse(d) - shift * 86_400_000).toISOString().slice(0, 10);
   if (!points.some((p) => p.v !== null || p.was !== null))
     return (
-      <div className="agx-chart" ref={ref}>
+      <div className="agx-chart none" ref={ref}>
         <p className="agx-none">{t('ads.graph.none')}</p>
       </div>
     );
