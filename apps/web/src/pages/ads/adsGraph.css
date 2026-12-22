@@ -1,0 +1,96 @@
+/* Publicité › Pro: the numbers that are buttons, and their graph (AdsGraph.tsx). One colour for now (navy, orange in the
+   dark), a quiet grey for the days before, coral only for a loss or a number past its limit (always with its words). */
+.agx { --agx-now: var(--navy); --agx-was: color-mix(in srgb, var(--muted) 75%, transparent); display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.agx-tiles { display: flex; flex-wrap: wrap; gap: 12px; }
+.agx-gr { flex: var(--n) 1 calc(var(--n) * 96px); min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.agx-gt { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.agx-ks { display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 6px; }
+.agx-k { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; padding: 9px 10px; border: 1px solid transparent; border-radius: 14px; background: var(--sky-soft); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.agx-k:hover { border-color: var(--px-orange); }
+.agx-k:focus-visible, .agx-by button:focus-visible, .agx-chart:focus-visible, .agx-bars button:focus-visible { outline: 2px solid var(--px-orange); outline-offset: 2px; }
+.agx-k .l { font-size: 12.5px; line-height: 1.25; color: var(--muted); }
+.agx-k b { font-size: 16.5px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin-top: auto; }
+.agx-k small { font-size: 12px; font-weight: 600; color: var(--muted); }
+.agx-k small.good { color: var(--ok); }
+.agx-k small.bad, .agx-k.neg b { color: var(--coral); }
+.agx-k.on { background: var(--navy); }
+.agx-k.on .l, .agx-k.on b, .agx-k.on small { color: var(--on-navy); }
+.agx-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.agx-head h3 { margin: 0; font-size: 18px; font-weight: 600; }
+.agx-head p { margin: 2px 0 0; }
+.agx-by { display: inline-flex; padding: 4px; border-radius: 14px; background: var(--sky-soft); }
+.agx-by button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 10px; cursor: pointer; white-space: nowrap; }
+.agx-by button.on { background: var(--navy); color: var(--on-navy); font-weight: 600; }
+.agx-leg { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); }
+.agx-leg span { display: inline-flex; align-items: center; gap: 7px; }
+.agx-leg i { flex: none; width: 18px; height: 0; border-top: 3px solid var(--agx-now); }
+.agx-leg i.was { border-top: 2px dotted var(--agx-was); }
+.agx-leg i.lim { border-top: 2px dashed var(--coral); }
+.agx-leg i.bar { height: 10px; border: 0; border-radius: 3px; background: var(--agx-now); }
+.agx-leg i.bar.o { opacity: .45; }
+.agx-leg i.tick { width: 0; height: 14px; border: 0; border-inline-start: 3px solid var(--muted); }
+.agx-chart { position: relative; height: 320px; direction: ltr; border-radius: 12px; touch-action: pan-y; }
+.agx-chart.press { cursor: pointer; }
+.agx-chart svg { position: absolute; inset: 0; display: block; overflow: visible; }
+.agx-chart .g { stroke: var(--line); stroke-width: 1; }
+.agx-chart .base { stroke: color-mix(in srgb, var(--muted) 55%, var(--line)); stroke-width: 1.5; }
+.agx-chart text { fill: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.agx-chart .open rect { fill: var(--sky-soft); }
+.agx-chart path.now { fill: none; stroke: var(--agx-now); stroke-width: 2.75; stroke-linecap: round; }
+.agx-chart path.now.o { stroke-dasharray: 6 6; }
+.agx-chart path.was { fill: none; stroke: var(--agx-was); stroke-width: 2; stroke-dasharray: 1 5; stroke-linecap: round; }
+.agx-chart .lim { stroke: var(--coral); stroke-width: 1.75; stroke-dasharray: 7 5; }
+.agx-chart .cut { fill: var(--agx-now); }
+.agx-chart .cross { stroke: var(--muted); stroke-width: 1; }
+.agx-chart .pt { fill: var(--agx-now); stroke: var(--surface); stroke-width: 2; }
+.agx-chart .ptw { fill: var(--muted); stroke: var(--surface); stroke-width: 2; }
+.agx-tip { position: absolute; top: 24px; margin-left: 12px; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 26px rgb(20 30 50 / .16); font-size: 13px; color: var(--muted); white-space: nowrap; pointer-events: none; z-index: 3; }
+.agx-tip.left { transform: translateX(calc(-100% - 24px)); }
+html[dir="rtl"] .agx-tip { direction: rtl; }
+.agx-tip b, .agx-day b { font-size: 18px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.agx-tip .d, .agx-day .d { font-weight: 600; color: var(--ink); }
+.agx-tip em { font-style: normal; font-weight: 600; color: var(--ink); border-top: 1px solid var(--line); padding-top: 5px; margin-top: 2px; }
+.agx-day { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 64px; padding: 10px 12px; border-radius: 14px; background: var(--sky-soft); font-size: 13px; color: var(--muted); }
+.agx-day > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agx-none { padding: 48px 12px; margin: 0; text-align: center; color: var(--muted); }
+.agx-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.agx-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.agx-bars li > * { width: 100%; display: grid; grid-template-columns: minmax(150px, 260px) minmax(0, 1fr) minmax(104px, auto) 18px; align-items: center; gap: 14px; padding: 8px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.agx-bars button { cursor: pointer; }
+.agx-bars button:hover { background: var(--sky-soft); }
+.agx-bars .bji { width: 14px; height: 14px; color: var(--muted); }
+html[dir="rtl"] .agx-bars .bji { transform: scaleX(-1); }
+.agx-bars .nm, .agx-bars .vl { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.agx-bars .nm b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agx-bars small { font-size: 12.5px; color: var(--muted); }
+.agx-bars small.neg { color: var(--coral); font-weight: 600; }
+.agx-bars .vl { text-align: end; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.agx-bars .vl b { font-size: 15px; font-weight: 700; }
+.agx-bars .tr { position: relative; height: 18px; direction: ltr; }
+.agx-bars .tr i { position: absolute; top: 2px; height: 14px; min-width: 2px; border-radius: 4px; background: var(--agx-now); }
+.agx-bars .tr i.neg { background: var(--coral); }
+.agx-bars .tr i.o { opacity: .45; }
+.agx-bars .tr u { position: absolute; top: -2px; width: 3px; height: 22px; margin-left: -1px; border-radius: 2px; background: var(--muted); box-shadow: 0 0 0 1.5px var(--surface); }
+.agx-more { align-self: center; }
+#ads .ad-sel2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 10px; margin-top: 10px; }
+#ads .ad-sel2 select { width: 100%; min-width: 0; }
+@media (max-width: 760px) {
+  .agx-tiles { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; margin-inline: -12px; padding: 2px 12px 6px; scrollbar-width: none; }
+  .agx-gr { flex: none; scroll-snap-align: start; scroll-margin-inline: 12px; }
+  .agx-ks { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 104px; }
+  .agx-k { min-height: 84px; }
+  .agx-by { width: 100%; }
+  .agx-by button { flex: 1; padding: 9px 4px; font-size: 13.5px; }
+  .agx-chart { height: 240px; }
+  .agx-bars li > * { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 4px; }
+  .agx-bars .tr { grid-column: 1 / -1; grid-row: 2; }
+  .agx-bars .bji { display: none; }
+  .agx-day .btn { white-space: normal; }
+}
+.pxm-graph { display: flex; flex-direction: column; gap: 12px; }
+.pxm-graph .agx-sel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pxm-graph .agx-sel > :first-child { grid-column: 1 / -1; }
+.pxm-graph .agx-sel .lab { display: none; }
+.pxm-graph .agx-sel select { width: 100%; min-width: 0; height: 42px; border-radius: 12px; }
+.agx-old { opacity: .55; }
+#ads .ad-head .agx { margin-top: 16px; }

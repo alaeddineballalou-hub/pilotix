@@ -4,7 +4,7 @@
 // (AI Spy is a page of AI Pilot now: #/spy, Spy.tsx, which lays itself out in one column on a phone; Influenceurs a page
 // of Partenaires: #/influenceurs, Influenceurs.tsx.)
 // Every figure comes from core (ads.*, mk.*); this page only arranges them for a phone.
-import { type CSSProperties, useMemo, useState } from 'react';
+import { type CSSProperties, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ADS_LIMITS, adsDeliveryRate } from '@pilotix/shared';
 import type { Out } from '../../lib/backend';
@@ -14,6 +14,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { store } from '../../lib/store';
 import { useAdsAccount } from './account';
+import { AdsGraph, GraphFilters, useAdsGraph } from './AdsGraph';
 import { useCompare } from './compare';
 import { DateRange, daysBefore, shortcutDays } from '../../ui/DateRange';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
@@ -199,7 +200,7 @@ function Pub() {
             </div>
           )}
           <FxBar d={d} />
-          <Dash d={d} prev={compare ? (prev.data ?? null) : null} label={t(`mkph.when.${p}`)} onProd={setProd} onAdset={setAdset} />
+          <Dash d={d} prev={compare ? (prev.data ?? null) : null} label={t(`mkph.when.${p}`)} onProd={setProd} onAdset={setAdset} graph={<PhoneGraph d={d} old={compare ? (prev.data ?? null) : null} fresh={!q.isPlaceholderData} range={range} compare={compare} marketerId={marketerId} />} />
           {d && <Months rows={months.data ?? null} />}
           <ProductList d={d} onOpen={setProd} />
           <AdsetList d={d} onOpen={setAdset} />
@@ -247,7 +248,7 @@ function FxBar({ d }: { d: Ov }) {
 }
 
 // ---------------------------------------------------------------- the dashboard (shop, or one product)
-function Dash({ d, prev, label, onProd, onAdset, product }: { d: Ov; prev: Ov | null; label: string; onProd?: (id: number) => void; onAdset: (a: Adset) => void; product?: boolean }) {
+function Dash({ d, prev, label, onProd, onAdset, product, graph }: { d: Ov; prev: Ov | null; label: string; onProd?: (id: number) => void; onAdset: (a: Adset) => void; product?: boolean; graph?: ReactNode }) {
   const { t } = useTranslation();
   // in a marketer's space the money is the seller's, not the marketer's
   const atSeller = useSession().session?.shop?.kind === 'marketer';
@@ -289,6 +290,8 @@ function Dash({ d, prev, label, onProd, onAdset, product }: { d: Ov; prev: Ov | 
           </div>
         )}
       </section>
+
+      {graph}
 
       {/* where the money goes */}
       {fxOk && m.rev > 0 && (
@@ -357,7 +360,7 @@ function Dash({ d, prev, label, onProd, onAdset, product }: { d: Ov; prev: Ov | 
       {/* wins / losses */}
       {!product && fxOk && <WinLose d={d} onProd={onProd} />}
       <Todo d={d} onAdset={onAdset} fxOk={fxOk} />
-      <DaysChart d={d} />
+      {!graph && <DaysChart d={d} />}
     </>
   );
 }
@@ -455,6 +458,35 @@ function Todo({ d, onAdset, fxOk }: { d: Ov; onAdset: (a: Adset) => void; fxOk: 
         </div>
       ))}
     </>
+  );
+}
+
+/** The computer's graph (AdsGraph.tsx) on a phone, with its own product: the rest of the page stays the whole shop. */
+function PhoneGraph({ d, old, fresh, range, compare, marketerId }: { d: Ov; old: Ov | null; fresh: boolean; range: { from: string; to: string }; compare: boolean; marketerId: number | null }) {
+  const { t } = useTranslation();
+  const [productId, setProductId] = useState<number | null>(null);
+  const accountId = d.accountId ?? 'all';
+  const before = daysBefore(range);
+  const input = { productId, marketerId, accountId };
+  const one = useRpc('ads.overview', { ...range, ...input }, { enabled: productId !== null, placeholderData: undefined });
+  const oneOld = useRpc('ads.overview', { ...before, ...input }, { enabled: productId !== null && compare, placeholderData: undefined });
+  const shown = productId === null ? d : one.data;
+  const g = useAdsGraph({ range, before, compare, productId, marketerId, accountId, ready: fresh && !!shown });
+  return (
+    <section className="pxs-sec pxm-graph">
+      <div className="agx-sel">
+        <select value={productId ?? ''} aria-label={t('ads.product')} onChange={(e) => setProductId(e.target.value ? Number(e.target.value) : null)}>
+          <option value="">{t('ads.allProducts')}</option>
+          {d.catalog.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <GraphFilters g={g} className="agx-f" />
+      </div>
+      {one.error && productId !== null ? <ErrorBox error={one.error} onRetry={() => one.refetch()} /> : !shown ? <Loading /> : <AdsGraph g={g} d={shown} old={productId === null ? old : compare ? (oneOld.data ?? null) : null} onProduct={setProductId} />}
+    </section>
   );
 }
 

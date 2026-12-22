@@ -661,6 +661,7 @@ export const MARKETER_AGENT_PROCS: Record<string, Gate> = {
   'ads.closeMonth': free,
   'ads.adset': free,
   'ads.productAds': free,
+  'ads.chart': free,
   'ads.productOrders': free,
   'ads.link': free,
   'ads.sync': free,

@@ -10,9 +10,10 @@ import { useSession } from '../../lib/session';
 import { store } from '../../lib/store';
 import { useAdsAccount } from './account';
 import { useCompare } from './compare';
-import { DateRange, daysBefore, daysText, shortcutDays } from '../../ui/DateRange';
+import { DateRange, daysBefore, shortcutDays } from '../../ui/DateRange';
 import { Empty, ErrorBox, Help, Icon, Loading, StageBar } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
+import { AdsGraph, GraphFilters, useAdsGraph } from './AdsGraph';
 import { Marketer } from './Marketer';
 import { PhoneMarketing } from './PhoneAds';
 import { Formulaires } from './Formulaires';
@@ -117,6 +118,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
   const [compare, setCompare] = useCompare();
   const before = daysBefore(range);
   const old = useRpc('ads.overview', { ...input, ...before }, { enabled: compare, placeholderData: undefined });
+  const g = useAdsGraph({ range, before, compare, productId, marketerId, accountId: q.data?.accountId ?? 'all', ready: !!q.data && !q.isPlaceholderData });
   const sync = useAction('ads.sync', { success: t('ads.refreshed') });
 
   const choosePeriod = (p: PeriodKey) => {
@@ -173,8 +175,9 @@ export function Publicite(_: Partial<PageProps> = {}) {
             </button>
           )}
         </div>
+        <div className="ad-sel2">
         {!!d?.accounts.length && (
-          <label className="field" style={{ maxWidth: 320 }}>
+          <label className="field">
             <span className="lab">{t('ads.account')}</span>
             <select value={d.accountId ?? 'all'} onChange={(e) => chooseAccount(e.target.value)}>
               {d.accounts.map((a) => (
@@ -187,7 +190,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
           </label>
         )}
         {owner && !!d?.marketers.length && (
-          <label className="field" style={{ maxWidth: 320 }}>
+          <label className="field">
             <span className="lab">{t('ads.marketer')}</span>
             <select value={marketerId ?? ''} onChange={(e) => setMarketerId(e.target.value ? Number(e.target.value) : null)}>
               <option value="">{t('ads.allMarketers')}</option>
@@ -198,6 +201,14 @@ export function Publicite(_: Partial<PageProps> = {}) {
               ))}
             </select>
           </label>
+        )}
+          <GraphFilters g={g} />
+        </div>
+        {/* every number is a button, its graph under them (22 Dec 2026) */}
+        {d && !q.error && (
+          <div className={q.isPlaceholderData ? 'agx-old' : undefined}>
+            <AdsGraph g={g} d={d} old={compare && !q.isPlaceholderData ? (old.data ?? null) : null} onProduct={setProductId} />
+          </div>
         )}
       </section>
 
@@ -233,12 +244,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
               </h2>
               {!productId && <span className="note">{t('ads.productsClick')}</span>}
             </div>
-            {compare && old.data && (
-              <p className="note ad-cmpnote">
-                {[t('ads.cmpWith', { days: daysText(before, i18n.language) }), ...(d.totals.enRoute > 0 ? [t('ads.cmpRoad')] : [])].join(' · ')}
-              </p>
-            )}
-            <Kpis d={d} fxOk={fxOk} old={compare && !q.isPlaceholderData ? (old.data ?? null) : null} />
+            {d.totals.toScale > 0 && <p className="note">{t('ads.kpi.scale')} : <b>{n(d.totals.toScale)}</b> {t('ads.kpi.scaleSub')}</p>}
             <Diagnostics adsets={d.adsets} />
             {productId ? (
               <>
@@ -652,42 +658,6 @@ function VideoRates({ a }: { a: VideoAd }) {
       <span className="ad-vr-act">
         <VideoActions ad={a} />
       </span>
-    </div>
-  );
-}
-
-function Kpis({ d, fxOk, old }: { d: Overview; fxOk: boolean; old: Overview | null }) {
-  const { t } = useTranslation();
-  const m = d.totals;
-  const o = old?.totals;
-  const money = fxOk && !!old?.fx.rate && !old.fx.missing;
-  const road = m.enRoute > 0; // parcels not delivered yet: delivered, its cost and the profit are not final, so no colour
-  const per = (a: number, b: number) => (b ? a / b : null);
-  /** The change since the days before, in %; `up`: more is good (1), bad (-1), or neither (0). */
-  const change = (now: number | null, was: number | null | undefined, up: 1 | -1 | 0) => {
-    if (now === null || !was) return null;
-    const x = Math.round(((now - was) / Math.abs(was)) * 100);
-    return { text: x ? `${x > 0 ? '▲' : '▼'} ${n(Math.abs(x))} %` : '= 0 %', tone: !x || !up ? '' : x * up > 0 ? 'good' : 'bad' };
-  };
-  const net = o && money ? Math.round(m.net - o.net) : null;
-  const K = ({ l, v, s, cls = '', c }: { l: string; v: string; s?: string; cls?: string; c?: { text: string; tone: string } | null }) => (
-    <div className={`kpi ${cls}`}>
-      <span className="lab">{l}</span>
-      <span className="val ltr">{v}</span>
-      <span className="sub">{s || ' '}</span>
-      {c && <span className={`cmp ltr ${c.tone}`}>{c.text}</span>}
-    </div>
-  );
-  const noFx = t('ads.kpi.noFx');
-  return (
-    <div className="kpis" aria-label={t('ads.title')}>
-      <K l={t('ads.kpi.spend')} v={usd(m.spendUsd)} s={fxOk ? dz(m.pub) : noFx} c={change(m.spendUsd, o?.spendUsd, 0)} />
-      <K l={t('ads.kpi.confirmed')} v={n(m.c)} s={m.enRoute ? t('ads.kpi.ordersSub', { n: m.enRoute }) : ''} c={change(m.c, o?.c, 1)} />
-      <K l={t('ads.kpi.delivered')} v={n(m.d)} s={t('ads.kpi.deliveredSub', { rate: pct(adsDeliveryRate(m)) })} c={change(m.d, o?.d, road ? 0 : 1)} />
-      <K l={t('ads.kpi.cpc')} v={fxOk ? dz(m.c ? m.pub / m.c : null) : '—'} c={o && money ? change(per(m.pub, m.c), per(o.pub, o.c), -1) : null} />
-      <K l={t('ads.kpi.cpd')} v={fxOk ? dz(m.d ? m.pub / m.d : null) : '—'} cls="warn" c={o && money ? change(per(m.pub, m.d), per(o.pub, o.d), road ? 0 : -1) : null} />
-      <K l={t('ads.kpi.scale')} v={n(m.toScale)} s={t('ads.kpi.scaleSub')} />
-      <K l={t('ads.kpi.net')} v={fxOk ? dz(m.net) : '—'} s={fxOk ? (m.d ? t('ads.kpi.netSub', { per: dz(m.net / m.d) }) : '') : noFx} cls={`net wide ${m.net < 0 ? 'loss' : ''}`} c={net === null ? null : { text: `${net > 0 ? '▲ +' : net < 0 ? '▼ ' : '= '}${dz(net)}`, tone: '' }} />
     </div>
   );
 }

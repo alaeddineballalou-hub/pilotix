@@ -328,6 +328,35 @@ async function pickAccount(db: Db, accountId: string | null | undefined) {
   return { accounts, pick, scope: pick && accounts.length > 1 ? `:a${pick}` : '' };
 }
 
+/** An ad this person sees, with the product its page sells (its ad set's only product when the page is not known). */
+export interface AdIn {
+  id: string;
+  name: string;
+  status: string | null;
+  isVideo: boolean;
+  adsetId: string;
+  adset: string;
+  campaign: string | null;
+  productId: number | null;
+}
+/** The ads of the ad sets this person sees, of the ad account picked: a product's (as in productAds), a campaign's. */
+export async function adsIn(ctx: Ctx, i: { accountId?: string | null; marketerId?: number | null; productId?: number | null; campaign?: string | null }): Promise<AdIn[]> {
+  const acct = await accountSets(ctx.db, i.accountId);
+  const sets = new Map((await visibleAdsets(ctx, i.marketerId)).filter(acct.has).map((s) => [s.id, s]));
+  if (!sets.size) return [];
+  const rows = await ctx.db.query('SELECT id, name, status, is_video, adset_id, link_product_id, link_group_id FROM ads WHERE adset_id = ANY($1)', [[...sets.keys()]]);
+  const out: AdIn[] = [];
+  for (const r of rows) {
+    const s = sets.get(String(r.adset_id))!;
+    const link = r.link_product_id === null || r.link_product_id === undefined ? null : num(r.link_product_id);
+    const loose = link === null && (r.link_group_id === null || r.link_group_id === undefined);
+    if (i.productId && link !== i.productId && !(loose && s.productIds.includes(i.productId))) continue;
+    if (i.campaign && s.campaign !== i.campaign) continue;
+    out.push({ id: String(r.id), name: String(r.name), status: r.status ?? null, isVideo: !!r.is_video, adsetId: s.id, adset: s.name, campaign: s.campaign, productId: link ?? (loose && s.productIds.length === 1 ? s.productIds[0] : null) });
+  }
+  return out;
+}
+
 /**
  * The same choice, and which ad sets it holds. An ad set whose account is not known: kept while the shop has one ad
  * account, or before Meta was read again (no ad set knows its account yet: else the page would be empty); with several,
@@ -523,9 +552,12 @@ const RUN_DONE = ['delivered', 'exchanged', 'returned', 'lost', 'cancelled', 're
 /** An order the team confirmed (confirmed, or confirmed waiting for stock): what the ads count. A row of MONEY_COLS. */
 export const confirmedOrder = (o: { conf_status: unknown; conf_note?: string | null }) => leadOf(String(o.conf_status), o.conf_note ?? null) === 'confirmed';
 
+export type PayPlans = Awaited<ReturnType<typeof getSetting<'payPlans'>>>;
+
 /** Profit of a set of orders, line by line (the original "Bénéfice réel · ligne par ligne"). share = fraction counted (marketer share). */
-export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1): Promise<Money> {
-  const plans = await getSetting(db, 'payPlans');
+export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1, payPlans?: PayPlans): Promise<Money> {
+  // (called once a day or once an ad: the caller reads the pay plans one time)
+  const plans = payPlans ?? (await getSetting(db, 'payPlans'));
   const attRefs: string[] = [];
   let n = 0, cart = 0, run = 0, gone = 0, c = 0, ref = 0, att = 0, d = 0, r = 0, x = 0, sw = 0, enRoute = 0, qty = 0, rev = 0, achat = 0, liv = 0, conf = 0, ret = 0;
   for (const o of orders) {
@@ -571,6 +603,33 @@ export async function moneyOf(db: Db, orders: any[], pubDzd: number, share = 1):
   const pub = Math.round(pubDzd);
   return { ...m, attRefs, avant, pub, net: avant - pub };
 }
+
+/**
+ * What the graph of Publicité › Pro reads of one day, one product or one ad: the counts and dinars its rates are made
+ * from (adsKpis.ts), never a rate already divided, so days added into a week keep a right rate.
+ */
+export interface OrderFacts {
+  n: number;
+  dup: number;
+  att: number;
+  c: number;
+  ref: number;
+  d: number;
+  r: number;
+  run: number;
+  ret: number;
+  avant: number;
+}
+export const NO_FACTS = (): OrderFacts => ({ n: 0, dup: 0, att: 0, c: 0, ref: 0, d: 0, r: 0, run: 0, ret: 0, avant: 0 });
+/** Adds a set of orders' money to `f`; `share`: a marketer's part of them (not rounded: the days add up to the total). */
+export function addFacts(f: OrderFacts, m: Money, share = 1): OrderFacts {
+  for (const k of ['n', 'att', 'c', 'ref', 'd', 'r', 'ret', 'avant'] as const) f[k] += m[k] * share;
+  f.dup += (m.dup ?? 0) * share;
+  f.run += (m.run ?? 0) * share;
+  return f;
+}
+/** The Algiers day an order came in. */
+export const orderDay = (createdAt: unknown) => algDay(new Date(createdAt as string).getTime());
 
 /** How many fake order numbers a product row carries (the list behind its « Fake »). */
 export const ATT_REFS_MAX = 50;
@@ -950,7 +1009,8 @@ export async function overview(ctx: Ctx, i: z.infer<typeof Period>, how: Overvie
   };
 
   const dups = new Map<number, number>();
-  for (const o of (await dupsOf(ctx.db, myProducts, i.from, i.to)).filter((o) => !fromGroup(o))) dups.set(num(o.product_id), (dups.get(num(o.product_id)) ?? 0) + 1);
+  const dupRows = (await dupsOf(ctx.db, myProducts, i.from, i.to)).filter((o) => !fromGroup(o));
+  for (const o of dupRows) dups.set(num(o.product_id), (dups.get(num(o.product_id)) ?? 0) + 1);
 
   const productRows: { productId: number; name: string; spendUsd: number; spendDzd: number; money: Money; advice: ReturnType<typeof productAdvice> }[] = [];
   for (const pid of myProducts) {
@@ -1150,8 +1210,24 @@ export async function overview(ctx: Ctx, i: z.infer<typeof Period>, how: Overvie
 
   // day by day
   // (confirmed: the orders that came in that day and that the team confirmed, as Meta's Purchase counts them)
-  const days: { day: string; spendUsd: number; spendDzd: number | null; impressions: number; clicks: number; purchases: number; confirmed: number }[] = [];
+  const days: { day: string; spendUsd: number; spendDzd: number | null; impressions: number; clicks: number; purchases: number; confirmed: number; facts: OrderFacts | null }[] = [];
   const shownSets = new Set(adsetRows.map((s) => s.id));
+  // the graph's day (22 Dec 2026): the page's own orders and shares, one day at a time; not for a month's row
+  const dayFacts = new Map<string, OrderFacts>();
+  if (how.judge !== false) {
+    const plans = await getSetting(ctx.db, 'payPlans');
+    const parts = new Map<string, { day: string; share: number; list: any[] }>();
+    const put = (o: any, share: number) => {
+      const day = orderDay(o.created_at);
+      const k = `${day}|${share}`;
+      (parts.get(k) ?? parts.set(k, { day, share, list: [] }).get(k)!).list.push(o);
+    };
+    const factsOf = (day: string) => dayFacts.get(day) ?? dayFacts.set(day, NO_FACTS()).get(day)!;
+    for (const o of orders) if (!i.productId || num(o.product_id) === i.productId) put(o, shareOf(num(o.product_id)));
+    for (const [g, gl] of groupOrders) for (const o of gl) put(o, groupShare.get(g) ?? 0);
+    for (const x of parts.values()) addFacts(factsOf(x.day), await moneyOf(ctx.db, x.list, 0, 1, plans), x.share);
+    for (const o of dupRows) factsOf(orderDay(o.created_at)).dup += shareOf(num(o.product_id));
+  }
   for (let d = i.from; d <= i.to; d = addDays(d, 1)) {
     const rs = inPeriod.filter((r) => r.day === d && shownSets.has(r.adsetId));
     const t = sumDays(rs);
@@ -1167,7 +1243,7 @@ export async function overview(ctx: Ctx, i: z.infer<typeof Period>, how: Overvie
     // the groups' orders that day (only on the whole page: myGroups is empty for one product)
     const go = [...groupOrders.entries()].reduce((s, [g, gl]) => s + gl.filter(onDay).length * (groupShare.get(g) ?? 0), 0);
     const sh = (o.length ? o.reduce((s: number, x: any) => s + shareOf(num(x.product_id)), 0) : 0) + go;
-    days.push({ day: d, spendUsd: t.spend, spendDzd: fxMissing ? null : Math.round(dz), impressions: t.imp, clicks: t.clicks, purchases: t.pur, confirmed: Math.round(sh) });
+    days.push({ day: d, spendUsd: t.spend, spendDzd: fxMissing ? null : Math.round(dz), impressions: t.imp, clicks: t.clicks, purchases: t.pur, confirmed: Math.round(sh), facts: how.judge === false ? null : (dayFacts.get(d) ?? NO_FACTS()) });
     if (days.length > 400) break;
   }
 
@@ -1277,9 +1353,12 @@ export const adsProcs = {
   'ads.productOrders': proc(
     ['marketer'],
     z.object({
-      productId: z.number().int().positive(),
+      /** null: every product of the page (a day of the graph pressed) */
+      productId: z.number().int().positive().nullable(),
       /** one video's line (its ad's id) */
       adId: z.string().min(1).max(40).optional(),
+      /** the graph's campaign: the orders of its ads */
+      campaign: z.string().min(1).max(300).optional(),
       from: Day,
       to: Day,
       accountId: AccountPick,
@@ -1293,22 +1372,27 @@ export const adsProcs = {
       const span = [dayStart(i.from), dayStart(addDays(i.to, 1))];
       let line: any[];
       let dups: any[];
-      if (i.adId) {
-        // one video: every order that came from it (its numbers in productAds)
-        line = await moneyRows(ctx.db, `o.utm->>'ad_id' = $1 AND o.created_at >= $2 AND o.created_at < $3`, [i.adId, ...span]);
-        dups = await ctx.db.query(`SELECT o.id FROM sales o WHERE o.utm->>'ad_id' = $1 AND o.created_at >= $2 AND o.created_at < $3 AND o.conf_status = 'duplicate'`, [i.adId, ...span]);
+      if (i.adId || i.campaign) {
+        // one video: every order that came from it (its numbers in productAds); a campaign: those of its ads (ads.chart)
+        const ids = i.adId ? [i.adId] : (await adsIn(ctx, { accountId: i.accountId, productId: i.productId, campaign: i.campaign })).map((a) => a.id);
+        line = await moneyRows(ctx.db, `o.utm->>'ad_id' = ANY($1) AND o.created_at >= $2 AND o.created_at < $3`, [ids, ...span]);
+        dups = await ctx.db.query(`SELECT o.id FROM sales o WHERE o.utm->>'ad_id' = ANY($1) AND o.created_at >= $2 AND o.created_at < $3 AND o.conf_status = 'duplicate'`, [ids, ...span]);
       } else {
         // the orders that came through a group's page are the group's, as in overview › fromGroup
         const acct = await accountSets(ctx.db, i.accountId);
-        const groupIds = [...new Set((await visibleAdsets(ctx)).filter(acct.has).map((s) => s.groupId).filter((g): g is number => g !== null))];
+        const sets = (await visibleAdsets(ctx)).filter(acct.has);
+        const groupIds = [...new Set(sets.map((s) => s.groupId).filter((g): g is number => g !== null))];
         const slugs = new Set<string>();
         if (groupIds.length) {
           for (const x of await ctx.db.query('SELECT slug FROM landing_groups WHERE id = ANY($1)', [groupIds])) slugs.add(String(x.slug));
           for (const f of await ctx.db.query('SELECT slug FROM landing_old_slugs WHERE group_id = ANY($1)', [groupIds]).catch(() => [])) slugs.add(String(f.slug));
         }
         const mine = (o: any) => !(o.g !== null && o.g !== undefined && slugs.has(String(o.g)));
-        line = (await ordersOf(ctx.db, [i.productId], i.from, i.to)).filter(mine);
-        dups = (await dupsOf(ctx.db, [i.productId], i.from, i.to)).filter(mine);
+        const pids = i.productId ? [i.productId] : [...new Set(sets.filter((s) => s.groupId === null).flatMap((s) => s.productIds))];
+        line = (await ordersOf(ctx.db, pids, i.from, i.to)).filter(mine);
+        dups = (await dupsOf(ctx.db, pids, i.from, i.to)).filter(mine);
+        // the whole page: the groups' orders are in its numbers too (overview › totals)
+        if (!i.productId && slugs.size) line.push(...(await moneyRows(ctx.db, `o.utm->>'g' = ANY($1) AND o.created_at >= $2 AND o.created_at < $3`, [[...slugs], ...span])));
       }
       return cardOf(ctx, { kind: i.kind, part: i.part ?? null, limit: i.limit, video: !!i.adId }, line, dups);
     },

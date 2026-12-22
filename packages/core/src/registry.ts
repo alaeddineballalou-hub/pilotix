@@ -1,6 +1,7 @@
 // Every action the app can call, by name. Each feature has its own module file.
 import { adminProcs } from './modules/admin';
 import { adsProcs } from './modules/ads';
+import { adsChartProcs } from './modules/adschart';
 import { adsMgrProcs } from './modules/adsmgr';
 import { adsLaunchProcs } from './modules/adslaunch';
 import { adsTreeProcs } from './modules/adstree';
@@ -176,6 +177,7 @@ export const REGISTRY = {
   ...rightsProcs,
   ...adminProcs,
   ...adsProcs,
+  ...adsChartProcs,
   ...adsMgrProcs,
   ...adsLaunchProcs,
   // Lancer une pub and Mes pubs › Campaign › Ad set › Ad

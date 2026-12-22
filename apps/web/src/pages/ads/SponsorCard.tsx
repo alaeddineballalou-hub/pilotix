@@ -20,8 +20,11 @@ export const CARD_TABS = ['leads', 'fake', 'confirmed', 'toCall', 'cancelled', '
 export type CardKind = (typeof CARD_TABS)[number];
 /** A line of the table: a product (or one of its videos: adId), its name and its numbers. */
 export interface CardLine {
-  productId: number;
+  /** null: every product of the page (a day of the graph) */
+  productId: number | null;
   adId?: string;
+  /** the graph's campaign: the orders of its ads */
+  campaign?: string;
   name: string;
   nums: Record<CardKind, number>;
 }
@@ -147,7 +150,7 @@ export function SponsorCard({ line, kind: first, part: firstPart, from, to, acco
   const [kind, setKind] = useState<CardKind>(first);
   const [part, setPart] = useState<string | null>(firstPart ?? null);
   const [limit, setLimit] = useState(60);
-  const q = useRpc('ads.productOrders', { productId: line.productId, ...(line.adId ? { adId: line.adId } : {}), from, to, accountId, kind, part, limit }, { staleTime: 30_000 });
+  const q = useRpc('ads.productOrders', { productId: line.productId, ...(line.adId ? { adId: line.adId } : {}), ...(line.campaign ? { campaign: line.campaign } : {}), from, to, accountId, kind, part, limit }, { staleTime: 30_000 });
   const D = q.data;
   const pick = (k: CardKind) => {
     setKind(k);

@@ -87,7 +87,7 @@ export const useConfView = () => confViewOf(useContext(Ctx).session);
  * reloading). A person's own button still refreshes them at once (lib/query › useAction). An agency's profit the same
  * (the month's bills and everyone's pay, read by the Caisse and, since 19 Dec 2026, by Paie et tarifs).
  */
-const HEAVY = new Set<unknown>(['ads.overview', 'ads.months', 'ads.productAds', 'ads.report.where', 'ads.adset', 'mk.overview', 'mk.adset', 'agency.caisse', 'agency.orderProfit']);
+const HEAVY = new Set<unknown>(['ads.overview', 'ads.months', 'ads.productAds', 'ads.chart', 'ads.report.where', 'ads.adset', 'mk.overview', 'mk.adset', 'agency.caisse', 'agency.orderProfit']);
 const HEAVY_EVERY = 60_000;
 
 /** The session as the browser keeps it for offline use. */
