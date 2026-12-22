@@ -896,10 +896,13 @@ class ApiController {
   async twoStepStart(@Body() body: any, @Req() req: ShopRequest) {
     const acc = await this.twoStepAccount(req);
     if (!acc.hasPassword) throw new core.AppError('bad_request', 'Choisissez d’abord un mot de passe avec « Mot de passe oublié » (un lien arrive par e-mail), puis activez la connexion en deux étapes.');
-    return this.twoStepTry(acc.id, async () => {
+    // a password someone else may know (an administrator chose it, or the e-mail was never proven): that person could turn
+    // it on with their own phone and lock this one out of every store. A link sent to the e-mail makes it the person's own.
+    if (core.foreignPassword(acc)) throw new core.AppError('bad_request', 'Votre mot de passe a été choisi par un administrateur : choisissez d’abord le vôtre avec « Mot de passe oublié » (un lien arrive par e-mail), puis activez la connexion en deux étapes.');
+    await this.twoStepTry(acc.id, async () => {
       if (!(await core.checkAccountPassword(this.core.t, acc.email, String(body?.password ?? '').slice(0, ACCOUNT_LIMITS.passwordMax)))) throw new core.AppError('bad_request', 'Mot de passe incorrect');
-      return core.twoStepStart(this.core.t, acc.id);
     });
+    return core.twoStepStart(this.core.t, acc.id);
   }
 
   /** The first code of the app: on from now; answers the backup codes, once. */

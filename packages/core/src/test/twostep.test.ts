@@ -3,6 +3,8 @@
 // administrator (every session of the person ends). The login routes themselves: scripts/twostep-test.mjs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { migrate, migrateAll, pgliteTenancy, seedBase } from '../index';
 import { accountByEmail, attachProfile, BACKUP_CODES, checkAccountPassword, hotp, twoStepCheck, twoStepConfirm, twoStepNewCodes, twoStepOff, twoStepReset, twoStepStart, twoStepState, unbase32 } from '../platform';
 
@@ -84,10 +86,38 @@ test('the second step: on with a first code, each code once, backup codes, off, 
   assert.equal(await twoStepReset(t, acc.id), false);
   assert.equal(await tv(), tv0, 'not on: nobody is logged out');
   const again = await twoStepStart(t, acc.id);
-  await twoStepConfirm(t, acc.id, await at(again.secret, now), now);
+  // another screen asks a new secret while the first one's code is checked: never on with a secret the phone does not have
+  const code = await at(again.secret, now);
+  const [on, other] = await Promise.allSettled([twoStepConfirm(t, acc.id, code, now), twoStepStart(t, acc.id)]);
+  if (other.status === 'fulfilled') {
+    assert.equal(on.status, 'rejected', 'the code was made from the older secret');
+    assert.equal((await twoStepState(t, acc.id)).on, false);
+    await twoStepConfirm(t, acc.id, await at(other.value.secret, now), now);
+  } else assert.equal(on.status, 'fulfilled');
   assert.equal(await twoStepReset(t, acc.id), true);
   const after = (await accountByEmail(t, OWNER.email))!;
   assert.equal(after.twoStep, false);
   assert.equal(await tv(), tv0 + 1);
   assert.equal(after.tokenVersion, atv0 + 1);
+});
+
+test('the server: every proof of a person goes through the second step; only one’s own password turns it on', () => {
+  const api = readFileSync(join(__dirname, '..', '..', '..', '..', 'apps', 'server', 'src', 'api.ts'), 'utf8').replace(/\r\n/g, '\n');
+  const body = (name: string) => {
+    const from = api.search(new RegExp(`\\n  (private )?async ${name}\\(`));
+    assert.ok(from > 0, name);
+    return api.slice(from, api.indexOf('\n  }\n', from));
+  };
+  for (const name of ['login', 'social', 'signupConfirm']) {
+    assert.match(body(name), /return this\.proven\(/, name);
+    assert.doesNotMatch(body(name), /this\.(proceed|enter|picker|pickTicket)\(/, `${name}: past the second step`);
+  }
+  // past it: only after its own code, or the phone step that follows it (its ticket is given by proceed)
+  assert.equal((api.match(/this\.proceed\(/g) ?? []).length, 4, 'a new caller of proceed: does the second step come before it?');
+  assert.equal((api.match(/this\.pickTicket\(/g) ?? []).length, 2, 'a new picker ticket: does the second step come before it?');
+  assert.match(body('proven'), /if \(!acc\.twoStep\) return this\.proceed\(acc, shop\);/);
+  assert.match(body('twoStepStart'), /core\.foreignPassword\(acc\)/);
+  const reset = body('twoStepReset');
+  for (const guard of [/mayUseRoute\(req\.session, 'auth\.twostep\.reset'\)/, /shop\.demo/, /ownerProfileId/, /adminMaySetPassword/]) assert.match(reset, guard);
+  assert.match(body('twoStepAccount'), /shop\.demo/);
 });

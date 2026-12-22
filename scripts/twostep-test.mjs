@@ -80,6 +80,14 @@ try {
   assert.equal((await call('GET', '/auth/twostep/state', null, a.token)).data.on, false);
   ok('off for everyone: the login is as before');
 
+  // an administrator chose this password: they could turn it on in the person's place
+  const early = await post('/auth/twostep/start', { password: a.password }, a.token);
+  assert.equal(early.status, 400);
+  assert.match(early.data.message, /choisi par un administrateur/);
+  // as a link sent to the e-mail does (« Mot de passe oublié »)
+  await pg.query("UPDATE platform.accounts SET password_by = 'self', password_owner = NULL, email_verified_at = now() WHERE email = ANY($1)", [[a.email, b.email]]);
+  ok('refused while the password is one an administrator chose');
+
   // on: the password, then the first code
   assert.equal((await post('/auth/twostep/start', { password: 'Wrong-Password-1' }, a.token)).status, 400);
   assert.equal((await post('/auth/twostep/start', { password: a.password })).status, 401, 'not without a session');
@@ -119,6 +127,15 @@ try {
   // reset: administrators only, never oneself
   assert.equal((await post('/auth/twostep/reset', { id: a.id }, b.token)).status, 403, 'an agent resets nobody');
   assert.equal((await post('/auth/twostep/reset', { id: b.id }, admin)).status, 400, 'not on: nothing to reset');
+  // someone who owns another boutique: no administrator of this one touches their login
+  const other = (await pg.query('SELECT id, owner_account_id FROM platform.shops WHERE id <> 1 ORDER BY id LIMIT 1')).rows[0];
+  if (other) {
+    await pg.query('UPDATE platform.shops SET owner_account_id = (SELECT id FROM platform.accounts WHERE email = $2) WHERE id = $1', [other.id, a.email]);
+    const no = await post('/auth/twostep/reset', { id: a.id }, admin);
+    await pg.query('UPDATE platform.shops SET owner_account_id = $2 WHERE id = $1', [other.id, other.owner_account_id]);
+    assert.equal(no.status, 403, JSON.stringify(no.data));
+    ok('never reset for someone who owns another boutique');
+  } else console.log('   – no second boutique here: that refusal not checked');
   const l3 = await must(post('/auth/login', { email: a.email, password: a.password }), 'login');
   await must(post('/auth/twostep/reset', { id: a.id }, admin), 'reset');
   assert.equal((await post('/rpc/me.get', {}, s2.token)).status, 401, 'the person’s sessions end');

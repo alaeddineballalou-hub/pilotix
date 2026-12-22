@@ -2,7 +2,9 @@
 // password or Google, the 6-digit code of an authenticator app (totp.ts, the control room's same codes), or one of 10
 // backup codes shown once. It belongs to the account (one person = one e-mail, whatever the number of stores), so it is
 // asked before any of their stores opens. The secret is kept sealed (secretbox), the backup codes hashed; each code
-// serves once. Turned off with a code, or by the administrator of the person's only store (twoStepReset): that ends
+// serves once. Only someone whose password is their own may turn it on (the server checks foreignPassword): an
+// administrator who chose a member's password could otherwise lock them out of every store with a phone of their own.
+// Turned off with a code, or by the administrator of the person's only store (twoStepReset): that ends
 // every session of the person.
 import { isoOrNull, num } from '../db';
 import { bad } from '../rpc';
@@ -23,11 +25,13 @@ export interface TwoStepState {
 }
 
 async function row(t: Tenancy, accountId: number) {
-  const r = (await t.platform.query('SELECT email, totp_secret, totp_on, totp_step, totp_at, cardinality(totp_backup) AS left FROM platform.accounts WHERE id = $1', [accountId]))[0];
+  const r = (await t.platform.query('SELECT email, totp_secret, md5(totp_secret) AS stamp, totp_on, totp_step, totp_at, cardinality(totp_backup) AS left FROM platform.accounts WHERE id = $1', [accountId]))[0];
   if (!r) throw bad('Compte introuvable');
   return {
     email: String(r.email),
     secret: r.totp_secret ? String(r.totp_secret) : null,
+    /** the stored secret's mark (it is read opened, so it cannot be compared itself) */
+    stamp: r.stamp ? String(r.stamp) : null,
     on: !!r.totp_on,
     step: r.totp_step === null || r.totp_step === undefined ? null : Number(r.totp_step),
     at: isoOrNull(r.totp_at),
@@ -71,11 +75,13 @@ export async function twoStepConfirm(t: Tenancy, accountId: number, code: string
   const step = await totpStep(r.secret, code, now);
   if (step === null) throw bad('Code incorrect : tapez le code à 6 chiffres que montre l’application maintenant');
   const b = await newBackupCodes();
-  const done = await t.platform.query('UPDATE platform.accounts SET totp_on = true, totp_step = $2, totp_at = $3, totp_backup = $4 WHERE id = $1 AND NOT totp_on AND totp_secret IS NOT NULL RETURNING id', [
+  // only with the secret this code was made from: a new one asked meanwhile (another screen) starts again
+  const done = await t.platform.query('UPDATE platform.accounts SET totp_on = true, totp_step = $2, totp_at = $3, totp_backup = $4 WHERE id = $1 AND NOT totp_on AND md5(totp_secret) = $5 RETURNING id', [
     accountId,
     step,
     new Date(now).toISOString(),
     b.hashes,
+    r.stamp,
   ]);
   if (!done.length) throw bad('Recommencez : « Activer la connexion en deux étapes »');
   return { codes: b.codes };
