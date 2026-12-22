@@ -778,9 +778,12 @@ export function readOrig(v: unknown): OrigLine[] | null {
 }
 
 /** The upsell of an order's lines against what the customer first ordered (never on an exchange parcel). */
-export function upsellFor(isExchange: boolean, orig: OrigLine[], origDiscount: number, lines: OrigLine[], discount: number) {
-  return isExchange ? { value: 0, flags: lines.map(() => false) } : upsellOf(orig, origDiscount, lines, discount);
+export function upsellFor(isExchange: boolean, orig: OrigLine[], origDiscount: number, lines: OrigLine[], discount: number, services: ReadonlySet<number>) {
+  return isExchange ? { value: 0, flags: lines.map(() => false) } : upsellOf(orig, origDiscount, lines, discount, services);
 }
+
+/** The services (« Montage »): never an upsell. */
+export const serviceIds = async (db: Db) => new Set<number>((await db.query('SELECT id FROM products WHERE is_service')).map((r: any) => num(r.id)));
 
 /** Units the depot already took for an order that no longer needs them go back to the depot by themselves: the
  *  picking pool, used first by the next « J'ai pris » of that product (a cancelled order, products changed). */
@@ -929,7 +932,7 @@ export async function createOrder(
     const total = priced.subtotal - allDiscount + fee;
     // what the customer orders is kept: the upsell is counted against it (lines marked upsell while typing a call are sold in addition)
     const orig = origOf(priced.lines);
-    const up = upsellFor(input.isExchange, orig, input.discount, priced.lines, input.discount);
+    const up = upsellFor(input.isExchange, orig, input.discount, priced.lines, input.discount, await serviceIds(tx));
     const lines = priced.lines.map((l, k) => ({ ...l, isUpsell: up.flags[k] }));
     const cust = (
       await tx.query(
@@ -1285,7 +1288,7 @@ export async function updateOrder(ctx: Ctx, input: z.infer<typeof UpdateInput>):
     let up = { value: num(cur.upsell_value), flags: [] as boolean[] };
     if (recount) {
       const now: OrigLine[] = lines ?? old;
-      up = upsellFor(!!cur.is_exchange, orig, origDiscount, now, discount);
+      up = upsellFor(!!cur.is_exchange, orig, origDiscount, now, discount, await serviceIds(tx));
       if (lines) {
         const had = cur.follow_status === 'to_prepare'
           ? (await tx.query('SELECT product_id, variant_id, picked_qty FROM order_items WHERE order_id = $1 AND picked_qty > 0', [input.id])).map((r: any) => ({ productId: num(r.product_id), variantId: numOrNull(r.variant_id), picked: num(r.picked_qty) }))

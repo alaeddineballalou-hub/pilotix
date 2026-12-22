@@ -223,7 +223,7 @@ export function Detail({ order, onDone, onMessageDone, phone }: {
   const sub = L.reduce((s, l) => s + l.qty * l.unitPrice, 0);
   const promoN = code.trim() ? promo.discount : 0;
   // the upsell, counted by itself against what the customer first ordered (the same rule as the server): no box to tick
-  const up = order.isExchange ? null : upsellOf(order.origItems ?? origOf(order.items), order.origItems ? order.origDiscount : order.discount, L, disc);
+  const up = order.isExchange ? null : upsellOf(order.origItems ?? origOf(order.items), order.origItems ? order.origDiscount : order.discount, L, disc, new Set(L.filter((l) => P.get(l.productId)?.isService).map((l) => l.productId)));
   // the biggest discount the customer can get: each product's limit × quantity (a product without limit allows the whole cart)
   const maxDisc = L.some((l) => P.get(l.productId)?.maxDiscount == null) ? sub : L.reduce((s, l) => s + (P.get(l.productId)?.maxDiscount ?? 0) * l.qty, 0);
   const gf = grid.data?.fee ?? null;

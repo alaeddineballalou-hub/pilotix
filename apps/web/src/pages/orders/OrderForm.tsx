@@ -326,6 +326,7 @@ function Form({ data, order, original, title, onClose, onSaved, prefill }: Order
           order.origItems ? order.origDiscount : order.discount,
           lines.map((x) => ({ productId: x.productId ?? 0, variantId: x.variantId, qty: x.variantId ? x.qty : 0, unitPrice: Number(x.unitPrice) || 0 })),
           disN,
+          new Set(data.products.filter((p) => p.isService).map((p) => p.id)),
         )
       : null;
   const over = maxD !== null && disN > maxD;
