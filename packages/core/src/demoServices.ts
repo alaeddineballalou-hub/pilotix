@@ -58,6 +58,8 @@ interface Nego {
   note?: string;
   payIn?: number;
   paid?: boolean;
+  /** asked whether they paid (the 2-day check), said not yet */
+  asked?: boolean;
 }
 type Ses = 'past' | 'now' | 'next' | 'ses1' | 'ses2';
 /** The RDV's day (part 3): the reminder sent, came (minutes after the start), paid at the door, what they said, absent. */
@@ -117,9 +119,9 @@ const LEADS: DemoLead[] = [
   { name: 'Samia Lakhdari', ago: 12 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: -2, paid: 25_000 } } },
   // Négociation (part 4): came 3 days ago and thinking — the price, the family, the hours; two agreements to pay (one
   // late), one paid its first part
-  { name: 'Imène Kaddour', ago: 9 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'avoir', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: 1 }, nego: { obj: 'prix', off: 3_000, parts: 2, follow: 22 * 60, note: 'Attend sa paie le 25' } } },
+  { name: 'Imène Kaddour', ago: 9 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'avoir', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: 1 }, nego: { obj: 'prix', off: 3_000, parts: 2, follow: 22 * 60, note: 'Attend sa paie le 25', asked: true } } },
   { name: 'Yacine Hamel', ago: 10 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'loin' }, then: { rdv: 'past', day: { reminded: true, came: 5 }, nego: { obj: 'famille', off: 0, parts: 3, follow: -18 * 60, note: 'Doit en parler à sa famille' } } },
-  { name: 'Rym Benyoucef', ago: 9 * DAY + 3 * 60 * MIN, src: 'manual', a: { dispo: 'avoir', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { qualified: true, rdv: 'past', day: { reminded: true, came: -1 }, nego: { obj: 'horaires', off: 0, parts: 1, follow: 4 * 24 * 60, note: 'Veut la session du soir' } } },
+  { name: 'Rym Benyoucef', ago: 9 * DAY + 3 * 60 * MIN, src: 'manual', a: { dispo: 'avoir', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { qualified: true, rdv: 'past', day: { reminded: true, came: -1 }, nego: { obj: 'horaires', off: 0, parts: 1, follow: 4 * 24 * 60, note: 'Veut la session du soir', asked: true } } },
   { name: 'Mounir Ghazi', ago: 11 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'avoir', niveau: 'avance', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: 7 }, nego: { obj: 'prix', off: 2_000, parts: 2, payIn: 2 } } },
   { name: 'Aya Lounès', ago: 10 * DAY + 2 * 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: 2 }, nego: { obj: 'reflexion', off: 0, parts: 1, payIn: -1 } } },
   { name: 'Selim Benarbia', ago: 12 * DAY + 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'avoir', niveau: 'moyen', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: -6 }, nego: { obj: 'prix', off: 2_000, parts: 2, payIn: 0, paid: true } } },
@@ -241,6 +243,10 @@ async function negoDay(
     price,
   ]);
   await c.ev('nego', w, c.people.yanis, { objection: n.obj, price, discount: n.off, parts: n.parts, callAt });
+  if (n.asked) {
+    await db.query('UPDATE svc_leads SET pay_said = $2, pay_said_at = $3, pay_said_by = $4 WHERE id = $1', [id, 'not_paid', w, c.people.yanis]);
+    await c.ev('pay_said', w, c.people.yanis, { said: 'not_paid' });
+  }
   if (n.payIn === undefined) return;
   // the day they pay, in Algiers (00:00 UTC+1)
   const payOn = new Date(`${new Date(c.now + n.payIn * DAY + 3_600_000).toISOString().slice(0, 10)}T00:00:00+01:00`).toISOString();

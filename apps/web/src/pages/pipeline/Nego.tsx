@@ -225,8 +225,11 @@ function NegoRow({ l, tab, settings }: { l: Lead; tab: NegoTab; settings: Settin
   const settle = !gap || (!!session && isShopOwner(session));
   const agreed = tab === 'accord';
   const late = agreed ? !!l.payOn && algiersParts(l.payOn).date < today() : !!l.callAt && Date.parse(l.callAt) <= Date.now();
-  // the pay day came and nothing is marked: ask (the 2-day check); a gap: the owners answer it here
-  const ask = (agreed && !!l.payOn && algiersParts(l.payOn).date <= today()) || gap;
+  // the pay day came and nothing is marked, or (no agreement yet) 2 days since the RDV with nothing asked: ask; a gap:
+  // the owners answer it here
+  const payDay = agreed && !!l.payOn && algiersParts(l.payOn).date <= today();
+  const check = !agreed && l.payCheckDue;
+  const ask = payDay || gap || check;
   return (
     <li className={`ldf-nrow ${gap ? 'gap' : ''}`}>
       <div className="ldf-sid">
@@ -259,6 +262,7 @@ function NegoRow({ l, tab, settings }: { l: Lead; tab: NegoTab; settings: Settin
         ) : (
           <span className="ldf-st shut">{t('leadsflow.nego.noFollow')}</span>
         )}
+        {check && !gap ? <span className="ldf-st waiting">{t('leadsflow.venus.due')}</span> : null}
       </div>
       <div className="ldf-sacts">
         <CallLink l={l} onOpen={() => undefined} small label={false} />
@@ -269,7 +273,7 @@ function NegoRow({ l, tab, settings }: { l: Lead; tab: NegoTab; settings: Settin
           </button>
         )}
         {ask && close && settle && (
-          <button type="button" className="btn small ldf-go" onClick={() => setSheet('ask')}>
+          <button type="button" className={`btn small ${check ? '' : 'ldf-go'}`} onClick={() => setSheet('ask')} aria-label={t('leadsflow.venus.ask')}>
             <Icon name="help" />
             <span className="ldf-call-l">{t('leadsflow.venus.ask')}</span>
           </button>

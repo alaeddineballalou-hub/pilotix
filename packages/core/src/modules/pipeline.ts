@@ -190,7 +190,8 @@ function leadOf(r: any, s: LeadsSettings, now: number = Date.now()): SvcLead {
     paidAmount: r.paid_amount === null || r.paid_amount === undefined ? null : num(r.paid_amount),
     paidBy: r.paid_name ? String(r.paid_name) : null,
     paySaid: (PAY_SAID as readonly string[]).includes(r.pay_said) ? (r.pay_said as PaySaid) : null,
-    payCheckDue: !!cameAt && !paidAt && !r.pay_said && r.stage === 'rdv' && Date.parse(cameAt) <= now - PAY_CHECK_MS,
+    // in Négociation too until an agreement, whose pay day then takes over (the review, 22 Dec 2026)
+    payCheckDue: !!cameAt && !paidAt && !r.pay_said && (r.stage === 'rdv' || (r.stage === 'nego' && !r.accord_at)) && Date.parse(cameAt) <= now - PAY_CHECK_MS,
     price,
     objection: (NEGO_OBJECTIONS as readonly string[]).includes(r.objection) ? (r.objection as NegoObjection) : null,
     offer,
@@ -392,12 +393,13 @@ export async function leadsMenuCounts(ctx: Ctx): Promise<{ filtre: number; quali
               count(*) FILTER (WHERE stage = 'qualifie' AND (state = 'new' OR (state = 'in_progress' AND call_at <= $1)))::int AS qualifies,
               count(*) FILTER (WHERE stage = 'rdv' AND ((came_at IS NULL AND absent_at IS NULL AND rdv_at < $2)
                 OR ($4::boolean AND came_at <= $3 AND paid_at IS NULL AND pay_said IS NULL)))::int AS rdvs,
-              count(*) FILTER (WHERE stage = 'nego' AND ((accord_at IS NULL AND call_at <= $1) OR (accord_at IS NOT NULL AND pay_on < $5)))::int AS nego
+              count(*) FILTER (WHERE stage = 'nego' AND ((accord_at IS NULL AND call_at <= $1) OR (accord_at IS NOT NULL AND pay_on < $5)
+                OR ($4::boolean AND accord_at IS NULL AND came_at <= $3 AND paid_at IS NULL AND pay_said IS NULL)))::int AS nego
          FROM svc_leads WHERE stage IN ('filtre', 'qualifie', 'rdv', 'nego')`,
       [new Date(now).toISOString(), new Date(algiersDayStart(now) + DAY).toISOString(), new Date(now - PAY_CHECK_MS).toISOString(), asks, new Date(algiersDayStart(now)).toISOString()],
     )
   )[0];
-  // Négociation: the follow-ups due and the agreements late to pay
+  // Négociation: the follow-ups due, the agreements late to pay and, for who calls, the payments to ask after 2 days
   return { filtre: num(r?.filtre), qualifies: num(r?.qualifies), rdvs: num(r?.rdvs), nego: num(r?.nego) };
 }
 

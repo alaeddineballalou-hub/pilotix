@@ -432,8 +432,13 @@ test('the negotiation: « Négocier » after the RDV, the offer within the owner
   assert.ok((await call('pipeline.list', rania, { page: 'nego', tab: 'encours' })).rows.some((r: any) => r.id === l.id));
   // still on today's door (the RDV was today), with the first part to ask for
   assert.equal((await call('pipeline.door', karim, {})).today.find((r: any) => r.id === l.id)?.due, 11_000);
-  // what the person says about paying can be noted before any agreement too (the 2-day check)
+  // 2 days after the RDV with nothing asked, the 2-day check goes on in Négociation too (no agreement yet)
+  await db.query('UPDATE svc_leads SET came_at = $2 WHERE id = $1', [l.id, new Date(Date.now() - 3 * DAYMS).toISOString()]);
+  assert.equal((await call('pipeline.list', rania, { page: 'nego', tab: 'encours' })).rows.find((r: any) => r.id === l.id)?.payCheckDue, true);
+  assert.ok((await call('orders.counts', rania, {})).leads.nego >= 1);
+  // what the person says about paying can be noted before any agreement too
   assert.equal((await call('pipeline.paySaid', rania, { id: l.id, said: 'not_paid' })).paySaid, 'not_paid');
+  assert.equal((await call('pipeline.list', rania, { page: 'nego', tab: 'encours' })).rows.find((r: any) => r.id === l.id)?.payCheckDue, false);
   // a second offer keeps the price before the discount (never a discount on a discount)
   x = await call('pipeline.negotiate', rania, { id: l.id, objection: 'famille', discount: 2000, parts: 2, callAt: tomorrow });
   assert.deepEqual([x.objection, x.offer.price, x.offer.base], ['famille', 23_000, 25_000]);
