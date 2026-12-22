@@ -313,6 +313,19 @@ step('services stopped: now, and how many times per day');
   for (let i = 0; i < 130; i++) m.breaker(open(noon + i, 'h' + i + '.com'));
   check(m.breakerList(noon + 200).length === 100 && m.breakerList(noon + 200)[0].service === 'h129.com', '100 services at most: the oldest go first');
 
+  // an outage of 9 days: a test call every 30 minutes, never answered
+  const long = new doc.DoctorState();
+  long.breaker(open(noon - 9 * D));
+  for (let t = noon - 9 * D + 30 * MIN; t <= noon; t += 30 * MIN) {
+    long.breaker({ service: zr, kind: 'again', at: t, until: t + 2 * MIN });
+    if (t === noon - D) long.breakerList(t);
+  }
+  b = long.breakerList(noon + MIN)[0];
+  check(b?.state === 'open' && b.days.length === 7 && b.days.every((d) => d.n === 1) && b.lastOpenAt === new Date(noon - 9 * D).toISOString(), 'a stop that lasts: once on each day, since its start', b);
+  const lost = new doc.DoctorState();
+  lost.breaker({ service: zr, kind: 'again', at: noon, until: noon + 2 * MIN });
+  check(lost.breakerList(noon + MIN)[0]?.state === 'open', 'a service forgotten and still down comes back');
+
   // both processes
   const now = Date.now();
   const web = new doc.DoctorState();

@@ -98,7 +98,7 @@ export interface FailedSeen {
 
 /** S-14b: one outside service whose calls were stopped (core breaker.ts). */
 export interface BreakerSeen {
-  /** stops per Algiers day (a test call that fails goes on with the same stop: not counted again) */
+  /** stops per Algiers day (a test call that fails goes on with the same stop: counted once on each day it lasts) */
   days: Record<string, number>;
   lastOpenAt: number;
   /** when its next try is, while stopped (null: calls go on) */
@@ -743,12 +743,12 @@ export class DoctorState {
       if (!b) return;
       b.openUntil = null;
       b.okAt = e.at;
-    } else if (e.kind === 'again') {
-      if (!b) return;
-      b.openUntil = e.until;
     } else {
+      // the test call failed too: the same stop goes on, counted once on each day it lasts (a line forgotten comes back)
+      const again = e.kind === 'again';
       const day = apiDayOf(e.at);
-      this.breakers.set(e.service, { days: { ...b?.days, [day]: (b?.days[day] ?? 0) + 1 }, lastOpenAt: e.at, openUntil: e.until, okAt: b?.okAt ?? null });
+      const n = b?.days[day] ?? 0;
+      this.breakers.set(e.service, { days: { ...b?.days, [day]: again ? Math.max(1, n) : n + 1 }, lastOpenAt: again && b ? b.lastOpenAt : e.at, openUntil: e.until, okAt: b?.okAt ?? null });
       this.pruneBreakers(e.at);
     }
     this.changes++;

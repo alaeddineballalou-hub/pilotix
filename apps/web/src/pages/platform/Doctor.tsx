@@ -292,7 +292,7 @@ function Breakers({ list }: { list: DoctorBreaker[] }) {
                   {b.service}
                 </div>
                 <div>
-                  {b.state === 'open' && b.until ? t('doctor.breaker.open', { when: shortWhen(b.until) }) : t(`doctor.breaker.${b.state === 'closed' ? 'closed' : 'trying'}`)}
+                  {b.state === 'open' && b.until ? t('doctor.breaker.open', { when: clock(b.until) }) : t(`doctor.breaker.${b.state === 'closed' ? 'closed' : 'trying'}`)}
                   {b.state === 'closed' && b.okAt && ` · ${t('doctor.breaker.okSince', { when: shortWhen(b.okAt) })}`}
                 </div>
                 <div className="muted small">{b.days.map((d) => t('doctor.breaker.day', { day: `${d.day.slice(8)}/${d.day.slice(5, 7)}`, n: n(d.n) })).join(' · ')}</div>
