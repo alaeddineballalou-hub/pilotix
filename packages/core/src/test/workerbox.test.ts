@@ -64,6 +64,10 @@ test('workerbox: an update stops the jobs before the switch; a restart takes bot
   const back = update.slice(gone, update.indexOf('exec bash deploy/install.sh'));
   const order = ['$C build', 'docker stop -t 30 $OLD', '$C up -d server', 'docker rm -f $OLD'].map((x) => back.indexOf(x));
   assert.ok(order.every((x, i) => x > 0 && (!i || x > order[i - 1])), String(order));
+  // stopped half-way: the folder goes back to the version that runs
+  assert.ok(update.indexOf('PREV=$(git rev-parse HEAD)') < code && back.indexOf('git reset -q --hard "$PREV"') < back.indexOf('$C build'));
+  // a box that keeps crashing after « Worker ready » is not OK
+  assert.match(install, /and \.State\.Running \(not \.State\.Restarting\)/);
   // the worker's own check comes after the site's, which it never skips
   const deploy = read('.github/workflows/deploy.yml');
   assert.ok(deploy.indexOf("grep -q '^Worker: NOT STARTED'") > deploy.indexOf('The server took the version that was checked'));

@@ -72,6 +72,7 @@ $C exec -T postgres pg_dump -U pilotix pilotix | gzip > "$B"
 echo "    $B ($(du -h "$B" | cut -f1))"
 
 echo "==> Code"
+PREV=$(git rev-parse HEAD)
 git fetch -q origin
 if [ -n "$WANT" ]; then
   # a version of main only (never another branch); an older one is allowed (going back to it)
@@ -91,6 +92,9 @@ if ! grep -q '^  worker:' deploy/docker-compose.yml; then
   OLD=$(docker ps -aq --filter label=com.docker.compose.project=pilotix --filter label=com.docker.compose.service=worker)
   if [ -n "$OLD" ]; then
     echo "    this version has no worker box: built first, then the box is taken away"
+    # stopped before the end: this folder goes back to the version that still runs (else set-email.sh would start the
+    # older server beside the worker)
+    trap '[ -z "${PREV:-}" ] || git reset -q --hard "$PREV"' EXIT
     export APP_VERSION="$(git rev-parse --short=12 HEAD 2>/dev/null || true)"
     $C build
     # a long database step under way: install.sh would keep the server as it is (the website only), so nothing is touched
@@ -109,6 +113,7 @@ if ! grep -q '^  worker:' deploy/docker-compose.yml; then
     fi
     # shellcheck disable=SC2086
     docker rm -f $OLD >/dev/null
+    trap - EXIT
   fi
 fi
 

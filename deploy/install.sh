@@ -204,7 +204,7 @@ fi
 if [ "$KEPT" = 1 ]; then
   echo "Worker: NOT CHANGED (a database step is running: the background jobs run where they did)"
 else
-  worker_start() { docker inspect -f '{{if .State.Running}}{{.State.StartedAt}}{{end}}' "$($C ps -q worker 2>/dev/null | head -1)" 2>/dev/null || true; }
+  worker_start() { docker inspect -f '{{if and .State.Running (not .State.Restarting)}}{{.State.StartedAt}}{{end}}' "$($C ps -q worker 2>/dev/null | head -1)" 2>/dev/null || true; }
   WORKER=no
   for i in $(seq 1 20); do
     AT=$(worker_start)
