@@ -83,7 +83,7 @@ export function GraphFilters({ g, className = 'field' }: { g: Graph; className?:
           {g.adId && !videos.some((a) => a.id === g.adId) && <option value={g.adId}>{g.adId}</option>}
           {videos.map((a) => (
             <option key={a.id} value={a.id}>
-              {a.name}
+              {`${a.name} · ${a.adset}`}
             </option>
           ))}
         </select>
@@ -120,7 +120,8 @@ interface Line {
 /** The lines of « by product », « by campaign » and « by video ». */
 function linesOf(by: Exclude<By, 'day'>, d: Ov | null | undefined, c: ChartOut | undefined, g: Graph): Line[] {
   const ads = (c?.ads ?? []).filter((a) => (!g.campaign || a.campaign === g.campaign) && (!g.adId || a.id === g.adId));
-  if (by === 'video') return ads.map((a) => ({ key: a.id, name: a.name, sub: a.campaign ?? undefined, facts: sumKpiFacts([a.facts]) }));
+  // (many ads have the same name, « ad copie 02 »: their ad set tells them apart, the owner, 22 Dec 2026)
+  if (by === 'video') return ads.map((a) => ({ key: a.id, name: a.name, sub: a.adset, facts: sumKpiFacts([a.facts]) }));
   if (by === 'campaign') {
     const m = new Map<string, Partial<KpiFacts>[]>();
     for (const a of ads) (m.get(a.campaign ?? '—') ?? m.set(a.campaign ?? '—', []).get(a.campaign ?? '—')!).push(a.facts);
@@ -266,7 +267,7 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
             )}
             {g.adId && (
               <button type="button" title={t('ads.graph.clear')} onClick={() => g.setAd(null)}>
-                <bdi>{scopeName}</bdi> <Icon name="x" />
+                <bdi>{[scopeName, g.now.data?.ads.find((a) => a.id === g.adId)?.adset].filter(Boolean).join(' · ')}</bdi> <Icon name="x" />
               </button>
             )}
           </div>
@@ -559,6 +560,11 @@ function Bars({ k, wait, lines, compared, fxOk, all, onAll, onPick, canPick }: {
                 <b title={l.name}>
                   <bdi>{l.name}</bdi>
                 </b>
+                {l.sub && (
+                  <small className="set" title={l.sub}>
+                    <bdi>{l.sub}</bdi>
+                  </small>
+                )}
                 <small>
                   <span className="ltr">{usd(l.facts.usd, 0)}</span> · {t('ads.graph.leads', { count: l.facts.n })}
                 </small>
