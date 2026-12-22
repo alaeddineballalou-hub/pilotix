@@ -16,6 +16,7 @@
 // the shape of the history and hook lists; which statuses can still be changed (4–15); delivery_type 1 = home, 2 = stop desk.
 import { cacheKeyOf } from './types';
 import type { ChangeInput, CourierAdapter, CourierCompany, Helpers, Parcel, ParcelInfo, TrackItem, TrackResult } from './types';
+import { courierAway } from '../hookreplay';
 import { ASK_AGAIN_MS, baseUrl, bestMatch, CourierError, cut, http, HttpOpts, LIST_KEPT_MS, listClock, needKeys, query, sleep, timeUp } from './util';
 
 const LABELS: Record<string, string> = {
@@ -239,7 +240,7 @@ export const maystro: CourierAdapter = {
         out.push({ id: it.id, key: last.key, status: word(last.key) + (last.comment ? ` · ${last.comment}` : ''), at: last.at || null, mapped: last.key === '50' && left ? 'returning' : undefined });
       } catch (e: any) {
         if (String(e?.message).includes('refuse les clés') || e?.status === 429) throw e;
-        out.push({ id: it.id, status: '', error: String(e?.message ?? 'Erreur').slice(0, 200) });
+        out.push({ id: it.id, status: '', error: String(e?.message ?? 'Erreur').slice(0, 200), ...(courierAway(e) ? { away: true } : {}) });
       }
     }
     return out;

@@ -17,6 +17,7 @@ import { normalizePhone, oldWilaya } from '@pilotix/shared';
 import { svixSecretOk } from './svix';
 import { cacheKeyOf } from './types';
 import type { BagAdded, BagInfo, ChangeInput, ChangeState, ClaimCategory, ClaimFound, ClaimMessage, ClaimState, CourierAdapter, CourierBags, CourierCompany, CourierStep, CourierSwapSeen, Desk, FeeRow, Helpers, Parcel, ParcelInfo, SwapInput, SwapPlace, SwapSent, TrackItem } from './types';
+import { courierAway } from '../hookreplay';
 import { ASK_AGAIN_MS, baseUrl, bestMatch, CourierError, cut, flag, http, intl, LIST_KEPT_MS, listClock, needKeys, sleep, timeUp } from './util';
 
 const STATUSES: CourierAdapter['statuses'] = {
@@ -1207,10 +1208,11 @@ export const zr: CourierAdapter = {
         // ZR still says « too many » after the wait: stop here, keep what was read (nothing read at all: said as before)
         if (e.status === 429) {
           if (!out.length && !e.ourWait) throw e;
+          for (const left of items.slice(items.indexOf(it))) out.push({ id: left.id, status: '', away: true });
           break;
         }
         // told to the suivi (sync result) instead of being skipped in silence: the parcel would never update again
-        out.push({ id: it.id, status: '', error: e.status === 404 ? 'ZR ne trouve pas ce colis' : String(e.message ?? 'Erreur').slice(0, 200) });
+        out.push({ id: it.id, status: '', error: e.status === 404 ? 'ZR ne trouve pas ce colis' : String(e.message ?? 'Erreur').slice(0, 200), ...(courierAway(e) ? { away: true } : {}) });
         continue;
       }
       const key = r.state && (r.state.name || r.state.code) ? String(r.state.name || r.state.code) : null;

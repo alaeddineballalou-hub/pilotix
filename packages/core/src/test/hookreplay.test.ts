@@ -7,7 +7,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { answerActed, AppError, call, Ctx, Db, hookRefused, ServerHooks, unansweredMessage } from '../index';
+import { runCourier } from '../couriers';
+import { ADAPTERS } from '../couriers/adapters';
 import { CourierError } from '../couriers/util';
+import { resetZrGate } from '../couriers/zrgate';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -33,6 +36,49 @@ test('tried again: a courier that is away, failing or asking to slow down yes, o
   assert.equal(hookRefused(said(503)), false, 'its own failure');
   assert.equal(hookRefused(said(404)), true, 'not there');
   assert.equal(hookRefused(new CourierError('ZR refuse les clés API')), true, 'the keys refused: the same answer each time');
+});
+
+test('a courier’s call read through the real ZR and Maystro: away → a passing failure (tried again), back → done; not found → not tried again (S-11c2)', async () => {
+  const real = globalThis.fetch;
+  const zr = (await db.query(`SELECT id, credentials FROM delivery_companies WHERE kind = 'zr' ORDER BY id LIMIT 1`))[0] as any;
+  const o = (await db.query(`SELECT id FROM orders WHERE follow_status = 'shipped' ORDER BY id LIMIT 1`))[0] as any;
+  await db.query(`UPDATE delivery_companies SET credentials = '{"api_key":"k","tenant":"t"}'::jsonb WHERE id = $1`, [zr.id]);
+  await db.query(`UPDATE orders SET company_id = $2, tracking = 'HQ-ZR-1', ext_id = NULL, livreur_id = NULL WHERE id = $1`, [o.id, zr.id]);
+  const sys = await as(EMAILS.admin, { courier: runCourier, meta: async () => ({}), hashPassword: async (p: string) => p } as unknown as ServerHooks);
+  let answer: () => Response = () => new Response('{}', { status: 503 });
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  let asked = 0;
+  globalThis.fetch = (async () => (asked++, answer())) as typeof fetch;
+  const work = () => {
+    resetZrGate();
+    return call('delivery.hookWork', sys, { companyId: Number(zr.id), trackings: ['HQ-ZR-1'], extIds: [] }) as Promise<any>;
+  };
+  const passing = (e: unknown) => !hookRefused(e);
+  try {
+    await assert.rejects(work(), passing, 'ZR fails on its side');
+    answer = () => {
+      throw new Error('network down');
+    };
+    await assert.rejects(work(), passing, 'ZR does not answer');
+    answer = () => json({}, 429);
+    await assert.rejects(work(), passing, 'ZR asks to slow down');
+    answer = () => json({ detail: 'not found' }, 404);
+    assert.equal((await work()).checked, 1, 'ZR does not know the parcel: the same answer each time');
+    answer = () => json({ state: { name: 'livre', description: 'Livré' } });
+    assert.equal((await work()).checked, 1);
+    assert.equal(asked, 5, 'each try asked ZR');
+    assert.equal((await db.query('SELECT ext_status FROM orders WHERE id = $1', [o.id]))[0].ext_status, 'Livré', 'back: the parcel follows it');
+    const c = { id: 1, name: 'maystro', kind: 'maystro', secret: { token: 't' }, settings: {}, statusMap: {}, shop: {}, cacheKey: 'hq-maystro' } as any;
+    const one = [{ id: 7, tracking: 'M1', extId: '55' }];
+    answer = () => json({}, 503);
+    assert.equal((await ADAPTERS.maystro.track(c, one))[0].away, true);
+    answer = () => json({}, 404);
+    assert.ok(!(await ADAPTERS.maystro.track(c, one)).some((x) => x.away));
+  } finally {
+    globalThis.fetch = real;
+    resetZrGate();
+    await db.query('UPDATE delivery_companies SET credentials = $2::jsonb WHERE id = $1', [zr.id, JSON.stringify(zr.credentials)]);
+  }
 });
 
 test('an SMS answer: twice, or twice at the same moment, is one line; one cut in the middle is written whole by the next try (S-11c2)', async () => {
@@ -73,6 +119,10 @@ test('an SMS answer: twice, or twice at the same moment, is one line; one cut in
   // what became of an SMS, said twice
   for (let i = 0; i < 2; i++) await call('notify.smsEvent', sys, { event: 'delivered', id: 'hq-sms-0' });
   assert.equal((await db.query(`SELECT sms_status FROM notifications WHERE sms_id = 'hq-sms-0'`))[0].sms_status, 'delivered');
+  // a report worked late never takes back what came after it
+  await call('notify.smsEvent', sys, { event: 'failed', id: 'hq-sms-1', reason: 'éteint' });
+  await call('notify.smsEvent', sys, { event: 'sent', id: 'hq-sms-1' });
+  assert.equal((await db.query(`SELECT sms_status FROM notifications WHERE sms_id = 'hq-sms-1'`))[0].sms_status, 'failed');
 });
 
 test('a message stored by a cut try is found again, until someone has written after it', async () => {

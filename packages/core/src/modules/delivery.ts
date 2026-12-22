@@ -591,7 +591,10 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
   const errorGoneIds = new Set<number>();
   /** …of them, the ones out for delivery again with the old problem still written next to the status */
   const outAgainIds = new Set<number>();
+  /** parcels not read because the company is away for now (a webhook's read is tried again: hookWork) */
+  const away = answers.filter((a) => a.away).length;
   for (const a of answers) {
+    if (a.away && !a.error) continue;
     const p = parcels.find((x: any) => num(x.id) === a.id);
     if (!p) continue;
     if (a.error) {
@@ -838,7 +841,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
       url: '#/depot/prepares',
     }).catch(() => 0);
   }
-  return { company: c.name, checked: parcels.length, changed, fees: feesChanged, failed: errors.length, errors: errors.slice(0, 20), ...(swaps.length ? { swaps } : {}) };
+  return { company: c.name, checked: parcels.length, changed, fees: feesChanged, failed: errors.length, errors: errors.slice(0, 20), ...(away ? { away } : {}), ...(swaps.length ? { swaps } : {}) };
 }
 
 /** ZR's situations are not statuses: its own words for a try, a cancel and a problem (read on a real account, 26 Nov 2026) */
@@ -1923,6 +1926,10 @@ export const deliveryProcs = {
     if (ids && !ids.length) return { checked: 0, changed: 0 };
     const r = await syncCompany(ctx, c, ids);
     if (r.changed) ctx.emit({ type: 'orders' });
+    // the company is away: said as a passing failure (hookreplay.ts › courierAway), so the call is worked again. A call that
+    // names no parcel reads them all: what is left waits for the next sync
+    const away = (r as { away?: number }).away ?? 0;
+    if (ids && away) throw Object.assign(bad(`${c.name} : ${away} colis pas encore lus, nouvel essai bientôt`), { status: 503 });
     return { checked: r.checked, changed: r.changed };
   }),
 

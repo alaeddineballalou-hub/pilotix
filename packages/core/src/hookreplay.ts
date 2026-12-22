@@ -8,17 +8,20 @@ import { AppError } from './rpc';
 /** What Dellal does that must not be done twice (reading a price or a photo again is harmless). */
 const ACTING_TOOLS = ['create_order', 'update_order', 'callback', 'handoff', 'stop_follow_ups'];
 
+/** A courier that does not answer (or Pilotix's own turn that did not come), fails on its side, or asks to slow down. */
+export function courierAway(e: unknown): boolean {
+  const c = e as { status?: unknown; httpStatus?: unknown } | null;
+  const status = Number(c?.httpStatus ?? c?.status ?? 0);
+  return e instanceof AppError && (status === 429 || status >= 500);
+}
+
 /**
  * Trying again would change nothing: a refusal of the core (a right, a missing field, the shop's plan) or a value the
  * database cannot take (PostgreSQL classes 22 and 23). Everything else (the database away, a cut) is worth another try,
  * and so is a courier that does not answer, fails on its side (5xx) or asks to slow down (couriers/util › CourierError).
  */
 export function hookRefused(e: unknown): boolean {
-  if (e instanceof AppError) {
-    const c = e as { status?: unknown; httpStatus?: unknown };
-    const status = Number(c.httpStatus ?? c.status ?? 0);
-    return !(status === 429 || status >= 500);
-  }
+  if (e instanceof AppError) return !courierAway(e);
   const code = (e as { code?: unknown } | null)?.code;
   return typeof code === 'string' && /^2[23][0-9A-Z]{3}$/.test(code);
 }

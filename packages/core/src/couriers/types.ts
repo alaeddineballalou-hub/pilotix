@@ -136,6 +136,9 @@ export interface TrackResult {
   costs?: CourierCosts;
   /** the courier could not answer for this parcel (not found, error): reported, the parcel is left as it is */
   error?: string;
+  /** …because the courier is away for now (no answer, 5xx, « slow down »): a webhook's read is tried again (S-11c2). Alone,
+   *  without `error`: this parcel was not read at all, and nothing is said of it, as before */
+  away?: boolean;
   /** the courier says this parcel was swapped (ZR: its « swap » count): who it goes to now, as the courier has it — a swap
    *  made in its own space is put on the right order by the sync */
   swapped?: CourierSwapSeen;

@@ -656,7 +656,7 @@ export async function onSmsEvent(ctx: Ctx, ev: { event: string; id?: string | nu
   }
   const n = ev.id ? (await ctx.db.query(`SELECT id FROM notifications WHERE sms_id = $1`, [ev.id]))[0] : null;
   if (!n) return { ok: false };
-  if (ev.event === 'sent') await ctx.db.query(`UPDATE notifications SET sms_status = CASE WHEN sms_status = 'delivered' THEN sms_status ELSE 'sent' END WHERE id = $1`, [n.id]);
+  if (ev.event === 'sent') await ctx.db.query(`UPDATE notifications SET sms_status = CASE WHEN sms_status IN ('delivered', 'failed') THEN sms_status ELSE 'sent' END WHERE id = $1`, [n.id]);
   if (ev.event === 'delivered') await ctx.db.query(`UPDATE notifications SET sms_status = 'delivered', delivered_at = COALESCE(delivered_at, now()) WHERE id = $1`, [n.id]);
   if (ev.event === 'failed') await ctx.db.query(`UPDATE notifications SET sms_status = 'failed', status = 'failed', error = $2 WHERE id = $1`, [n.id, `SMS : ${ev.reason || 'non livré'}`]);
   ctx.emit({ type: 'chat', data: { notify: true } });
