@@ -28,6 +28,12 @@ test('the demo store gets its agency and its marketer, each with work to show', 
   assert.deepEqual([agency.kind, agency.name, marketer.kind, marketer.name], ['agency', AG.shop, 'marketer', MK.shop]);
   assert.equal((await loadShop(t, { primary: true }))!.schema, 'public');
 
+  // each chief is the owner of its space (its logo, in Réglages)
+  for (const [s, who] of [[agency, AG], [marketer, MK]] as const) {
+    const mine: any[] = await call('boutiques.list', await as(t, s.schema, who.email), {});
+    assert.deepEqual(mine.map((b) => [b.name, b.owner, b.current]), [[who.shop, true, true]]);
+  }
+
   // the store: both contracts, this month's numbers, last month's bills
   const owner = await as(t, 'public', 'admin@demo.pilotix.dz');
   const home: any = await call('partners.home', owner, {});

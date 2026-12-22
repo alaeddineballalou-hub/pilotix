@@ -52,6 +52,8 @@ export async function seedDemoPartners(t: Tenancy, opts: { now?: number } = {}):
     const s = await provisionShop(t, { name: who.shop, kind: who.kind, planId: null, trialDays: 0, owner: { name: who.name, email: who.email, language: 'fr' }, passwordHash: hash, verified: true, now });
     // Pilotix checked it a while ago
     await t.platform.query('UPDATE platform.shops SET agency_verified_at = $2, created_at = $2 WHERE id = $1', [s.id, new Date(now - 60 * DAY).toISOString()]);
+    // demo addresses are not listed by themselves: with its line, its chief is its owner in « boutiques.list » (its logo)
+    await t.platform.query('INSERT INTO platform.logins (email, shop_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [who.email, s.id]);
     const db = t.shop(s.schema);
     for (const p of team) await db.query('INSERT INTO profiles (name, email, password_hash, roles, language) VALUES ($1, $2, $3, $4, $5)', [p.name, p.email, hash, p.roles, 'fr']);
     return (await loadShop(t, { id: s.id }))!;
