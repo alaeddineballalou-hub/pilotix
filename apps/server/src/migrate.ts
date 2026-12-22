@@ -8,7 +8,7 @@ import { startSecretBox } from './secretbox';
 
 async function main() {
   // the saved secrets: sealed as they are written, opened as they are read (as in the server)
-  startSecretBox(process.env.DATA_KEY);
+  startSecretBox(process.env.DATA_KEY, process.env.DATA_KEY_OLD);
   const pool = new Pool({ connectionString: config.databaseUrl, max: 2 });
   const t = poolTenancy(pool);
   const db = t.shop('public');

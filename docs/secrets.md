@@ -15,7 +15,7 @@ The weekly checkpoint (RUNNER.md §8) reminds the owner from that date on. After
 - **At once**: it was seen by someone who should not have it (a screenshot, a chat, a log, a lost computer), or a person
   who could read it left.
 - **At the 6-month check**: the keys that can be changed with no cut (marked « no cut »). The others only when they leaked.
-- **Never** `DATA_KEY` with today's code (gap R-11b): the saved keys could no longer be read.
+- **`DATA_KEY` only as §1.5 says**, with the old key beside it: changed alone, the saved keys can no longer be read.
 
 Three rules, whatever the key:
 
@@ -33,7 +33,8 @@ not in the database, nor in git.
 |---|---|---|---|
 | `JWT_SECRET` | Signs every login: a shop, the control room, the store picker, the backup door, the AI assistants' links. With it, anyone makes themselves a login of any shop **and of the control room** | §1.1 | Everyone logs in again (browser, phone app, control room; « remember this device » too) and **each AI assistant is linked again** in Mon profil. Server restarted. **A planned change (no leak): nobody logs in again**, two keys during 8 days, §1.1 |
 | `JWT_SECRET_OLD` (with `JWT_SECRET_OLD_UNTIL`, its end) | Only during a planned change of `JWT_SECRET`: the key before it, which still **reads** the logins it signed. As dangerous as `JWT_SECRET` until its end | §1.1: both lines taken away after the end | No cut |
-| `DATA_KEY` | Seals the secrets saved in the database (§3, §4). Alone it opens nothing; with a copy of the database it shows them all | **Do not change it** (gap R-11b). If it leaked **with** a copy of the database: replace each key of §3 and §4 at its provider: that is what makes those useless (not the ones that cannot be replaced: R-11e and the pepper) | — |
+| `DATA_KEY` | Seals the secrets saved in the database (§3, §4). Alone it opens nothing; with a copy of the database it shows them all | §1.5, never alone. If it leaked **with** a copy of the database, changing it is not enough: replace each key of §3 and §4 at its provider: that is what makes those useless (not the ones that cannot be replaced: R-11e and the pepper) | No cut: two keys during the change; the server restarts twice |
+| `DATA_KEY_OLD` | Only during a change of `DATA_KEY`: the key before it, which still **opens** what it sealed (it never seals). As dangerous as `DATA_KEY` | §1.5: the line taken away once the Doctor says so | No cut |
 | `POSTGRES_PASSWORD` | The database. It is not reachable from the internet (only Docker's own network): useful only to someone already on the server | §1.2 | Database and server restarted |
 | `SMTP_PASS` (with `SMTP_USER`) | Sends e-mails as Pilotix (Brevo): false e-mails to the shops, the quota used up | §1.3 | No cut: two keys at Brevo; the server restarts |
 | `FIREBASE_SERVICE_ACCOUNT_B64` | Sends notifications to the phone app; reads the Play Integrity proofs | Never by hand here: it comes from GitHub (§2) | No cut |
@@ -46,7 +47,7 @@ Before any change, on the server as root:
 cd /opt/pilotix && install -m 600 deploy/.env "/root/pilotix-env.before-keys-$(date +%F-%H%M)"
 ```
 
-That copy (in `/root`, never in the code's folder: the boxes are built from it) is the way back: put it in place again
+That copy (in `/root`, never in the code's folder: the boxes are built from it) is the way back (**not for `DATA_KEY`**: §1.5, « Back »): put it in place again
 as `deploy/.env`, then `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --no-build`.
 Delete it once the change is checked (it holds the old keys). « Restart » below is that same `docker compose … up -d --no-build`.
 
@@ -126,6 +127,43 @@ A new passphrase (16 characters or more) is for the **next** copies; the older o
 the next night's full copy, a restore to a chosen minute needs **both** (the last full copy with the old one, the change log
 written since with the new one). Keep both away from the server, with their dates. If it leaked: also delete
 the old copies in the bucket once two nights of new ones are there.
+
+### 1.5 `DATA_KEY`
+
+The new key seals; both open; the server seals again with the new one, by itself, everything the old one sealed (R-11b).
+
+```bash
+OLD=$(sed -n 's/^DATA_KEY=//p' deploy/.env)
+if grep -q '^DATA_KEY_OLD=.' deploy/.env; then echo "NOT CHANGED: DATA_KEY_OLD is still there (a change going on: finish it first)"
+elif [ -z "$OLD" ]; then echo "NOT CHANGED: no DATA_KEY in deploy/.env"
+else
+  sed -i '/^DATA_KEY_OLD/d' deploy/.env; printf '\nDATA_KEY_OLD=%s\n' "$OLD" >> deploy/.env
+  sed -i "s|^DATA_KEY=.*|DATA_KEY=$(openssl rand -base64 32)|" deploy/.env; echo "CHANGED: restart now"
+fi; unset OLD
+```
+
+1. Restart. A minute later, control room › Doctor: « DATA_KEY est changée » = every saved key is sealed with the new one.
+   « Le changement de DATA_KEY n'est pas fini » = leave both lines; it looks again every 10 minutes. In red: the old key's
+   line is wrong, or it is not the right key: correct it and restart (nothing was overwritten).
+2. **Wait for the next night copy** (03:15, then the off-site one within 30 minutes): it is the first one sealed with the new
+   key alone. E-mails waiting to leave (about an hour at most) are then gone too.
+3. **Keep the old key for the older copies**: those made before the change open only with it (14 days on the server, longer at
+   Backblaze). Until step 4, `pilotix-keys.enc` in the bucket holds both keys: download it that morning, and keep it with the
+   passphrase, with its date. If the old key leaked, delete the older copies instead, once two nights of new ones are there.
+4. The Doctor still says « DATA_KEY est changée »: `sed -i '/^DATA_KEY_OLD/d' deploy/.env`, restart. Never while it says « pas fini ».
+
+**Back** (any time, also after step 4 if the old key was kept): never the old `deploy/.env` alone, the keys are already sealed
+with the new one. The two keys the other way round, then the same steps:
+
+```bash
+NEW=$(sed -n 's/^DATA_KEY=//p' deploy/.env); OLD=$(sed -n 's/^DATA_KEY_OLD=//p' deploy/.env)
+if [ -z "$NEW" ] || [ -z "$OLD" ]; then echo "NOT CHANGED: both lines are needed"
+else sed -i -e "s|^DATA_KEY=.*|DATA_KEY=$OLD|" -e "s|^DATA_KEY_OLD=.*|DATA_KEY_OLD=$NEW|" deploy/.env; echo "SWAPPED: restart now"; fi; unset NEW OLD
+```
+
+- Going back to a version of Pilotix older than R-11b (22 Dec 2026): it knows only `DATA_KEY`. Safe once the Doctor said « est
+  changée »; before that, the keys not yet sealed again cannot be read until the newer version is back (none is lost).
+- A restore of an older copy: put both lines in the new `deploy/.env` (the key of that copy's date as `DATA_KEY_OLD`).
 
 ## 2. In GitHub (Settings › Secrets and variables › Actions)
 
@@ -252,7 +290,6 @@ Caddy's HTTPS certificates and their keys (volume `caddydata`) are made and rene
 
 | Row | Gap |
 |---|---|
-| R-11b | `DATA_KEY`: no way to change it. The server would need to open with the old key and seal again with the new one |
 | R-11c | The phone app's signing key is made from `DEPLOY_SSH_KEY`: the same key must first be saved on its own in `ANDROID_TEST_KEYSTORE_BASE64` |
 | R-11d | `push_keys.private_key` is saved readable in the database |
 | R-11e | No way in Pilotix to replace a Turnstile widget's secret or the Meta app's `verifyToken`, nor to reset the second step of a control-room person who lost the phone |
@@ -270,7 +307,7 @@ Done on 22 Dec 2026 (23 s, PASSED; again the same day with the planned change, 3
 | `JWT_SECRET`, planned (R-11a) | With the old key and an end date 15 s away: the browser and the phone app logins made before still open Pilotix; the date reached, they are refused with no restart; a login made during the change goes on, also once both lines are taken away |
 | `SMTP_PASS` (the outside key) | With a made-up provider that takes two keys (Brevo's own page not checked): both work during the change; after the old one is deleted, the new one logs in, the old one is refused, and a « Mot de passe oublié » e-mail leaves |
 | `POSTGRES_PASSWORD` | PostgreSQL first, then the server: Pilotix works, the old password is refused |
-| `DATA_KEY` | With another one, a saved courier key is unreadable (its webhook refused); the first one back, nothing is lost |
+| `DATA_KEY` (R-11b) | Changed alone, a saved courier key is unreadable (its webhook refused). With the old one beside: it works at once, every sealed value of the database moves to the new key, it still works once the old one is taken away; then back, the two keys the other way round |
 
 The server gave no answer for about 2 s at each restart. On the real server count more (Docker makes the box again, and
 PostgreSQL's too for its password). The lines of §1.1 and §1.2 were also run as

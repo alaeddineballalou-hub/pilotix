@@ -23,6 +23,7 @@ import { listCuts } from './cuts';
 import { shieldGate, shieldItem } from './shields';
 import { readTrapRows, trapItem } from './trap';
 import { examItem } from './securityexam';
+import { keyChangeItem } from './keychange';
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -1513,6 +1514,9 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   if (!config.publicUrl) missing.push({ label: 'PUBLIC_URL', n: 0, unit: 'text' });
   if (!config.trustProxy) missing.push({ label: 'TRUST_PROXY', n: 0, unit: 'text' });
   items.push(missing.length ? { id: 'config', level: 'warn', area: 'config', params: { count: missing.length }, list: missing } : { id: 'config', level: 'ok', area: 'config' });
+  // R-11b: DATA_KEY is being changed (nothing otherwise)
+  const keyChange = keyChangeItem();
+  if (keyChange) items.push(keyChange);
 
   // ------------------------------------------------------------ Cloudflare (robot check of every shop's pages)
   const ts = await turnstileStatus(core).catch(() => null);

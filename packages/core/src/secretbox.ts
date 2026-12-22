@@ -8,10 +8,40 @@
 export const SEALED = 'enc:v1:';
 
 let sealer: ((plain: string) => string) | null = null;
+let renewer: ((sealed: string) => string | null) | null = null;
 
-/** The server gives its sealer once, at its start (null: none). */
-export function useSecretSealer(fn: ((plain: string) => string) | null): void {
+/**
+ * The server gives its sealer once, at its start (null: none). `renew` only while DATA_KEY is being changed (R-11b,
+ * docs/secrets.md §1.5): a sealed value back, sealed with the current key (the same value when it already is; null when
+ * neither key opens it).
+ */
+export function useSecretSealer(fn: ((plain: string) => string) | null, renew: ((sealed: string) => string | null) | null = null): void {
   sealer = fn;
+  renewer = fn ? renew : null;
+}
+
+/** DATA_KEY is being changed: values sealed with the old key are still in the database, or may be. */
+export const changingKey = (): boolean => renewer !== null;
+
+/** What renewDeep met: values the old key sealed, values neither key opens (left as they are). */
+export interface SealCount {
+  old: number;
+  lost: number;
+}
+
+/** Every sealed text inside, as the database keeps it, sealed with the current key (nothing to do outside a change). */
+export function renewDeep<T>(v: T, count: SealCount): T {
+  if (!renewer) return v;
+  if (typeof v === 'string') {
+    if (!v.startsWith(SEALED)) return v;
+    const next = renewer(v);
+    if (next === null) count.lost++;
+    else if (next !== v) count.old++;
+    return (next ?? v) as T;
+  }
+  if (Array.isArray(v)) return v.map((x) => renewDeep(x, count)) as T;
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, renewDeep(x, count)])) as T;
+  return v;
 }
 
 export const sealingOn = (): boolean => sealer !== null;

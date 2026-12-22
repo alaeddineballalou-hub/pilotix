@@ -457,6 +457,21 @@
       "short": "Cloudflare (الروبوتات)",
       "okTitle": "Cloudflare (الروبوتات): {{domains}} نطاق من {{max}}"
     },
+    "dataKey": {
+      "title": "تغيير DATA_KEY لم ينته بعد",
+      "why": "المفتاح DATA_KEY يقفل المفاتيح المحفوظة (شركات التوصيل، Meta، WhatsApp…). بعضها ما زال يحتاج المفتاح القديم:",
+      "fix": "اترك DATA_KEY_OLD في deploy/.env: بدونه يجب كتابة هذه المفاتيح من جديد. Pilotix يتحقق كل 10 دقائق. بالأحمر: سطر DATA_KEY_OLD خاطئ، أو ليس المفتاح القديم الصحيح (docs/secrets.md، 1.5).",
+      "short": "تغيير DATA_KEY",
+      "okTitle": "تغيير DATA_KEY"
+    },
+    "dataKeyDone": {
+      "title": "تم تغيير DATA_KEY",
+      "why": "كل المفاتيح المحفوظة مقفلة بالمفتاح الجديد.",
+      "fix": "بعد نسخة الليلة القادمة، احذف DATA_KEY_OLD من deploy/.env (docs/secrets.md، 1.5).",
+      "short": "تم تغيير DATA_KEY",
+      "okTitle": "تم تغيير DATA_KEY",
+      "info": "تم تغيير DATA_KEY: بعد نسخة الليلة القادمة يمكن حذف DATA_KEY_OLD (docs/secrets.md، 1.5)"
+    },
     "turnstileOff": {
       "title": "Cloudflare (الروبوتات) غير متصل",
       "why": "تحقق Cloudflare غير المرئي يحمي صفحات هبوط كل المتاجر مجاناً (حتى {{max}} نطاق).",

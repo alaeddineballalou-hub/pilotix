@@ -9,7 +9,7 @@
 #   BACKUP_PASSPHRASE=...                   a long password of your own: the copies are unreadable without it (keep it
 #                                           somewhere safe, away from this server)
 # To read a copy back:  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in <file>.sql.gz.enc -out <file>.sql.gz
-# (and pilotix-keys.enc the same way: the DATA_KEY line to put in the new server's deploy/.env, without which the saved
+# (and pilotix-keys.enc the same way: the DATA_KEY line, and DATA_KEY_OLD's when it is there, to put in the new server's deploy/.env, without which the saved
 # couriers' keys and tokens in the copy cannot be read)
 # Run by hand to test:  sudo bash /opt/pilotix/deploy/backup.sh
 set -euo pipefail
@@ -41,8 +41,10 @@ K="$DIR/pilotix-keys.enc"
 trap 'rm -f "$E" "$K"' EXIT
 # encrypted here, before it leaves: the storage company never sees the data
 BACKUP_PASSPHRASE="$PASS" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$F" -out "$E" -pass env:BACKUP_PASSPHRASE
-# the key that seals the saved secrets goes too, under the same passphrase (a new server needs it to read them)
-printf 'DATA_KEY=%s\n' "$(setting DATA_KEY)" | BACKUP_PASSPHRASE="$PASS" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -out "$K" -pass env:BACKUP_PASSPHRASE
+# the key that seals the saved secrets goes too, under the same passphrase (a new server needs it to read them); both keys
+# while it is being changed (docs/secrets.md §1.5)
+OLD_KEY=$(setting DATA_KEY_OLD)
+{ printf 'DATA_KEY=%s\n' "$(setting DATA_KEY)"; if [ -n "$OLD_KEY" ]; then printf 'DATA_KEY_OLD=%s\n' "$OLD_KEY"; fi; } | BACKUP_PASSPHRASE="$PASS" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -out "$K" -pass env:BACKUP_PASSPHRASE
 for f in "$E" "$K"; do
   docker run --rm -v "$DIR:/data:ro" \
     -e RCLONE_CONFIG_B2_TYPE=b2 -e RCLONE_CONFIG_B2_ACCOUNT="$KEY_ID" -e RCLONE_CONFIG_B2_KEY="$KEY" \

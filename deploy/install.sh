@@ -39,7 +39,7 @@ if ! grep -q '^PUBLIC_IP=' deploy/.env; then
   fi
 fi
 # the key that seals the secrets saved in the database (couriers' keys, Meta / TikTok / WhatsApp tokens, AI keys): made
-# once and never changed (what was sealed with it cannot be read with another). The off-site backup keeps it, under its
+# once, and changed only as docs/secrets.md §1.5 says (what was sealed with it cannot be read with another alone). The off-site backup keeps it, under its
 # passphrase (deploy/backup.sh): a copy of the database alone shows none of these secrets.
 if ! grep -q '^DATA_KEY=' deploy/.env; then
   echo "DATA_KEY=$(head -c 32 /dev/urandom | base64 | tr -d '\n')" >> deploy/.env

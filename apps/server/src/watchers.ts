@@ -971,6 +971,7 @@ export const TITLE: Record<string, string> = {
   memoryLeak: "La mémoire du serveur grandit sans arrêt (fuite)",
   errorsAfterUpdate: "Erreurs en hausse depuis la dernière mise à jour",
   errorsNew: "Nouvelle erreur depuis la mise à jour, ou revenue après Résolu",
+  dataKey: "Changement de DATA_KEY : une clé manque ou ne va pas (gardez l’ancienne)",
   trap: "Alarme piège : quelqu’un démonte une copie de Pilotix (fausse clé ou fausse adresse utilisée)",
   securityExam: "Examen de sécurité : un point reste rouge 2 nuits de suite, ou a échoué sur pilotix.online",
 };

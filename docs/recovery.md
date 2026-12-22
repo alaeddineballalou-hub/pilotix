@@ -97,7 +97,7 @@ Who decides: the owner. Write down the time the problem started (the RPO is meas
 2. **The latest copy**: in Backblaze, bucket of D7, download the newest `pilotix-YYYY-MM-DD.sql.gz.enc` and
    `pilotix-keys.enc`. Decrypt both with the passphrase (kept away from the server, D7):
    `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in <file>.enc -out <file>`.
-3. **The secrets key**: put the `DATA_KEY=…` line of `pilotix-keys` into the new `deploy/.env`. Without it the couriers'
+3. **The secrets key**: put the `DATA_KEY=…` line of `pilotix-keys` (and `DATA_KEY_OLD=…` when it is there: a change of the key was going on, [secrets.md](secrets.md) §1.5) into the new `deploy/.env`. Without it the couriers'
    keys, Meta tokens and other saved secrets in the copy cannot be read (they must then be typed again).
 4. **Restore** (the app stopped, the database empty):
    `docker compose -f deploy/docker-compose.yml --env-file deploy/.env stop server`

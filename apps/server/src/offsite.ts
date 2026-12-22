@@ -15,6 +15,7 @@ import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
 import { config } from './config';
 import type { CoreService } from './core.service';
+import { dataKeyLines } from './secretbox';
 
 const log = new Logger('Off-site backup');
 const SETTING = 'backup_offsite';
@@ -237,10 +238,11 @@ async function doSend(core: CoreService, force: boolean): Promise<OffsiteStatus>
     const data = join(dir, name);
     const d = await encryptFile(n.path, data, v.passphrase);
     await upload(auth, name, data, d.size, d.sha1);
-    // the key of the saved secrets, under the same passphrase (a new server needs it to read the couriers' keys…)
+    // the key of the saved secrets, under the same passphrase (a new server needs it to read the couriers' keys…); both
+    // keys while it is being changed (R-11b)
     if (process.env.DATA_KEY) {
       const keys = join(dir, 'pilotix-keys.enc');
-      const k = await encryptFile(Buffer.from(`DATA_KEY=${process.env.DATA_KEY.trim()}\n`), keys, v.passphrase);
+      const k = await encryptFile(Buffer.from(dataKeyLines()), keys, v.passphrase);
       await upload(auth, 'pilotix-keys.enc', keys, k.size, k.sha1);
     }
     await write(core, { ...v, lastAt: at, lastTryAt: at, lastFile: name, lastBytes: d.size, lastError: null });

@@ -8,7 +8,8 @@
 //      and the planned change (R-11a): JWT_SECRET_OLD reads the old logins until its date, nobody logs in again
 //   2. an outside key (the e-mail account's SMTP key): two keys valid at the provider during the change, so no e-mail is lost
 //   3. the database password: changed in PostgreSQL first, then for the server
-//   4. DATA_KEY: why it must NOT be changed today (a saved courier key can no longer be read), and nothing lost once back
+//   4. DATA_KEY: never alone (a saved courier key can no longer be read); with DATA_KEY_OLD beside it (R-11b) everything is
+//      sealed again with the new key, then the old one goes; and back, so that staging keeps its own key
 // It refuses any database but local staging's, and never reads deploy/.env.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -144,6 +145,7 @@ const HOOK = `rehearsal-hook-${hex()}`;
 const hook = async () => (await post(`hooks/courier/${companyId}?key=${HOOK}`, { tracking: 'NOPE-REHEARSAL' })).status;
 const PERSON = 'keys-rehearsal@pilotix.test';
 let failed = null;
+let moved = ''; // staging's secrets are (or may be) sealed with this key instead of its own
 /** Staging as it was: its password, the courier's keys, no made-up person (also after Ctrl+C). */
 const putBack = () =>
   (done ??= (async () => {
@@ -152,6 +154,11 @@ const putBack = () =>
     await pg.query(`ALTER USER pilotix PASSWORD '${DB_PASSWORD}'`);
     if (companyId) await pg.query('UPDATE public.delivery_companies SET credentials = $2::jsonb WHERE id = $1', [companyId, before]);
     await pg.query('DELETE FROM platform.accounts WHERE email = $1', [PERSON]);
+    // never lost: staging's own key back, with this one beside it until its server has sealed everything again
+    if (moved) {
+      writeFileSync(join(STAGING, 'secrets'), `${readFileSync(join(STAGING, 'secrets'), 'utf8').trimEnd().replace(/^DATA_KEY_OLD=.*\n?/m, '')}\nDATA_KEY_OLD=${moved}\n`);
+      console.log('   (stopped in the middle of the DATA_KEY change: DATA_KEY_OLD added to .staging/secrets, the next staging start repairs it)');
+    }
     await pg.end();
   })());
 for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => void putBack().finally(() => process.exit(130)));
@@ -247,16 +254,42 @@ try {
   await old.end().catch(() => null);
   ok('Pilotix works with the new password, the old one is refused');
 
-  step('DATA_KEY: not changeable today (gap R-11b)');
+  step('DATA_KEY (R-11b)');
   assert.ok((await hook()) < 300);
   keys.DATA_KEY = randomBytes(32).toString('base64');
   await restart();
   assert.equal(await hook(), 400);
-  ok('with another DATA_KEY the saved courier key cannot be read: its own webhook is refused');
+  ok('changed alone, the saved courier key cannot be read: its own webhook is refused');
   keys.DATA_KEY = DATA_KEY;
   await restart();
   assert.ok((await hook()) < 300);
   ok('the first DATA_KEY back: the saved key works again, nothing was lost');
+  /** The server's first look at the saved secrets has ended: nothing left with the old key. */
+  const renewed = async () => {
+    for (let i = 0; !/still with the old one: 0, opened by neither: 0, shops to look at again: 0/.test(log); i++) {
+      assert.ok(i < 120, `the saved secrets were not all sealed again: ${log.split('\n').filter((l) => /DATA_KEY/.test(l)).join(' ')}`);
+      await sleep(250);
+    }
+    return /DATA_KEY change: (\d+) saved/.exec(log)[1];
+  };
+  const next = randomBytes(32).toString('base64');
+  moved = next;
+  Object.assign(keys, { DATA_KEY: next, DATA_KEY_OLD: DATA_KEY });
+  await restart();
+  assert.ok((await hook()) < 300);
+  ok(`the new key with the old one beside: the saved key works at once, ${await renewed()} saved secrets sealed again`);
+  keys.DATA_KEY_OLD = '';
+  await restart();
+  assert.ok((await hook()) < 300);
+  ok('the old key taken away: the saved key still works');
+  Object.assign(keys, { DATA_KEY, DATA_KEY_OLD: next });
+  await restart();
+  await renewed();
+  moved = '';
+  keys.DATA_KEY_OLD = '';
+  await restart();
+  assert.ok((await hook()) < 300);
+  ok('back: the two keys the other way round, then the first one alone');
 } catch (e) {
   failed = e;
   console.log(`   ✗ FAILED: ${e.message}\n${log.split('\n').filter((l) => !/RouterExplorer|RoutesResolver|InstanceLoader/.test(l)).slice(-25).join('\n')}`);

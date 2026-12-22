@@ -30,6 +30,7 @@ import { keepLimits, stopKeepingLimits } from './limits';
 import { guardPublicDoors, keepRateLimits, stopRateLimits } from './ratelimit';
 import { LiveModule } from './live';
 import { McpModule } from './mcp';
+import { keepSealed } from './keychange';
 import { startSecretBox } from './secretbox';
 import { guardRequests, shieldGate, startShields } from './shields';
 import { guardTrap, journalWriter, trapAlarm } from './trap';
@@ -72,7 +73,7 @@ class WorkerModule {}
 /** S-11a: PROCESS_ROLE=worker — the same code with the jobs only (the queue lives in Redis: REDIS_URL is needed). */
 async function bootstrapWorker() {
   if (!config.redisUrl) throw new Error('PROCESS_ROLE=worker needs REDIS_URL (the jobs are planned and taken from Redis)');
-  startSecretBox(process.env.DATA_KEY);
+  startSecretBox(process.env.DATA_KEY, process.env.DATA_KEY_OLD);
   const logger = new DoctorLogger();
   logger.setLogLevels(['error', 'warn', 'log']);
   watchProcess();
@@ -88,7 +89,7 @@ async function bootstrapWorker() {
 async function bootstrap() {
   if (config.processRole === 'worker') return bootstrapWorker();
   // the saved secrets (couriers' keys, tokens): sealed as they are written, opened as they are read (DATA_KEY)
-  const sealing = startSecretBox(process.env.DATA_KEY);
+  const sealing = startSecretBox(process.env.DATA_KEY, process.env.DATA_KEY_OLD);
   // the Doctor (control room) keeps every error and warning the server writes
   const logger = new DoctorLogger();
   logger.setLogLevels(['error', 'warn', 'log']);
@@ -180,12 +181,9 @@ async function bootstrap() {
   const { key: oldKey, why } = config.oldLoginKey;
   if (oldKey) new Logger('Logins').log(`JWT_SECRET_OLD still reads the logins made before the change, until ${new Date(oldKey.untilMs).toISOString()}`);
   else if (why) new Logger('Logins').warn(`JWT_SECRET_OLD is not used: ${why}`);
-  // what was saved readable before (an older version, no DATA_KEY yet): sealed now, in the background
-  if (sealing)
-    void core
-      .sealStoredSecrets(app.get(CoreService).t)
-      .then((r) => r && r.sealed && new Logger('Secrets').log(`${r.sealed} saved secrets sealed (${r.shops} shops checked)`))
-      .catch((e) => new Logger('Secrets').warn(`Sealing the saved secrets stopped: ${(e as Error).message}`));
+  // what was saved readable before (an older version, no DATA_KEY yet), or sealed with the old key during its change
+  // (R-11b): sealed now, in the background
+  if (sealing) keepSealed(app.get(CoreService).t);
 }
 
 bootstrap();

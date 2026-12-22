@@ -377,6 +377,21 @@
       "short": "Cloudflare (robots)",
       "okTitle": "Cloudflare (robots) : {{domains}} domaines sur {{max}}"
     },
+    "dataKey": {
+      "title": "Le changement de DATA_KEY n’est pas fini",
+      "why": "DATA_KEY ferme les clés enregistrées (sociétés de livraison, Meta, WhatsApp…). Certaines ont encore besoin de l’ancienne :",
+      "fix": "Laissez DATA_KEY_OLD dans deploy/.env : sans elle, ces clés seraient à retaper. Pilotix regarde de nouveau toutes les 10 minutes. En rouge : la ligne DATA_KEY_OLD est fausse, ou ce n’est pas la bonne ancienne clé (docs/secrets.md, 1.5).",
+      "short": "Changement de DATA_KEY",
+      "okTitle": "Changement de DATA_KEY"
+    },
+    "dataKeyDone": {
+      "title": "DATA_KEY est changée",
+      "why": "Toutes les clés enregistrées sont fermées avec la nouvelle clé.",
+      "fix": "Après la prochaine copie de nuit, retirez DATA_KEY_OLD de deploy/.env (docs/secrets.md, 1.5).",
+      "short": "DATA_KEY changée",
+      "okTitle": "DATA_KEY est changée",
+      "info": "DATA_KEY est changée : après la prochaine copie de nuit, DATA_KEY_OLD peut être retirée (docs/secrets.md, 1.5)"
+    },
     "turnstileOff": {
       "title": "Cloudflare (robots) n’est pas connecté",
       "why": "La vérification anti-robots invisible de Cloudflare protège les landing pages de toutes les boutiques, gratuitement (jusqu’à {{max}} domaines).",

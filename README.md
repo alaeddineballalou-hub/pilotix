@@ -218,8 +218,9 @@ reads it back) and sent there with `pilotix-keys.enc` (the `DATA_KEY` below, und
 **Saved secrets** (couriers' API keys, Meta / TikTok / WhatsApp tokens, AI keys, the control room's own keys) are kept
 sealed in the database with `DATA_KEY` (AES-256-GCM; `deploy/.env`, made once by the installer, never in the database):
 a copy of the database alone shows none of them. The server seals each one as it is saved and opens it as it is read
-(`apps/server/src/secretbox.ts`); what an older version saved readable is sealed at the next start. **Never change or
-lose `DATA_KEY`**: the secrets sealed with it could not be read with another (they would have to be typed again). The
+(`apps/server/src/secretbox.ts`); what an older version saved readable is sealed at the next start. **Never lose
+`DATA_KEY`, and never change it alone**: the secrets sealed with it could not be read with another (they would have to be typed
+again); a change goes with the old key beside it, `DATA_KEY_OLD` ([docs/secrets.md](docs/secrets.md) §1.5). The
 off-site backup keeps it with the database, under the backup's passphrase (`deploy/backup.sh`). Every other key, and how to
 replace it: [docs/secrets.md](docs/secrets.md).
 

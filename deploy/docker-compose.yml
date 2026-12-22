@@ -63,8 +63,10 @@ services:
       # that date (docs/secrets.md §1.1). Empty: one key.
       JWT_SECRET_OLD: ${JWT_SECRET_OLD:-}
       JWT_SECRET_OLD_UNTIL: ${JWT_SECRET_OLD_UNTIL:-}
-      # seals the secrets saved in the database (made by install.sh; never change it: apps/server/src/secretbox.ts)
+      # seals the secrets saved in the database (made by install.sh: apps/server/src/secretbox.ts). Never changed alone:
+      # docs/secrets.md §1.5, with the key before it in DATA_KEY_OLD until the Doctor says it may go. Empty: one key.
       DATA_KEY: ${DATA_KEY:-}
+      DATA_KEY_OLD: ${DATA_KEY_OLD:-}
       JWT_EXPIRES: 12h
       CORS_ORIGINS: https://${DOMAIN},https://www.${DOMAIN},capacitor://localhost,https://localhost
       # Caddy, in Docker's private network (a number such as 1 no longer works with Fastify 5.12)

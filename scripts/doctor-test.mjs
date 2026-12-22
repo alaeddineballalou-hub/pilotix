@@ -531,9 +531,11 @@ const SERVER_IDS = ['cpu', 'memory', 'disk', 'restarted', 'dbPing', 'dbConnectio
   // the bug detector (watchers.ts)
   'robot', 'robotWaiting', 'browser', 'smtp', 'certs', 'socialLinks', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate',
   // errors of 30 days: new since the update, or back after « Résolu » (S-15d)
-  'errorsNew'];
+  'errorsNew',
+  // DATA_KEY being changed (keychange.ts, R-11b)
+  'dataKey', 'dataKeyDone'];
 // the ids the code can give (read from its source): none may be missing from the lists above
-const src = readFileSync(join(ROOT, 'packages/core/src/modules/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/watchers.ts'), 'utf8');
+const src = readFileSync(join(ROOT, 'packages/core/src/modules/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/watchers.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/keychange.ts'), 'utf8');
 const inCode = new Set([...src.matchAll(/\bid: (?:[^,{}]*\? )?'([a-zA-Z]+)'(?: : '([a-zA-Z]+)')?/g)].flatMap((m) => [m[1], m[2]].filter(Boolean)));
 for (const id of inCode) check(SHOP_IDS.includes(id) || SERVER_IDS.includes(id), `id "${id}" of the code is known to this test`);
 const has = (o, path) => path.split('.').reduce((x, k) => (x && typeof x === 'object' ? x[k] : undefined), o) !== undefined;

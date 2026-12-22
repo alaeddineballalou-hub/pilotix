@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import {
   call,
+  changingKey,
   login,
   migrate,
   migrateAll,
   pgliteTenancy,
+  renewDeep,
   sealDeep,
   sealPlatformSetting,
   sealSetting,
@@ -73,4 +75,66 @@ test('what was saved readable is sealed at the start, once, everywhere; a new se
   const g: any = await call('dellal.settings.get', admin as any, {});
   await call('dellal.settings.save', admin as any, { ...g.settings, secrets: { ai: 'sk-ant-new-key-typed-0123456789' } });
   assert.equal(await raw(`SELECT value::text AS v FROM settings WHERE key = 'secret_dellal_ai_key'`), JSON.stringify(fake('sk-ant-new-key-typed-0123456789')));
+});
+
+// R-11b: DATA_KEY being changed. Two stand-in keys: « a » (old) and « b » (new).
+const with_ = (k: string) => (p: string) => `enc:v1:${k}${Buffer.from(p).toString('base64url')}`;
+const [oldKey, newKey] = [with_('a'), with_('b')];
+const toNew = (v: string) => (v.startsWith('enc:v1:b') ? v : v.startsWith('enc:v1:a') ? newKey(Buffer.from(v.slice(8), 'base64url').toString()) : null);
+
+test('a change of the key: every sealed text inside moves to the new key, what neither opens stays and is counted', () => {
+  useSecretSealer(newKey);
+  const count = { old: 0, lost: 0 };
+  assert.equal(changingKey(), false);
+  assert.equal(renewDeep(oldKey('x'), count), oldKey('x'), 'no old key: nothing is touched');
+  useSecretSealer(newKey, toNew);
+  assert.equal(changingKey(), true);
+  assert.deepEqual(renewDeep({ a: oldKey('x'), b: newKey('y'), c: 'plain', d: ['enc:v1:zzz', oldKey('z')], n: 1, e: null }, count), { a: newKey('x'), b: newKey('y'), c: 'plain', d: ['enc:v1:zzz', newKey('z')], n: 1, e: null });
+  assert.deepEqual(count, { old: 2, lost: 1 });
+  useSecretSealer(null, toNew);
+  assert.equal(changingKey(), false, 'no sealer: no change of key');
+});
+
+test('a change of the key: every place of the database, once; a value changed meanwhile or a shop that fails is counted, never hidden', async () => {
+  useSecretSealer(oldKey);
+  const { PGlite } = await import('@electric-sql/pglite');
+  const t = pgliteTenancy(new PGlite() as any);
+  const db = t.shop('public');
+  await migrate(db, (sql) => t.exec('public', sql));
+  await seedBase(db, OWNER);
+  await migrateAll(t);
+  await db.query(`INSERT INTO settings (key, value) VALUES ('secret_meta_token', $1), ('secret_notify_sms', $2), ('landing_secret', $3), ('secret_new', $4), ('secret_plain', '"readable"') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [
+    JSON.stringify(oldKey('meta')), JSON.stringify({ key: oldKey('sms'), on: true }), JSON.stringify(oldKey('land')), JSON.stringify(newKey('typed')),
+  ]);
+  await db.query(`INSERT INTO delivery_companies (name, kind, credentials) VALUES ('Yalidine', 'yalidine', $1)`, [JSON.stringify({ api_id: oldKey('111'), api_token: oldKey('tok') })]);
+  await t.platform.query(`INSERT INTO platform.settings (key, value) VALUES ('whatsapp_otp', $1), ('social_secrets', $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify({ on: true, token: oldKey('WA') }), JSON.stringify({ meta: { secret: oldKey('app') } })]);
+  await t.platform.query(`INSERT INTO platform.turnstile_widgets (sitekey, secret, name, domains) VALUES ('0xA', $1, 'w', '{}')`, [oldKey('ts')]);
+  await t.platform.query(`UPDATE platform.staff SET totp_secret = $1`, [oldKey('totp')]);
+  await t.platform.query(`UPDATE platform.accounts SET totp_secret = 'enc:v1:zzz' WHERE id = (SELECT min(id) FROM platform.accounts)`);
+  const staff = Number((await t.platform.query(`SELECT count(*)::int AS n FROM platform.staff`))[0].n);
+  const lost = Number((await t.platform.query(`SELECT count(*)::int AS n FROM platform.accounts WHERE totp_secret IS NOT NULL`))[0].n);
+
+  // someone saves the token while the pass writes it: theirs stays, counted as left
+  useSecretSealer(newKey, toNew);
+  const busy: typeof t = { ...t, platform: { ...t.platform, query: async (sql: string, p?: unknown[]) => (sql.startsWith('UPDATE platform.turnstile_widgets') ? [] : t.platform.query(sql, p)) } as any, shop: (s: string) => t.shop(s) };
+  const first = (await sealStoredSecrets(busy))!;
+  assert.deepEqual(first, { sealed: 1, shops: first.shops, renewed: 7 + staff, left: 1, lost, failed: 0 });
+  // the database fails for a shop: counted
+  const down: typeof t = { ...t, platform: t.platform, shop: () => ({ query: async () => { throw new Error('away'); } }) as any };
+  const second = (await sealStoredSecrets(down))!;
+  assert.deepEqual([second.renewed, second.left, second.failed], [1, 0, second.shops]);
+  assert.ok(second.shops >= 1);
+  const third = (await sealStoredSecrets(t))!;
+  assert.deepEqual(third, { sealed: 0, shops: third.shops, renewed: 0, left: 0, lost, failed: 0 }, 'all done: nothing more to do');
+
+  const text = async (d: typeof db, sql: string) => (await d.query<{ v: string }>(sql)).map((r) => r.v).join('\n');
+  const all = [
+    await text(db, `SELECT value::text AS v FROM settings`),
+    await text(db, `SELECT credentials::text AS v FROM delivery_companies`),
+    await text(t.platform, `SELECT value::text AS v FROM platform.settings`),
+    await text(t.platform, `SELECT secret AS v FROM platform.turnstile_widgets`),
+    await text(t.platform, `SELECT totp_secret AS v FROM platform.staff`),
+  ].join('\n');
+  assert.doesNotMatch(all, /enc:v1:a/, 'nothing left with the old key');
+  for (const v of ['meta', 'sms', 'land', 'typed', 'readable', '111', 'tok', 'WA', 'app', 'ts', 'totp']) assert.ok(all.includes(newKey(v)), v);
 });

@@ -377,6 +377,21 @@
       "short": "Cloudflare (robots)",
       "okTitle": "Cloudflare (robots): {{domains}} domains out of {{max}}"
     },
+    "dataKey": {
+      "title": "The change of DATA_KEY is not over",
+      "why": "DATA_KEY seals the saved keys (couriers, Meta, WhatsApp…). Some still need the old one:",
+      "fix": "Leave DATA_KEY_OLD in deploy/.env: without it, those keys would have to be typed again. Pilotix looks again every 10 minutes. In red: the DATA_KEY_OLD line is wrong, or it is not the right old key (docs/secrets.md, 1.5).",
+      "short": "Change of DATA_KEY",
+      "okTitle": "Change of DATA_KEY"
+    },
+    "dataKeyDone": {
+      "title": "DATA_KEY is changed",
+      "why": "Every saved key is sealed with the new key.",
+      "fix": "After the next night copy, take DATA_KEY_OLD out of deploy/.env (docs/secrets.md, 1.5).",
+      "short": "DATA_KEY changed",
+      "okTitle": "DATA_KEY is changed",
+      "info": "DATA_KEY is changed: after the next night copy, DATA_KEY_OLD can be taken away (docs/secrets.md, 1.5)"
+    },
     "turnstileOff": {
       "title": "Cloudflare (robots) is not connected",
       "why": "Cloudflare’s invisible robot check protects every shop’s landing pages, for free (up to {{max}} domains).",
