@@ -14,7 +14,8 @@
 
 import type { Role } from './index';
 import { expandRoles, personIs, ROLE_INCLUDES } from './index';
-import { MENU_PAGES, menuTabOf, TAB_LINES } from './menu';
+import type { Business } from './business';
+import { MENU_PAGES, menuTabOf, pageForBusiness, TAB_LINES } from './menu';
 
 /** The roles whose rights are edited (the administrator has everything), and the agency agents' own line. */
 export const RIGHTS_ROLES = ['vendeur', 'agent_manager', 'confirmation', 'agence', 'suivi', 'depot', 'livreur', 'cm', 'marketer'] as const;
@@ -390,14 +391,28 @@ export function roleRightsSet(role: RightsRole, rr: RoleRights): Set<string> {
   return out;
 }
 
-/** A role's counts: pages, tabs, buttons it has out of those it can have, and the « en plus » given. */
-export function roleSummary(role: RightsRole, rr: RoleRights) {
+/**
+ * Is this right for this kind of business: its page is (a page itself, a tab or a button its page; the orders' and the
+ * general buttons are for every business)? The role editors of a products store never list the Leads, nor a service's the
+ * Commandes.
+ */
+export function rightForBusiness(d: RightDef, business: Business | null | undefined): boolean {
+  const page = d.kind === 'page' ? d.id.slice(5) : d.in && d.in !== 'orders' && d.in !== 'general' ? d.in : null;
+  return page === null || pageForBusiness(page, business);
+}
+
+/**
+ * A role's counts: pages, tabs, buttons it has out of those it can have, and the « en plus » given. With a business: only
+ * what is for it (rightForBusiness).
+ */
+export function roleSummary(role: RightsRole, rr: RoleRights, business?: Business | null) {
   const has = roleRightsSet(role, rr);
+  const mine = (d: RightDef) => business === undefined || rightForBusiness(d, business);
   const count = (kind: RightKind) => {
-    const all = RIGHTS.filter((d) => d.kind === kind && !d.locked && byDefault(role, d));
+    const all = RIGHTS.filter((d) => d.kind === kind && !d.locked && byDefault(role, d) && mine(d));
     return { on: all.filter((d) => has.has(d.id)).length, of: all.length };
   };
-  const extras = RIGHTS.filter((d) => extraOk(role, d));
+  const extras = RIGHTS.filter((d) => extraOk(role, d) && mine(d));
   return { pages: count('page'), tabs: count('tab'), acts: count('act'), extra: { on: extras.filter((d) => has.has(d.id)).length, of: extras.length } };
 }
 

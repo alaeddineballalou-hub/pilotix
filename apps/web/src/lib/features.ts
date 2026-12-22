@@ -1,6 +1,6 @@
 // The shop of the logged-in user (a multi-shop server): its plan's menus, kept here so the menu, the stage bars and
 // the public links can ask without passing the session around. Set by the session (lib/session.tsx).
-import { effectiveFeatures, FEATURES, featureOn, payIsOn, routeAllowed, routeFeatures, ShopInfo, soonHas } from '@pilotix/shared';
+import { effectiveFeatures, FEATURES, featureOn, payIsOn, type RightDef, rightForBusiness, routeAllowed, routeFeatures, ShopInfo, soonHas } from '@pilotix/shared';
 
 let shop: ShopInfo | null = null;
 /** The platform's « Bientôt » list when the session carries no shop (the in-browser demo's own store, lib/backend.ts). */
@@ -19,6 +19,8 @@ export function setShop(s: ShopInfo | null | undefined) {
   shop = s ?? null;
 }
 export const currentShop = () => shop;
+/** Is this right for the shop's kind of business (shared rightForBusiness): the role editors list only those. */
+export const rightInShop = (d: RightDef) => rightForBusiness(d, shop?.business);
 
 /** Is this menu item ('landing') or sub-menu ('produits/achats') in the shop's plan? (no shop = everything) */
 export const featureIsOn = (key: string) => featureOn(features(), key);

@@ -24,6 +24,7 @@ import {
   normalizePhone,
   scoreLead,
   sellsService,
+  SHOP_MANAGERS,
 } from '@pilotix/shared';
 import { z } from 'zod';
 import { type Db, iso, isoOrNull, num } from '../db';
@@ -184,6 +185,11 @@ async function logEvent(db: Db, leadId: number, by: number | null, kind: string,
   await db.query('INSERT INTO svc_lead_events (lead_id, by_id, kind, data) VALUES ($1, $2, $3, $4::jsonb)', [leadId, by, kind, JSON.stringify(data)]);
 }
 
+/** One lead per number at a time in the shop: two forms (or two agents) sent together never make two leads of one person. */
+async function lockPhone(tx: Db, ctx: Ctx, phone: string): Promise<void> {
+  await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`svc-lead:${ctx.shop?.id ?? 0}:${phone}`]);
+}
+
 /** The number of an open lead (a second one of the same person is refused: they are already being called). */
 async function openLeadOf(db: Db, phone: string): Promise<{ id: number; stage: LeadStage } | null> {
   const r = (
@@ -313,7 +319,7 @@ export const pipelineProcs = {
 
   /** À filtrer › Réglages: the questions, their answers' points, the two bars, the calls before « Injoignable ». */
   'pipeline.filterSave': proc(
-    ['agent_manager', 'vendeur'],
+    [...SHOP_MANAGERS],
     z.object({ questions: z.array(QuestionIn).max(LEADS_LIMITS.questions), green: z.number().int().min(1).max(1000), red: z.number().int().min(0).max(1000), maxTries: z.number().int().min(1).max(LEADS_LIMITS.maxTries) }),
     async (ctx, i) => {
       const b = serviceOf(ctx);
@@ -335,7 +341,7 @@ export const pipelineProcs = {
   ),
 
   /** Qualifiés › Réglages: what the closer says on the phone. */
-  'pipeline.scriptSave': proc(['agent_manager', 'vendeur'], z.object({ script: z.string().max(LEADS_LIMITS.script) }), async (ctx, i) => {
+  'pipeline.scriptSave': proc([...SHOP_MANAGERS], z.object({ script: z.string().max(LEADS_LIMITS.script) }), async (ctx, i) => {
     const b = serviceOf(ctx);
     const s = { ...(await leadsSettings(ctx.db, b)), script: i.script };
     await saveSettings(ctx.db, s, ctx.session.profile.id);
@@ -398,6 +404,7 @@ export const pipelineProcs = {
       if (!phone) throw bad('Numéro de téléphone algérien attendu (05, 06, 07 ou un fixe)');
       const s = await leadsSettings(ctx.db, b);
       const made = await ctx.db.tx(async (tx) => {
+        await lockPhone(tx, ctx, phone);
         const open = await openLeadOf(tx, phone);
         if (open) throw bad('Ce numéro a déjà un lead en cours');
         return createLead(tx, { name, phone, source: 'manual', answers: i.answers, note: i.note, by: ctx.session.profile.id }, s, ctx.now());
@@ -507,7 +514,7 @@ export const pipelineProcs = {
           // the session locked: two closers never take its last seat together
           await tx.query('SELECT id FROM rdv_sessions WHERE id = $1 FOR UPDATE', [i.sessionId]);
           const s = await sessionSeats(tx, now, { id: i.sessionId, except: i.id });
-          if (!s) throw notFound('Session introuvable ou passée');
+          if (!s) throw notFound('Session introuvable, fermée ou passée');
           if (s.free <= 0) throw bad('Cette session est complète');
           return rdvChange(me, s.startsAt, i.sessionId, at);
         }
@@ -589,9 +596,9 @@ async function sessionSeats(db: Db, now: number): Promise<SessionSeats[]>;
 async function sessionSeats(db: Db, now: number, one: { id: number; except: number }): Promise<SessionSeats | null>;
 async function sessionSeats(db: Db, now: number, one?: { id: number; except: number }): Promise<SessionSeats[] | SessionSeats | null> {
   const params: unknown[] = [new Date(now).toISOString(), ['new', 'no_answer', 'callback', 'confirmed', 'present']];
-  const where = ['s.archived_at IS NULL', 's.starts_at > $1'];
+  // a closed session takes no new RDV, even by its number
+  const where = ['s.archived_at IS NULL', 's.starts_at > $1', 's.open'];
   if (one) where.push(`s.id = $${params.push(one.id)}`);
-  else where.push('s.open');
   const except = `$${params.push(one?.except ?? 0)}`;
   const rows = await db.query(
     `SELECT s.id, s.title, s.city, s.place, s.starts_at, s.seats,
@@ -657,6 +664,7 @@ export async function leadFromMeta(
   if (!phone) return { status: 'fix', problem: 'phone' };
   const formAnswers = (Array.isArray(row.answers) ? row.answers : []).map((a: any) => ({ key: String(a?.key ?? ''), label: String(a?.label ?? ''), value: String(a?.value ?? '') }));
   return ctx.db.tx(async (tx) => {
+    await lockPhone(tx, ctx, phone);
     const open = await openLeadOf(tx, phone);
     if (open) return { status: 'dup' as const, svcLeadId: open.id };
     const name = String(row.customer_name ?? '').trim();

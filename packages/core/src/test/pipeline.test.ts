@@ -143,6 +143,10 @@ test('the closer: a session with a free seat (never one too many), or a day and 
   assert.deepEqual([x.stage, x.rdvSession?.id, x.rdvAt], ['rdv', Number(ses.id), day.toISOString()]);
   assert.ok(x.closer);
   await assert.rejects(call('pipeline.book', rania, { id: two.id, sessionId: Number(ses.id) }), /complète/);
+  // a closed session takes no RDV, even by its number
+  const shut = (await db.query(`INSERT INTO rdv_sessions (title, city, place, starts_at, seats, open) VALUES ('Fermée', 'Alger', 'Hydra', $1, 9, false) RETURNING id`, [day.toISOString()]))[0];
+  assert.ok(!(await call('pipeline.sessions', samira, {})).sessions.some((s: any) => s.id === Number(shut.id)));
+  await assert.rejects(call('pipeline.book', rania, { id: two.id, sessionId: Number(shut.id) }), /fermée/);
   await assert.rejects(call('pipeline.book', rania, { id: two.id, at: new Date(Date.now() - 1000).toISOString() }), /déjà passé/);
   const at = new Date(Date.now() + 2 * 86_400_000).toISOString();
   x = await call('pipeline.book', rania, { id: two.id, at });

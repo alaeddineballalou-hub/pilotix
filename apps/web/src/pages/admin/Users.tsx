@@ -4,7 +4,7 @@ import { FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { canSee, NAV } from '../../layout/nav';
 import { rpc } from '../../lib/backend';
-import { pageIsOn, payOn } from '../../lib/features';
+import { currentShop, pageIsOn, payOn, rightInShop } from '../../lib/features';
 import { usePhoneProblem } from '../../lib/phoneCheck';
 import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
@@ -260,8 +260,8 @@ function RolesTable({ onNew }: { onNew: () => void }) {
                   const c = q.data?.[r] ?? { active: 0, total: 0, names: [] };
                   const names = c.names.slice(0, 4).join(', ') + (c.names.length > 4 ? '…' : '');
                   const rights = rr && r !== 'admin' ? roleRightsSet(r as RightsRole, rr) : null;
-                  const pages = rights ? RIGHTS.filter((d) => d.kind === 'page' && rights.has(d.id) && !d.locked).map((d) => t(d.label)) : pagesOf(r).map((p) => t(`nav.${p}`));
-                  const sum = rights ? roleSummary(r as RightsRole, rr!) : null;
+                  const pages = rights ? RIGHTS.filter((d) => d.kind === 'page' && rights.has(d.id) && !d.locked && rightInShop(d)).map((d) => t(d.label)) : pagesOf(r).map((p) => t(`nav.${p}`));
+                  const sum = rights ? roleSummary(r as RightsRole, rr!, currentShop()?.business ?? null) : null;
                   const changedN = rr && r !== 'admin' ? (rr.roles[r as RightsRole]?.off?.length ?? 0) + (rr.roles[r as RightsRole]?.on?.length ?? 0) : 0;
                   return (
                     <tr key={r}>
@@ -316,7 +316,7 @@ function RolesTable({ onNew }: { onNew: () => void }) {
                 )}
                 {custom.map((c) => {
                   const has = new Set(c.rights);
-                  const pages = RIGHTS.filter((d) => d.kind === 'page' && has.has(d.id) && !d.locked).map((d) => t(d.label));
+                  const pages = RIGHTS.filter((d) => d.kind === 'page' && has.has(d.id) && !d.locked && rightInShop(d)).map((d) => t(d.label));
                   const on = c.people.filter((p) => p.active);
                   const names = on.slice(0, 4).map((p) => p.name).join(', ') + (on.length > 4 ? '…' : '');
                   return (

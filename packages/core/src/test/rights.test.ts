@@ -15,6 +15,7 @@ import {
   type RightsRole,
   rightsFromOldTicks,
   rightsOf,
+  rightForBusiness,
   roleSummary,
   type Role,
 } from '@pilotix/shared';
@@ -33,6 +34,19 @@ test('the list: known ids, tabs under their page, the counts of a role', () => {
   // (8 since Rendez-vous, 24 Nov 2026: its page is the confirmation team's, shown once the module is on; 13 since the
   // Leads of a service seller, 21 Dec 2026: À filtrer, Qualifiés, RDV, Négociation, Terminé are its confirmation team's)
   assert.deepEqual([s.pages.on, s.pages.on === s.pages.of, s.acts.on === s.acts.of], [13, true, true]);
+  // a products store's role editors show what they showed before the Leads (Baby Joy, Kids Joy: « do not change
+  // anything »), a service's show the Leads and not Commandes
+  const shop = roleSummary('confirmation', NO_ROLE_RIGHTS, 'produits');
+  assert.equal(shop.pages.of, 8);
+  const leadsPages = ['page:filtre', 'page:qualifies', 'page:rdvs', 'page:nego', 'page:closes'];
+  for (const id of leadsPages) assert.equal(rightForBusiness(RIGHTS.find((d) => d.id === id)!, 'produits'), false, id);
+  for (const id of leadsPages) assert.equal(rightForBusiness(RIGHTS.find((d) => d.id === id)!, 'formation'), true, id);
+  assert.equal(rightForBusiness(RIGHTS.find((d) => d.id === 'page:nego')!, 'salon'), false, 'a salon has no Négociation');
+  assert.equal(rightForBusiness(RIGHTS.find((d) => d.id === 'act:pipeline.filter')!, 'produits'), false);
+  assert.equal(rightForBusiness(RIGHTS.find((d) => d.id === 'page:confirmation')!, 'formation'), false);
+  assert.equal(rightForBusiness(RIGHTS.find((d) => d.id === 'page:confirmation')!, null), true, 'no business: a products store');
+  // in a products store, nothing else of the 8 hides
+  assert.equal(RIGHTS.filter((d) => !rightForBusiness(d, 'produits')).every((d) => (d.kind === 'page' ? leadsPages.includes(d.id) : leadsPages.includes(`page:${d.in}`))), true);
 });
 
 test('by default nobody loses anything: every action the server checks is inside its roles’ defaults', () => {

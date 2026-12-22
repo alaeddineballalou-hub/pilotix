@@ -6,6 +6,7 @@
 //
 // roles: null = everyone, [] = administrators only. A role also sees what the roles it includes see (ROLE_INCLUDES).
 
+import { type Business, businessOf, negotiates, sellsService } from './business';
 import type { Role } from './index';
 
 /** Each page's tabs, in order (the pages' tab bars use these lists; their names are in `tabNames`). */
@@ -379,6 +380,18 @@ export function menuLine(id: string): { line: MenuLine; group: MenuItem } | null
   for (const g of STORE_MENU) for (const c of g.children ?? []) if (c.id === id) return { line: c, group: g };
   return null;
 }
+/**
+ * Is this page (or line) of the menu for this kind of business? Only the conds « produits », « services » and
+ * « negotiates » count, its own and its group's: a page with none of them is for every business (a products store never
+ * sees the Leads pages, a service never sees Commandes, Dépôt…).
+ */
+export function pageForBusiness(id: string, business: Business | null | undefined): boolean {
+  const b = businessOf(business);
+  const l = menuLine(id);
+  const conds = [...condList(menuItem(id)?.cond), ...(l ? [...condList(l.line.cond), ...condList(l.group.cond)] : [])];
+  return conds.every((c) => (c === 'produits' ? !sellsService(b) : c === 'services' ? sellsService(b) : c === 'negotiates' ? negotiates(b) : true));
+}
+
 /** The screens a page or a line is on (a group's own page: the screens of its lines). */
 export function screensOf(id: string): SpaceId[] {
   const direct = SPACES.filter((s) => s.items.includes(id)).map((s) => s.id);

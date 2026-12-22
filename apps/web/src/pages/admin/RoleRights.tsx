@@ -34,7 +34,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { canSee, canSeeChild, menuView, NAV } from '../../layout/nav';
 import { rpc } from '../../lib/backend';
-import { pageIsOn } from '../../lib/features';
+import { pageIsOn, rightInShop } from '../../lib/features';
 import { useRpc } from '../../lib/query';
 import { ErrorBox, Field, Icon, Loading } from '../../ui/kit';
 import { toast } from '../../ui/toast';
@@ -287,8 +287,8 @@ export function RoleRightsPage({ role: asked }: { role?: string }) {
 
   // the role's menu: its pages (by default, in the shop's plan), each with its tabs and buttons, by screen
   const { asRoles, lines, parts, partName, also } = roleMenu(role, t);
-  const extras = RIGHTS.filter((d) => extraOk(role, d));
-  const never = [...new Set(RIGHTS.filter((d) => d.kind === 'page' && !byDefault(role, d) && !extraOk(role, d) && !d.locked).map((d) => fullName(t, d)))];
+  const extras = RIGHTS.filter((d) => extraOk(role, d) && rightInShop(d));
+  const never = [...new Set(RIGHTS.filter((d) => d.kind === 'page' && !byDefault(role, d) && !extraOk(role, d) && !d.locked && rightInShop(d)).map((d) => fullName(t, d)))];
   const firstPerson = ofRole(role)[0];
   const opened = lines.find((l) => l.key === open && l.page) ?? null;
 
@@ -552,8 +552,8 @@ function PersonApart({ people, draft, id, onChange, onClose }: { people: Person[
   const mine = (p && draft.people[String(p.id)]) || {};
   const viaRole = (d: RightDef) => roles.some((r) => roleHas(r, d, draft));
   // what they have through their roles (pages and buttons; tabs follow the pages), and what may be given to them
-  const theirs = RIGHTS.filter((d) => (d.kind === 'page' || d.kind === 'act') && !d.locked && viaRole(d));
-  const giveable = RIGHTS.filter((d) => d.kind !== 'tab' && personExtraOk(roles, d, draft));
+  const theirs = RIGHTS.filter((d) => (d.kind === 'page' || d.kind === 'act') && !d.locked && viaRole(d) && rightInShop(d));
+  const giveable = RIGHTS.filter((d) => d.kind !== 'tab' && personExtraOk(roles, d, draft) && rightInShop(d));
   const setMine = (off: string[], on: string[]) => {
     if (!p) return;
     const people2 = { ...draft.people };

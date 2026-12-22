@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc } from '../../lib/backend';
+import { rightInShop } from '../../lib/features';
 import { useRpc } from '../../lib/query';
 import { Empty, ErrorBox, Field, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
@@ -204,7 +205,7 @@ export function CustomRolePage({ id, onEditPerson }: { id: string; onEditPerson:
   const maker = role.mine ? t('rights.custom.you') : (role.byName ?? '—');
   const capNote = role.mine ? t('rights.custom.notYours') : t('rights.custom.notMaker', { name: role.byName ?? '—' });
   const { asRoles, lines, parts, partName, also } = roleMenu(base, t);
-  const extras = RIGHTS.filter((d) => base === 'admin' ? d.kind === 'x' : !byDefault(base, d) && canOn.has(d.id));
+  const extras = RIGHTS.filter((d) => (base === 'admin' ? d.kind === 'x' : !byDefault(base, d) && canOn.has(d.id)) && rightInShop(d));
   const opened = lines.find((l) => l.key === open && l.page) ?? null;
   const name = draft.name.trim().replace(/\s+/g, ' ');
 
