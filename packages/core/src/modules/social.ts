@@ -452,6 +452,15 @@ export async function saveSocialApps(t: Tenancy, i: z.output<typeof SocialAppsIn
   await savePlatformRow(t, SECRETS_ROW, sec);
   return socialApps(t);
 }
+/**
+ * A new verify token at once (ledger R-11e). Meta is not cut: the token only answers its check of the address
+ * (api.ts › metaAppVerify), made when someone saves the webhook at Meta; its messages are checked with the app secret.
+ */
+export async function rotateSocialVerifyToken(t: Tenancy): Promise<void> {
+  const cur = await platformRow(t, APPS_ROW);
+  if (!clean(cur.verifyToken, 100)) throw new AppError('bad_request', 'Enregistrez d’abord l’app Meta : le jeton est créé au premier enregistrement');
+  await savePlatformRow(t, APPS_ROW, { ...cur, verifyToken: randomToken() });
+}
 /** How many accounts are linked, and for how many boutiques (the control room). */
 export async function socialCounts(t: Tenancy): Promise<{ meta: number; tiktok: number; shops: number }> {
   const r = await t.platform.query(`SELECT provider, count(*)::int AS n FROM platform.social_links GROUP BY provider`);

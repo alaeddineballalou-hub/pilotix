@@ -10,6 +10,7 @@ import type { POut } from '../../lib/platform';
 import { CopyCode } from '../../ui/CopyCode';
 import { Card, Field, Icon, Loading } from '../../ui/kit';
 import { toast } from '../../ui/toast';
+import { ConfirmButton } from '../admin/bits';
 import { TestLines } from '../comptes';
 import { usePilotAction, usePilotCall, usePilotRpc } from './pilotDemo';
 
@@ -42,6 +43,7 @@ function SocialAppsForm({ d, manager }: { d: Apps; manager: boolean }) {
   const [ttId, setTtId] = useState(d.tiktok.appId);
   const [ttSecret, setTtSecret] = useState<string | null>('');
   const save = usePilotAction('p.social.apps.save', { success: t('platform.saved'), onDone: () => (setMetaSecret(''), setTtSecret('')) });
+  const rotate = usePilotAction('p.social.rotateVerifyToken', { success: t(K + 'verifyRotated') });
   const base = typeof window !== 'undefined' ? window.location.origin : '';
   const urls = d.urls ?? { metaRedirect: `${base}/api/oauth/meta/callback`, tiktokRedirect: `${base}/api/oauth/tiktok/callback`, metaWebhook: `${base}/api/hooks/meta-app`, metaDeletion: `${base}/api/hooks/meta-deletion` };
   const digits = (v: string) => v.replace(/\D/g, '').slice(0, 40);
@@ -116,6 +118,12 @@ function SocialAppsForm({ d, manager }: { d: Apps; manager: boolean }) {
             </Field>
             <Field label={t(K + 'verify')}>
               <CopyCode code={d.verifyToken || t(K + 'verifyAfter')} small />
+              {/* a new token reads the page again: only when nothing is left unsaved */}
+              {manager && d.verifyToken && (
+                <ConfirmButton className="btn small" disabled={rotate.isPending || dirty} question={t(K + 'verifyAsk')} onConfirm={() => rotate.mutate({})}>
+                  <Icon name="refresh" /> {t(K + 'verifyRotate')}
+                </ConfirmButton>
+              )}
             </Field>
           </div>
           {/* Meta calls it when a person asks Facebook to delete their data: their linked accounts go, Meta gets a code */}

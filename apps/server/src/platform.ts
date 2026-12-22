@@ -16,7 +16,7 @@ import { config } from './config';
 import { CoreService } from './core.service';
 import { dismissDoctor, serverDoctor } from './doctor';
 import { runWatch, watchState } from './watchers';
-import { saveTurnstileConfig, syncTurnstile, turnstileStatus } from './turnstile';
+import { rotateTurnstile, saveTurnstileConfig, syncTurnstile, turnstileStatus } from './turnstile';
 import { robotGate } from './robot';
 import { offsiteStatus, saveOffsite, sendOffsite, testOffsite } from './offsite';
 import { otpStatus, saveOtp, testOtp } from './otp';
@@ -243,6 +243,7 @@ export class PlatformController {
     }
     // the wrong codes typed before the reset count no more (api.ts › twoStepTry)
     if (name === 'p.shops.twoStepReset') clearLogin(`twostep-acc:${out.accountId}`);
+    if (name === 'p.staff.totpReset') clearLogin(`p-totp-st:${out.id}`);
     // a new password logs out the other sessions: this one gets a fresh token
     if (name === 'p.me.password') {
       const r = (await this.core.t.platform.query('SELECT token_version FROM platform.staff WHERE id = $1', [req.staff.id]))[0];
@@ -306,7 +307,8 @@ export class PlatformController {
 
   /**
    * Cloudflare Turnstile for every shop: « save » the account id and API token (the owner only, Réglages; locked: it is
-   * never removed, only replaced by a new one that Cloudflare accepted), « status », « sync » now. The token never comes back.
+   * never removed, only replaced by a new one that Cloudflare accepted), « status », « sync » now, « rotate » the widgets'
+   * secrets (the owner only). The token and the secrets never come back.
    */
   @Post('turnstile/:action')
   async turnstile(@Param('action') action: string, @Body() body: any, @Req() req: { staff: StaffSession }) {
@@ -319,6 +321,16 @@ export class PlatformController {
       try {
         // locked: no « remove »; a new Account ID and a new token replace the old ones (checked with Cloudflare first)
         return await saveTurnstileConfig(this.core, { accountId: String(body?.accountId ?? '').slice(0, 64), token: String(body?.token ?? '').slice(0, 400) });
+      } catch (e) {
+        throw new core.AppError('bad_request', (e as Error).message);
+      }
+    }
+    if (action === 'rotate') {
+      if (req.staff.role !== 'owner') throw new core.AppError('forbidden', 'Réservé au propriétaire');
+      try {
+        const r = await rotateTurnstile(this.core);
+        await core.recordAudit(this.core.t, req.staff, 'turnstile.rotate', null, { changed: r.rotated.changed, failed: r.rotated.failed.length }).catch(() => null);
+        return r;
       } catch (e) {
         throw new core.AppError('bad_request', (e as Error).message);
       }

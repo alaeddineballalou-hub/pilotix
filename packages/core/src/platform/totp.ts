@@ -107,6 +107,16 @@ export async function totpOff(t: Tenancy, staffId: number, code: string, now = D
   await t.platform.query('UPDATE platform.staff SET totp_secret = NULL, totp_on = false, totp_step = NULL WHERE id = $1', [staffId]);
 }
 
+/**
+ * The phone is lost (ledger R-11e): taken off by the owner (the caller checks who asks). Every session of the person ends,
+ * and so do their remembered devices and a login under way: they come back with the password, then the e-mailed code.
+ * null: it was not on.
+ */
+export async function totpReset(t: Tenancy, staffId: number): Promise<{ email: string; name: string } | null> {
+  const r = (await t.platform.query('UPDATE platform.staff SET totp_secret = NULL, totp_on = false, totp_step = NULL, token_version = token_version + 1 WHERE id = $1 AND totp_on RETURNING email, name', [staffId]))[0];
+  return r ? { email: String(r.email), name: String(r.name) } : null;
+}
+
 /** A login's code: right, and never used before (each code serves once). */
 export async function totpCheck(t: Tenancy, staffId: number, code: string, now = Date.now()): Promise<boolean> {
   const r = await row(t, staffId);

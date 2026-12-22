@@ -6,9 +6,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { shortWhen } from '../../lib/format';
-import { turnstileSave, turnstileStatus } from '../../lib/platform';
+import { turnstileRotate, turnstileSave, turnstileStatus } from '../../lib/platform';
 import { Card, ErrorBox, Field, Icon, Loading } from '../../ui/kit';
 import { toast } from '../../ui/toast';
+import { ConfirmButton } from '../admin/bits';
 
 export function CloudflareBox({ owner }: { owner: boolean }) {
   const { t } = useTranslation();
@@ -30,6 +31,19 @@ export function CloudflareBox({ owner }: { owner: boolean }) {
       await qc.invalidateQueries({ queryKey: ['p'] });
     } catch (e) {
       // the old connection stays as it was
+      toast((e as Error).message, 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rotate = async () => {
+    setBusy(true);
+    try {
+      const { rotated: r } = await turnstileRotate();
+      if (r.failed.length) toast(t('doctor.cf.rotatePart', { ok: r.changed, total: r.changed + r.failed.length, error: r.failed[0].error }), 'bad');
+      else toast(t('doctor.cf.rotateOk'), 'ok');
+      await qc.invalidateQueries({ queryKey: ['p'] });
+    } catch (e) {
       toast((e as Error).message, 'bad');
     } finally {
       setBusy(false);
@@ -64,6 +78,13 @@ export function CloudflareBox({ owner }: { owner: boolean }) {
             </div>
           ) : (
             <p className="muted">{owner ? t('doctor.cf.off') : t('doctor.cf.offOthers')}</p>
+          )}
+          {owner && ts.configured && !open && ts.widgets.length > 0 && (
+            <div>
+              <ConfirmButton className="btn small" disabled={busy} question={t('doctor.cf.rotateAsk')} onConfirm={rotate}>
+                <Icon name="refresh" /> {t('doctor.cf.rotate')}
+              </ConfirmButton>
+            </div>
           )}
           {showForm && (
             <form

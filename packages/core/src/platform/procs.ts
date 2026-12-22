@@ -6,7 +6,7 @@ import bcrypt from 'bcryptjs';
 import { z, ZodTypeAny } from 'zod';
 import { Db, isoOrNull, num, numOrNull } from '../db';
 import { AppError, bad, Ctx, forbidden, inputTooBig, notFound } from '../rpc';
-import { staffTotpOn, totpConfirm, totpOff, totpStart } from './totp';
+import { staffTotpOn, totpConfirm, totpOff, totpReset, totpStart } from './totp';
 import { hashPassword } from '../modules/users';
 import { courierCatalog } from '../couriers/catalog';
 import { clearCourierTestKeys, courierTestState, saveCourierTestKeys } from './courierTests';
@@ -70,7 +70,7 @@ import { darijaBookFile, darijaBookLive, darijaDraft, darijaErr, darijaVersions,
 import { cmBoard, dellalBoard, dellalBooks, dellalBookText, dellalMore, spyBoard } from './aiboard';
 import { saveSpyPlatformConfig, SPY_PER_SHOP_MAX, SPY_TOOLS, spyPlatformConfig, spyPlatformKey, spySearchesToday, type SpyTool } from './spykey';
 import { spyTryKey } from '../modules/spy';
-import { appReady, saveSocialApps, socialApps, SocialAppsInput, socialCounts, SocialTest, socialUrls } from '../modules/social';
+import { appReady, rotateSocialVerifyToken, saveSocialApps, socialApps, SocialAppsInput, socialCounts, SocialTest, socialUrls } from '../modules/social';
 
 export const STAFF_ROLES = ['owner', 'manager', 'support'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
@@ -319,6 +319,7 @@ export type OwnerMail =
   | { kind: 'added'; to: string; name: string; language: string; store: string }
   | { kind: 'receipt'; to: string; name: string; language: string; paymentId: number }
   | { kind: 'twostep'; to: string; name: string; language: string }
+  | { kind: 'stafftotp'; to: string; name: string; language: string }
   | { kind: 'reward'; to: string; name: string; language: string; reward: ReferralReward }
   | { kind: 'answer'; to: string; name: string; language: string; shop: string; subject: string; body: string; slug?: string; thread?: number };
 const Id = z.number().int().positive();
@@ -1134,7 +1135,7 @@ export const PLATFORM_REGISTRY = {
 
   // ---------------------------------------------------------------- staff
   'p.staff.list': pproc(OWNER, z.object({}), async (ctx) =>
-    (await ctx.t.platform.query('SELECT * FROM platform.staff ORDER BY id')).map((r: any) => ({ ...toStaff(r), active: !!r.active, lastLoginAt: isoOrNull(r.last_login_at), createdAt: isoOrNull(r.created_at) })),
+    (await ctx.t.platform.query('SELECT * FROM platform.staff ORDER BY id')).map((r: any) => ({ ...toStaff(r), active: !!r.active, totpOn: !!r.totp_on, lastLoginAt: isoOrNull(r.last_login_at), createdAt: isoOrNull(r.created_at) })),
   ),
 
   'p.staff.save': pproc(
@@ -1172,6 +1173,20 @@ export const PLATFORM_REGISTRY = {
       return { id };
     },
   ),
+
+  /**
+   * Someone of the team lost the phone that makes their codes (ledger R-11e): the owner takes their authenticator app off,
+   * once sure who is asking (`reason`: how, kept in the journal). Never one's own: a stolen session must not remove it
+   * (with a code: `p.me.totp.off`; an owner alone who lost the phone: on the server, docs/secrets.md §3).
+   */
+  'p.staff.totpReset': pproc(OWNER, z.object({ id: Id, reason: z.string().trim().min(3).max(PLATFORM_SHOP_LIMITS.statusReasonMax) }), async (ctx, i) => {
+    if (i.id === ctx.staff.id) throw bad('Pour votre propre compte : menu › « Application d’authentification », avec un code. Téléphone perdu : un autre propriétaire le fait pour vous.');
+    const r = await totpReset(ctx.t, i.id);
+    if (!r) throw bad('L’application d’authentification n’est pas active pour cette personne');
+    await audit(ctx, 'staff.totpReset', null, { email: r.email, reason: i.reason });
+    const mail: OwnerMail = { kind: 'stafftotp', to: r.email, name: r.name, language: 'fr' };
+    return { ok: true as const, id: i.id, email: r.email, mail };
+  }),
 
   // ---------------------------------------------------------------- the phone app (mobile/)
   /** Control room › Réglages › App Android: the latest app GitHub made (null: GitHub out of reach) and the oldest build still allowed. */
@@ -1672,6 +1687,12 @@ export const PLATFORM_REGISTRY = {
   'p.social.apps.save': pproc(MANAGERS, SocialAppsInput, async (ctx, i) => {
     await saveSocialApps(ctx.t, i);
     await audit(ctx, 'social.apps', null, { meta: i.meta.appId || null, tiktok: i.tiktok.appId || null, secretChanged: !!(i.meta.secret || i.tiktok.secret), secretRemoved: i.meta.secret === null || i.tiktok.secret === null });
+    return socialAppsView(ctx);
+  }),
+  /** « Changer le jeton » of the Meta app's webhook (ledger R-11e): Meta's messages go on, only its next check of the address asks the new one. */
+  'p.social.rotateVerifyToken': pproc(MANAGERS, z.object({}), async (ctx) => {
+    await rotateSocialVerifyToken(ctx.t);
+    await audit(ctx, 'social.verifyToken', null, {});
     return socialAppsView(ctx);
   }),
   /**

@@ -416,6 +416,22 @@ export function staffCodeMail(m: { to: string; name: string; code: string }): Ma
   });
 }
 
+/** The owner took a team member's authenticator app off (a lost phone, ledger R-11e): the person is told, in case nobody asked. */
+function staffTotpResetMail(m: { to: string; name: string }, now = new Date()): Mail {
+  return mail(m.to, 'Pilotix : application d’authentification retirée', {
+    l: 'fr',
+    title: 'Application d’authentification retirée',
+    icon: '🔐',
+    hello: hello('fr', m.name),
+    lines: [
+      'Le propriétaire a retiré l’application d’authentification de votre compte du centre de contrôle Pilotix, à la demande faite en votre nom. Tous vos appareils ont été déconnectés.',
+      'Entrez avec votre mot de passe, puis remettez l’application sur votre nouveau téléphone : menu › « Application d’authentification ».',
+    ],
+    box: [['Compte', m.to], ['Date', now.toLocaleString(LOCALE.fr, { timeZone: 'Africa/Algiers', dateStyle: 'long', timeStyle: 'short' })]],
+    note: 'Vous n’avez rien demandé ? Prévenez tout de suite le propriétaire et changez votre mot de passe du centre de contrôle.',
+  });
+}
+
 /** Control room › « Changements API »: the new lines found by the daily look, to the owner and the managers. */
 export function courierWatchMail(m: { to: string; name: string; items: { company: string; title: string }[] }): Mail {
   const n = m.items.length;
@@ -534,6 +550,7 @@ export function ownerMail(m: OwnerMail): Mail | null {
   if (m.kind === 'invite') return inviteMail(m);
   if (m.kind === 'added') return addedMail(m);
   if (m.kind === 'twostep') return twoStepMail({ email: m.to, name: m.name, language: m.language, what: 'staffReset' });
+  if (m.kind === 'stafftotp') return staffTotpResetMail(m);
   if (m.kind === 'answer') return answerMail(m);
   if (m.kind === 'reward') return rewardMail(m);
   return null;

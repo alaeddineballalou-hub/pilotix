@@ -25,6 +25,7 @@ export * from './aiboard';
 export * from './sessions';
 export * from './sealing';
 export * from './totp';
+export * from './turnstilekeys';
 export * from './twostep';
 export * from './appUpdate';
 export * from './shields';

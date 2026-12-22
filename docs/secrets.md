@@ -33,7 +33,7 @@ not in the database, nor in git.
 |---|---|---|---|
 | `JWT_SECRET` | Signs every login: a shop, the control room, the store picker, the backup door, the AI assistants' links. With it, anyone makes themselves a login of any shop **and of the control room** | §1.1 | Everyone logs in again (browser, phone app, control room; « remember this device » too) and **each AI assistant is linked again** in Mon profil. Server restarted. **A planned change (no leak): nobody logs in again**, two keys during 8 days, §1.1 |
 | `JWT_SECRET_OLD` (with `JWT_SECRET_OLD_UNTIL`, its end) | Only during a planned change of `JWT_SECRET`: the key before it, which still **reads** the logins it signed. As dangerous as `JWT_SECRET` until its end | §1.1: both lines taken away after the end | No cut |
-| `DATA_KEY` | Seals the secrets saved in the database (§3, §4). Alone it opens nothing; with a copy of the database it shows them all | §1.5, never alone. If it leaked **with** a copy of the database, changing it is not enough: replace each key of §3 and §4 at its provider: that is what makes those useless (not the ones that cannot be replaced: R-11e and the pepper) | No cut: two keys during the change; the server restarts twice |
+| `DATA_KEY` | Seals the secrets saved in the database (§3, §4). Alone it opens nothing; with a copy of the database it shows them all | §1.5, never alone. If it leaked **with** a copy of the database, changing it is not enough: replace each key of §3 and §4 at its provider: that is what makes those useless (not the pepper, which cannot be replaced) | No cut: two keys during the change; the server restarts twice |
 | `DATA_KEY_OLD` | Only during a change of `DATA_KEY`: the key before it, which still **opens** what it sealed (it never seals). As dangerous as `DATA_KEY` | §1.5: the line taken away once the Doctor says so | No cut |
 | `POSTGRES_PASSWORD` | The database. It is not reachable from the internet (only Docker's own network): useful only to someone already on the server | §1.2 | Database and server restarted |
 | `SMTP_PASS` (with `SMTP_USER`) | Sends e-mails as Pilotix (Brevo): false e-mails to the shops, the quota used up | §1.3 | No cut: two keys at Brevo; the server restarts |
@@ -147,7 +147,7 @@ fi; unset OLD
    line is wrong, or it is not the right key: correct it and restart (nothing was overwritten). Only one or two « Illisible »
    while the couriers work: those were already broken before the change. The line names the place (`shop_3 delivery_companies 5` = shop 3, its courier
    number 5; `public` = the first shop): type that key again on its page (§3, §4), and the red goes at the next look. No page for
-   it (§3: gap R-11e, the pepper): the old key does not open it either, so step 4 may be done once those are the only lines left.
+   it (the pepper): the old key does not open it either, so step 4 may be done once that is the only line left.
 2. **Wait for the next night copy** (03:15, then the off-site one within 30 minutes): it is the first one sealed with the new
    key alone. E-mails waiting to leave (about an hour at most) are then gone too.
 3. **Keep the old key for the older copies**: those made before the change open only with it (14 days on the server, longer at
@@ -285,7 +285,7 @@ delete the old one.
 | `pilot_key`, `pilot_voice_key`, `openai_key` | Pilot AI › Les 3 IA | The three AI companies: someone spends on Pilotix's account |
 | `spy_key_scrapecreators`, `spy_key_searchapi` | Pilot AI › « La clé de recherche de Pilotix » | The two search services: credits used up |
 | `social_secrets` | Pilot AI › « Comptes Meta et TikTok des boutiques » | The **app secrets** of Pilotix's Meta and TikTok apps: false Meta messages accepted as true. Whether Meta keeps the old secret alive for a while after « Reset » was not checked: do it at night, the page open, and paste the new one at once |
-| `social_apps` (its `verifyToken`) | same page | Made by Pilotix, only checked when the webhook's address is saved at Meta. **No page replaces it** (gap R-11e). Alone it lets nobody send a message: those are signed with the app secret |
+| `social_apps` (its `verifyToken`) | same page | Made by Pilotix, only checked when the webhook's address is saved at Meta. « Changer le jeton » on that page makes a new one (owner, managers): Meta's messages go on, nothing to do at Meta until the address is saved there again, then with the new one. Alone it lets nobody send a message: those are signed with the app secret |
 | `cloudflare_turnstile` | Réglages › « Cloudflare (robots) » › « Remplacer par un nouveau » | Cloudflare token limited to Turnstile: the anti-robot boxes changed |
 | `whatsapp_otp` | Réglages › « Code WhatsApp » | Meta system-user token: WhatsApp messages sent as Pilotix |
 | `photo_store` | Pilot AI › « Stockage des photos HD (Cloudflare R2) » | The R2 bucket: photos read or deleted. Two keys possible at Cloudflare |
@@ -298,9 +298,18 @@ Three kinds of secrets are not settings:
 | Column | How it is replaced |
 |---|---|
 | `platform.accounts.totp_secret` (a shop person's second step) | The person turns it off, then on; or an administrator resets it |
-| `platform.staff.totp_secret` (the control room's second step) | The person turns it off with a code of the app, then on. **Nobody can reset it for them** (gap R-11e): keep the app on two phones |
+| `platform.staff.totp_secret` (the control room's second step) | The person turns it off with a code of the app, then on. **Phone lost**: another owner, Équipe Pilotix › « Téléphone perdu », once sure who is asking (kept in the journal; the person's sessions end, an e-mail tells them). **The only owner lost the phone**: on the server, below |
 | `platform.social_links.token`, `platform.social_assets.token` | The shop links its Meta / TikTok account again |
-| `platform.turnstile_widgets.secret` | **No way in Pilotix** (gap R-11e). Do not « rotate » it in Cloudflare alone: Pilotix would keep the old one and customers' forms could be refused. A leak lets someone check anti-robot answers, not read data |
+| `platform.turnstile_widgets.secret` | Réglages › « Cloudflare (robots) » › « Changer les clés secrètes » (owner): every widget at once, no cut, Cloudflare accepts the old ones 2 more hours and no second change meanwhile. Rotated in Cloudflare by hand: press it within the 2 hours, Pilotix takes the new one. A leak lets someone check anti-robot answers, not read data |
+
+**The only owner of the control room lost the phone.** Whoever opens the server as root can do it, nobody else. Type the owner's
+e-mail in the first line; « UPDATE 1 » = done (« UPDATE 0 »: not that e-mail, or the app was not on). Then the password, and the
+e-mailed code; add the app again on the new phone. Better: a second owner account, kept for that day.
+
+```bash
+cd /opt/pilotix; WHO='owner@example.com'
+echo "UPDATE platform.staff SET totp_secret = NULL, totp_on = false, totp_step = NULL, token_version = token_version + 1 WHERE email = lower(:'who') AND totp_on;" | docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T postgres psql -v ON_ERROR_STOP=1 -v who="$WHO" -U pilotix -d pilotix
+```
 
 ## 4. In each shop
 
@@ -333,7 +342,6 @@ Caddy's HTTPS certificates and their keys (volume `caddydata`) are made and rene
 | Row | Gap |
 |---|---|
 | R-11c | The lines that save today's phone app key on its own are written and rehearsed (§2.1). **Not done yet on GitHub**: only the owner can put the secret (decision D46) |
-| R-11e | No way in Pilotix to replace a Turnstile widget's secret or the Meta app's `verifyToken`, nor to reset the second step of a control-room person who lost the phone |
 | R-11f | A new phone app key cannot be published: `mobile.yml` accepts only today's certificate and tests the install over the published app. After a leak of `DEPLOY_SSH_KEY` or of the keystore, the phones stay on the leaked key |
 
 ## Rehearsal

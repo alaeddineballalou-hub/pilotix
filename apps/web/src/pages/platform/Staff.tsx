@@ -1,7 +1,7 @@
 // Pilotix staff: who may enter the control room, and what they may do (owner / manager / support).
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ACCOUNT_LIMITS } from '@pilotix/shared';
+import { ACCOUNT_LIMITS, PLATFORM_SHOP_LIMITS } from '@pilotix/shared';
 import { when } from '../../lib/format';
 import { POut, Staff, usePAction, usePRpc } from '../../lib/platform';
 import { ErrorBox, Field, Loading } from '../../ui/kit';
@@ -14,6 +14,7 @@ export function StaffPage({ staff }: { staff: Staff }) {
   const { t } = useTranslation();
   const q = usePRpc('p.staff.list', {});
   const [edit, setEdit] = useState<Row | 'new' | null>(null);
+  const [reset, setReset] = useState<Row | null>(null);
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   return (
@@ -70,6 +71,12 @@ export function StaffPage({ staff }: { staff: Staff }) {
                     <button type="button" className="btn small" onClick={() => setEdit(s)}>
                       {t('platform.plan.edit')}
                     </button>
+                    {/* a lost phone: never one's own (the server refuses it too) */}
+                    {s.totpOn && s.active && s.id !== staff.id && (
+                      <button type="button" className="btn small" style={{ marginInlineStart: 6 }} onClick={() => setReset(s)}>
+                        {t('platform.staff.totpReset')}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -78,7 +85,37 @@ export function StaffPage({ staff }: { staff: Staff }) {
         </div>
       </div>
       {edit && <StaffForm row={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+      {reset && <TotpResetModal row={reset} onClose={() => setReset(null)} />}
     </div>
+  );
+}
+
+/** Takes the authenticator app off a team member who lost the phone, with how the owner made sure who is asking (kept in the journal). */
+function TotpResetModal({ row, onClose }: { row: Row; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [reason, setReason] = useState('');
+  const m = usePAction('p.staff.totpReset', { success: (r) => t('platform.staff.totpDone', { email: r.email }), onDone: onClose });
+  return (
+    <Modal
+      sheet
+      title={t('platform.staff.totpAsk', { name: row.name })}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className="btn pp-danger" disabled={reason.trim().length < 3 || m.isPending} onClick={() => m.mutate({ id: row.id, reason: reason.trim() })}>
+            {t('platform.twoStep.go')}
+          </button>
+        </>
+      }
+    >
+      <p>{t('platform.staff.totpText')}</p>
+      <Field label={t('platform.twoStep.how')} hint={t('platform.staff.totpHowHint')}>
+        <input autoFocus maxLength={PLATFORM_SHOP_LIMITS.statusReasonMax} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </Field>
+    </Modal>
   );
 }
 

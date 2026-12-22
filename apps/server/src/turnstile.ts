@@ -9,7 +9,7 @@
 //     secret. The secrets and the token never leave the server.
 // Cloudflare unreachable, not set up, or full: nothing breaks, the check is simply off (no points for the order).
 import { Logger } from '@nestjs/common';
-import { sealPlatformSetting, sealString } from '@pilotix/core';
+import { rotateTurnstileSecrets, sealPlatformSetting, sealString } from '@pilotix/core';
 import type { CoreService } from './core.service';
 import { config } from './config';
 
@@ -175,6 +175,22 @@ async function doSync(core: CoreService): Promise<TsStatus> {
   cache.clear();
   await writeConfig(core, { ...c, lastSyncAt: new Date().toISOString(), lastError: error, waiting });
   return turnstileStatus(core);
+}
+
+let rotating = false;
+/** « Changer les clés secrètes » (ledger R-11e): a new secret for every widget, the old ones valid 2 more hours at Cloudflare. */
+export async function rotateTurnstile(core: CoreService): Promise<TsStatus & { rotated: Awaited<ReturnType<typeof rotateTurnstileSecrets>> }> {
+  const c = await readConfig(core);
+  if (!c) throw new Error('Cloudflare n’est pas connecté');
+  if (rotating) throw new Error('Le changement est déjà en cours');
+  rotating = true;
+  try {
+    const rotated = await rotateTurnstileSecrets(core.t, (method, path, body) => cf(c, method, path, body));
+    for (const f of rotated.failed) log.warn(`New secret of ${f.name}: ${f.error}`);
+    return { ...(await turnstileStatus(core)), rotated };
+  } finally {
+    rotating = false;
+  }
 }
 
 // ---------------------------------------------------------------- what the pages use

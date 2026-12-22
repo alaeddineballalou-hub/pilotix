@@ -760,6 +760,10 @@
     "replaceGo": "Check and replace",
     "tokenNew": "The new token (Turnstile: Edit). It never leaves the server.",
     "offOthers": "Not connected yet. Only the owner can connect it (Settings).",
+    "rotate": "Change the secret keys",
+    "rotateAsk": "Change the widgets’ secret keys? The protection does not stop: Cloudflare still accepts the old ones for 2 hours.",
+    "rotateOk": "Secret keys changed",
+    "rotatePart": "{{ok}} of {{total}} changed. {{error}}. Already changed less than 2 hours ago? Wait, then try again.",
     "goSettings": "Connect in Settings"
   },
   "live": "Live · checked {{ago}} ago",

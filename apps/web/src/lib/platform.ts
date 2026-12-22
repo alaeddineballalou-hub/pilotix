@@ -131,6 +131,8 @@ export interface OtpStatus {
 export const otpStatus = () => req<OtpStatus>('/otp/status', {});
 export const otpSave = (body: { on: boolean; phoneId: string; token?: string; template: string; lang: string; button: boolean }) => req<OtpStatus>('/otp/save', body);
 export const otpTest = (phone: string) => req<OtpStatus>('/otp/test', { phone });
+/** New secrets for the widgets (owner): how many changed, and which did not. */
+export const turnstileRotate = () => req<NonNullable<ServerDoctorReport['turnstile']> & { rotated: { changed: number; failed: { name: string; error: string }[] } }>('/turnstile/rotate', {});
 export const turnstileSync = () => req<NonNullable<ServerDoctorReport['turnstile']>>('/turnstile/sync', {});
 
 /** Sauvegardes › Copie hors du serveur (apps/server/src/offsite.ts): Backblaze B2, encrypted with the owner's passphrase. */

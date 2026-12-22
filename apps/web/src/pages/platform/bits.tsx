@@ -89,6 +89,12 @@ export function auditText(t: TFunction, a: AuditRow): string {
     case 'staff.create':
     case 'staff.update':
       return t(a.action === 'staff.create' ? 'platform.log.staffCreate' : 'platform.log.staffUpdate', { email: d.email ?? '', role: t(`platform.roles.${d.role}`, { defaultValue: d.role ?? '' }) });
+    case 'staff.totpReset':
+      return t('platform.log.staffTotpReset', { email: d.email ?? '', reason: d.reason ?? '' });
+    case 'social.verifyToken':
+      return t('platform.log.socialVerifyToken');
+    case 'turnstile.rotate':
+      return t('platform.log.turnstileRotate', { ok: d.changed ?? 0, bad: d.failed ?? 0 });
     case 'staff.password':
       return t('platform.log.staffPassword');
     // a person's second login step (core twostep.ts)

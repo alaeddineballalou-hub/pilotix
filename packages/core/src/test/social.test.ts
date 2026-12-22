@@ -207,6 +207,7 @@ const APPS = { meta: { appId: '1234567890', configId: '', secret: 'meta-app-secr
 test('Pilotix puts in its Meta and TikTok apps: their secrets are kept but never shown; the boutiques can link', async () => {
   const before = await call('social.list', a, {});
   assert.deepEqual(before.apps, { meta: false, tiktok: false });
+  await assert.rejects(() => p('p.social.rotateVerifyToken', {}), /premier enregistrement/);
   await assert.rejects(() => call('social.start', a, { provider: 'meta' }), /pas encore prête/);
   const r: any = await p('p.social.apps.save', APPS);
   assert.equal(r.meta.hasSecret, true);
@@ -218,6 +219,12 @@ test('Pilotix puts in its Meta and TikTok apps: their secrets are kept but never
   // '' keeps a secret
   const kept: any = await p('p.social.apps.save', { meta: { ...APPS.meta, secret: '' }, tiktok: { ...APPS.tiktok, secret: '' } });
   assert.deepEqual(kept.ready, { meta: true, tiktok: true });
+  assert.equal(kept.verifyToken, r.verifyToken, 'saving again keeps the token');
+  // « Changer le jeton » (ledger R-11e): a new one, the rest untouched, a form opened before does not bring the old one back
+  const turned: any = await p('p.social.rotateVerifyToken', {});
+  assert.ok(turned.verifyToken.length > 20 && turned.verifyToken !== r.verifyToken);
+  assert.deepEqual({ ...turned, verifyToken: '' }, { ...kept, verifyToken: '' });
+  assert.equal(((await p('p.social.apps.save', { meta: { ...APPS.meta, secret: '' }, tiktok: { ...APPS.tiktok, secret: '' } })) as any).verifyToken, turned.verifyToken);
   const now = await call('social.list', a, {});
   assert.deepEqual(now.apps, { meta: true, tiktok: true });
   assert.equal(now.canAll, true, 'the owner of two boutiques may link for both');

@@ -27,7 +27,7 @@ import { openSealed } from './secretbox';
  */
 export const MAIL_QUEUE = 'pilotix-mails';
 
-export type MailKind = 'reset' | 'verify' | 'signup' | 'password' | 'twostep' | 'referral' | 'invite' | 'added' | 'receipt' | 'reward' | 'answer' | 'reminder' | 'quality' | 'coach' | 'ai-limit' | 'courier-watch' | 'alert';
+export type MailKind = 'reset' | 'verify' | 'signup' | 'password' | 'twostep' | 'stafftotp' | 'referral' | 'invite' | 'added' | 'receipt' | 'reward' | 'answer' | 'reminder' | 'quality' | 'coach' | 'ai-limit' | 'courier-watch' | 'alert';
 interface MailJob {
   kind: MailKind;
   /** the e-mail (JSON), sealed */
