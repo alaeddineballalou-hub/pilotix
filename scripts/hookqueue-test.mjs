@@ -122,6 +122,17 @@ step('a message given up is kept in the Doctor: its shop, why, its tries (S-11d)
   await w.onModuleDestroy();
   check((await doc.readQueues()).hooks.length === 0, 'stopped: no queue read any more');
   await q.close();
+  // no Redis at all: a message lost at its only try is kept too, even when its shop cannot be read
+  const c3 = fakeCore({ 'leads.receive': () => { throw new Error('lead lost'); }, 'dellal.receive': () => ({ conversationId: 3, messageId: 30 }), 'dellal.answer': () => { throw new Error('answer lost'); } });
+  const d3 = new HookQueue(c3);
+  await d3.take(hookJobs(c3.ref, { leads: [{ id: 'l' }], incoming: [{ channel: 'tiktok', externalId: 'k', text: 'a', messageId: 'k9' }] }));
+  const has = (name, why, shop) => doc.doctorState.failedList().some((f) => f.name === name && f.why === why && f.shop === shop && f.tries === 1);
+  await until(() => has('hook-answer', 'answer lost', 'fake'), 5000);
+  check(has('hook-leads', 'lead lost', 'fake') && has('hook-answer', 'answer lost', 'fake'), 'no Redis: a lost lead and a lost answer are kept', doc.doctorState.failedList());
+  c3.shop = async () => { throw new Error('database gone'); };
+  await d3.take(hookJobs(c3.ref, { statuses: [{ id: 's' }] }));
+  await until(() => has('hook-statuses', 'database gone', 'shop-7'), 3000);
+  check(has('hook-statuses', 'database gone', 'shop-7'), 'Redis and the database away: kept with the shop’s number', doc.doctorState.failedList());
 }
 
 step('a customer’s messages keep their order; one answer for the newest');

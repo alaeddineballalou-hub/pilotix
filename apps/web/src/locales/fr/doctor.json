@@ -325,9 +325,9 @@
       "short": "Suivi des colis"
     },
     "jobBacklog": {
-      "title": "{{waiting}} tâches attendent leur tour (la plus ancienne depuis {{min}} min)",
-      "why": "Les tâches de fond prêtes à partir s’accumulent : le serveur n’arrive plus à suivre.",
-      "fix": "Regardez quelle tâche est lente dans « Tâches automatiques » (souvent la synchro des livreurs). Si ça dure, redémarrer le serveur la nuit, avec l’accord du propriétaire.",
+      "title": "{{waiting}} tâches ou messages attendent leur tour (le plus ancien depuis {{min}} min)",
+      "why": "Les tâches de fond ou les messages reçus prêts à partir s’accumulent : le serveur n’arrive plus à suivre.",
+      "fix": "Regardez quelle file attend dans « Files d’attente » : pour les tâches, laquelle est lente (souvent la synchro des livreurs). Si ça dure, redémarrer le serveur la nuit, avec l’accord du propriétaire.",
       "short": "File des tâches",
       "okTitle": "La file des tâches avance ({{waiting}} en attente)"
     },

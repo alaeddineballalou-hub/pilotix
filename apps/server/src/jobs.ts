@@ -210,9 +210,15 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       'pilotix',
       async (job) => {
         if (job.name === 'partitions') {
-          for (const ref of await this.core.jobShops(true))
+          for (const ref of await this.core.jobShops(true)) {
+            let why: string | undefined;
             for (let i = 0; i <= 3; i++)
-              await ref.db.query(`SELECT ensure_events_partition((date_trunc('month', now()) + make_interval(months => $1))::date)`, [i]).catch((e) => this.log.warn(`[${ref.shop.slug}] partitions: ${e.message}`));
+              await ref.db.query(`SELECT ensure_events_partition((date_trunc('month', now()) + make_interval(months => $1))::date)`, [i]).catch((e) => {
+                why = e.message;
+                this.log.warn(`[${ref.shop.slug}] partitions: ${e.message}`);
+              });
+            doctorState.jobShop('partitions', ref.shop.slug, why === undefined, undefined, why);
+          }
           return null;
         }
         if (job.name === 'platform-reminders') {
@@ -309,7 +315,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       this.log.error(`${job?.name} failed: ${err.message}`);
     });
     // the Doctor (control room) sees each job's last run
-    this.worker.on('completed', (job) => doctorState.job(job.name, true));
+    // (a run left out because the last one still works, or only started, does not say that an earlier failure is over)
+    this.worker.on('completed', (job, r) => doctorState.job(job.name, true, undefined, undefined, !r?.skipped && !r?.started));
     // couriers every 5 minutes (it was 30): Redis keeps the old repeat timer, removed here
     try {
       for (const r of await this.queue.getRepeatableJobs()) if (r.name === 'courier-sync' && Number(r.every) !== 5 * 60_000) await this.queue.removeRepeatableByKey(r.key);
@@ -438,7 +445,9 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           await core.pilotLearn.saveCases(pdb, cases);
           await core.pilotLearn.pilotAdvance(pdb, ref.shop.id, core.pilotLearn.nextSince(cases, { limit: 2000, now, since }));
           shops++;
+          doctorState.jobShop('pilot-ai-night', ref.shop.slug, true);
         } catch (e) {
+          doctorState.jobShop('pilot-ai-night', ref.shop.slug, false, undefined, (e as Error).message);
           log.warn(`[${ref.shop.slug}] ${(e as Error).message}`);
         }
       }

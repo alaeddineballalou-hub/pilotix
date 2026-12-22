@@ -108,6 +108,8 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   message given up after its tries is kept 7 days (300 lines, in the Doctor's Redis copy) with its shop, its reason
   (phones and e-mails masked), its tries and when the job worked again; shown in the Doctor « Tâches en échec sur 7
   jours », next to the backlog of the four queues. Shown only: nothing is tried again from there.
+  Known limit: a message waiting for another try is timed from the start of its last try plus its pause (BullMQ keeps no
+  time of the failure), so after a very slow try its wait reads a little long.
 - Shops are processed in parallel (`JOB_SHOPS_PARALLEL`).
 - Demo shops, sleeping shops (`JOB_SLEEP_DAYS`) and shops whose plan lacks the job's feature are skipped (the
   `FEATURE` map in `jobs.ts`).

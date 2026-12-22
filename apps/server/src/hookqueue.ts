@@ -226,7 +226,11 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
               void this.givenUp(j.kind, j.shop, x.why, 1);
             }),
           )
-          .catch((e: any) => this.log.warn(`[shop ${j.shop}] ${j.kind}: ${e?.message ?? e}`));
+          .catch((e: any) => {
+            // the shop itself could not be read (the database away too): the whole webhook is lost
+            this.log.warn(`[shop ${j.shop}] ${j.kind}: ${e?.message ?? e}`);
+            void this.givenUp(j.kind, j.shop, String(e?.message ?? e), 1);
+          });
       const wait = HOOK_WAIT_MS[j.kind];
       if (wait) setTimeout(go, wait);
       else go();
@@ -367,7 +371,12 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
     const q = this.answers;
     // the same message planned twice (a try cut just after this line) is one job
     const ok = await this.saved(q ? () => q.add('answer', a, { ...KEPT, jobId: `a-${a.shop}-${a.conv}-${a.msg}`, attempts: ANSWER_TRIES, backoff: { type: 'exponential', delay: 15_000 }, delay: ANSWER_WAIT_MS }) : null);
-    if (!ok) setTimeout(() => void this.answer(a, false).catch((e: any) => new Logger('Dellal').warn(`[shop ${a.shop}] conversation ${a.conv}: ${e?.message ?? e}`)), ANSWER_WAIT_MS);
+    if (ok) return;
+    const failed = (e: any) => {
+      new Logger('Dellal').warn(`[shop ${a.shop}] conversation ${a.conv}: ${e?.message ?? e}`);
+      if (!core.hookRefused(e)) void this.givenUp('answer', a.shop, String(e?.message ?? e), 1);
+    };
+    setTimeout(() => void this.answer(a, false).catch(failed), ANSWER_WAIT_MS);
   }
 
   private async answerJob(job: Job<AnswerJob>) {

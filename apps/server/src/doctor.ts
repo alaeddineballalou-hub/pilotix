@@ -630,7 +630,8 @@ export class DoctorState {
   }
   private jobsSince: number;
 
-  job(name: string, ok: boolean, error?: string, now = Date.now()) {
+  /** `ran`: false when the run did no work itself (S-11d: an earlier failure is then not said to be over). */
+  job(name: string, ok: boolean, error?: string, now = Date.now(), ran = true) {
     const j = this.jobs.get(name) ?? { runs: 0, fails: 0, lastOkAt: null, lastErrorAt: null, lastError: null };
     j.runs++;
     if (ok) j.lastOkAt = now;
@@ -642,7 +643,7 @@ export class DoctorState {
     this.jobs.set(name, j);
     if (isJobName(name)) {
       this.streak(name, ok, now);
-      this.kept(name, null, ok, error, now);
+      if (ran) this.kept(name, null, ok, error, now);
     }
     this.changes++;
   }
@@ -1005,7 +1006,9 @@ const peerKey = (role: ProcessRole) => (role === 'web' ? WORKER_DOCTOR_KEY : DOC
  *  S-11d: a received message this process had to work itself (Redis away) and lost stays: it is its own. */
 function withoutJobs(snap: unknown): unknown {
   if (!snap || typeof snap !== 'object') return snap;
-  return { ...(snap as DoctorSnapshot), jobs: [], fails: [], streaks: [], couriers: [], failed: ((snap as DoctorSnapshot).failed ?? []).filter((f) => String(f?.name).startsWith('hook-')) };
+  const s = snap as DoctorSnapshot;
+  const fails = (Array.isArray(s.fails) ? s.fails : []).map(([day, l]): [string, [string, number][]] => [day, (Array.isArray(l) ? l : []).filter((x) => String(x?.[0]).startsWith('hook-'))]);
+  return { ...s, jobs: [], fails, streaks: [], couriers: [], failed: (Array.isArray(s.failed) ? s.failed : []).filter((f) => String(f?.name).startsWith('hook-')) };
 }
 
 const timeOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);

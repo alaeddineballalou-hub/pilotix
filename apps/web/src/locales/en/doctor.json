@@ -325,9 +325,9 @@
       "short": "Parcel tracking"
     },
     "jobBacklog": {
-      "title": "{{waiting}} tasks are waiting their turn (the oldest for {{min}} min)",
-      "why": "Background tasks ready to run are piling up: the server is not keeping up.",
-      "fix": "See which task is slow in “Automatic tasks” (often the courier sync). If it lasts, restart the server at night, with the owner’s yes.",
+      "title": "{{waiting}} tasks or messages are waiting their turn (the oldest for {{min}} min)",
+      "why": "Background tasks or received messages ready to run are piling up: the server is not keeping up.",
+      "fix": "See which queue is waiting in “Queues”: for the tasks, which one is slow (often the courier sync). If it lasts, restart the server at night, with the owner’s yes.",
       "short": "Task queue",
       "okTitle": "The task queue is moving ({{waiting}} waiting)"
     },

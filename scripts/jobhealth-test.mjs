@@ -7,6 +7,7 @@
 //   5. S-11d: each failed job kept 7 days with its shop, its reason and its tries; the received messages' queues
 //   node scripts/jobhealth-test.mjs
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -245,6 +246,20 @@ step('failed jobs kept: which job, which shop, why, how many tries');
   web.hookFailed('leads', 'boutique-w', 'Redis away', 1, now - MIN);
   const both = doc.combinedDoctor(web, snap, 'web', now).failedList(now).map((f) => f.name).sort().join();
   check(both === 'hook-incoming,hook-leads,sheets-sync', 'the website and the worker as one', both);
+  const day = doc.combinedDoctor(web, snap, 'web', now).failsOf(new Date(now + H).toISOString().slice(0, 10)).map((f) => f.job).sort().join();
+  check(day.includes('hook-leads') && !day.includes('auto-run'), 'the day’s failures count the website’s own lost messages (not its old timer lines)', day);
+
+  // a run that did no work says nothing about an earlier failure
+  const k = new doc.DoctorState();
+  k.job('pilot-ai-night', false, 'boom', noon);
+  k.job('pilot-ai-night', true, undefined, noon + MIN, false);
+  check(k.failedList(noon + MIN)[0].okAt === null, 'only started, or left out: the failure is not said to be over');
+  k.job('pilot-ai-night', true, undefined, noon + 2 * MIN);
+  check(k.failedList(noon + 2 * MIN)[0].okAt === noon + 2 * MIN, 'a real good run says it');
+
+  // jobs.ts gives each shop's failure its reason
+  const src = readFileSync(join(ROOT, 'apps/server/src/jobs.ts'), 'utf8');
+  check((src.match(/jobShop\((?:job\.name|'[a-z-]+'), ref\.shop\.slug, (?:false|why === undefined), undefined, /g) ?? []).length === 3 && !/jobShop\([^)]*false\)/.test(src), 'jobs.ts: no shop’s failure without its reason');
 
   // the received messages' queues in the backlog alert: judged on the oldest wait, not on how many
   const q = (waiting, min) => [{ name: 'hooks', waiting, active: 1, delayed: 2, oldestWaitMs: min === null ? null : min * MIN }];
@@ -257,6 +272,10 @@ step('failed jobs kept: which job, which shop, why, how many tries');
   const t = noon;
   check(readyAt({ timestamp: t, opts: { delay: 4000 }, attemptsMade: 0 }) === t + 4000, 'a job waits from the time it was due');
   check(readyAt({ timestamp: t, opts: { backoff: { type: 'exponential', delay: 2000 } }, attemptsMade: 3, processedOn: t + 60_000 }) === t + 68_000, 'one tried again: from the end of its pause, not from its first try');
+  // (BullMQ gives the newest first unless asked for the oldest)
+  const big = Array.from({ length: 300 }, (_, i) => ({ timestamp: t - i * 1000, opts: {}, attemptsMade: 0 }));
+  const far = await oldestWait({ getJobs: async (_types, from, to, asc) => (asc ? [...big].reverse() : big).slice(from, to + 1) }, 0, t);
+  check(far === 299_000, 'the oldest of a long queue, not the oldest of the newest 200', far);
   const w = await oldestWait({ getJobs: async () => [undefined, { timestamp: t - 60 * MIN, opts: {}, attemptsMade: 0 }] }, t - 10 * MIN, t);
   check(w === 10 * MIN, 'a wait from before the start counts from the start', w);
 }
