@@ -626,7 +626,7 @@ The next run applies it.
 - Answer: A — answer D38 and D39 and say « push P1-01b » (and « push P1-07c2b ») in your own chat; Phase 2 starts after. 19 Dec 2026 11:31 (the owner on the Development Pilotix page)
 
 ### D43 — Dellal's delivery price: say the product's real price (P2-04)
-- Status: open
+- Status: closed
 - Holds: P2-04
 - Why it needs you: when a customer asks Dellal « ch7al tawsil ? », Dellal answers with the shop's general delivery
   price for the wilaya (`dellal.ts › deliveryFee`, `clientFee`). The order Dellal then creates uses the real one
