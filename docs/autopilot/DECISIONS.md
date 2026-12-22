@@ -636,3 +636,17 @@ The next run applies it.
   that, the general price « à partir de … » (recommended: no surprise at the door)  B) keep it as it is
 - Answer:
 
+### D44 — The background work in its own box on the live server (S-11e2): may it go on `main`?
+- Status: open
+- Holds: S-11e2
+- Why it needs you: it changes how the live server runs (`deploy/docker-compose.yml`, `install.sh`, `update.sh`): one more
+  box, `worker`, for the background jobs. Ready on the branch `preview/ap-S-11e2`, tested with the real boxes on the PC,
+  reviewed by another AI model.
+- In simple words: today one program does everything: the agents' screens, and the work behind (parcel statuses every
+  5 minutes, reminders, planned posts, received messages). When the work behind is heavy, the screens can slow down. With
+  A, the work behind gets its own program on the same server: a heavy job no longer slows the agents. Nobody sees
+  anything different. It uses a little more memory, and if that program stops, you get a red alert after 20 minutes
+  and the site keeps working. One line on the server brings back today's way. With B, all stays in one program.
+- Options: A) yes — the autopilot puts it on `main` and on the Deploy page, for your « Déployer cette nuit »
+  (recommended)  B) not now — keep one program
+- Answer:
