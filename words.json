@@ -910,6 +910,18 @@
   "S-11e2": {
    "hash": "6db3c5a5a8bf",
    "words": "Jobs get their own box on the live server, so a heavy job no longer slows the agents"
+  },
+  "S-14a": {
+   "hash": "479d491377b5",
+   "words": "A courier that is down is not called for 2 minutes; screens say when it tries again"
+  },
+  "S-14b": {
+   "hash": "78a5e8576f45",
+   "words": "The Doctor shows which outside service is paused now, and how many times a day"
+  },
+  "S-14c": {
+   "hash": "b3d66f2a14d2",
+   "words": "Same pause for Meta, TikTok, WhatsApp, SMS, Google Sheets and backups; nothing sent twice"
   }
  },
  "decisions": {
