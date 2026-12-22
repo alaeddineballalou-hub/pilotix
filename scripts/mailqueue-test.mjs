@@ -4,7 +4,7 @@
 //   REDIS_URL=… node scripts/mailqueue-test.mjs
 import { fork } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -213,6 +213,42 @@ startMails('redis://127.0.0.1:1', {});
 await queueMail('alert', mail('away@x.test'));
 check(got('away@x.test').length === 1, 'Redis away: sent (the red alerts say so)');
 await stopMails();
+{
+  // a Redis behind a door: shut at the start, then open; then silent in the middle of a saving, then answering again
+  const pairs = new Set();
+  let silent = false;
+  const held = [];
+  const door = createServer((a) => {
+    const b = connect(Number(at.port || 6379), at.hostname);
+    const pair = [a, b];
+    pairs.add(pair);
+    const pipe = (from, to) => from.on('data', (d) => (silent ? held.push(() => to.write(d)) : to.write(d))).on('error', () => {}).on('close', () => (pairs.delete(pair), to.destroy()));
+    pipe(a, b);
+    pipe(b, a);
+  });
+  const free = await new Promise((r) => door.listen(0, '127.0.0.1', () => { const p = door.address().port; door.close(() => r(p)); }));
+  startMails(`redis://127.0.0.1:${free}/12`, { pauses: PAUSES });
+  await Promise.all([1, 2, 3, 4, 5].map((i) => queueMail('alert', mail(`cold${i}@x.test`))));
+  const cold = () => [1, 2, 3, 4, 5].map((i) => got(`cold${i}@x.test`).length).join();
+  check(cold() === '1,1,1,1,1', 'Redis away at the start: sent without it', cold());
+  await new Promise((r) => door.listen(free, '127.0.0.1', r));
+  await until(async () => (await queueMail('alert', mail('back@x.test')), got('back@x.test').length));
+  await sleep(1500);
+  check(cold() === '1,1,1,1,1' && !(await left()), 'Redis back: they do not leave a second time', cold());
+  silent = true;
+  const slow = [1, 2, 3, 4, 5].map((i) => `slow${i}@x.test`);
+  await Promise.all(slow.map((to) => queueMail('alert', mail(to))));
+  const n = () => slow.map((to) => got(to).length).join();
+  check(n() === '1,1,1,1,1', 'Redis silent in the middle of the saving: sent without it', n());
+  silent = false;
+  held.splice(0).forEach((f) => f());
+  await until(async () => !(await left()), 5000);
+  await sleep(1500);
+  check(n() === '1,1,1,1,1' && !(await left()), 'Redis answers again, with its copies: dropped', { n: n(), left: await left() });
+  await stopMails();
+  door.close();
+  pairs.forEach((p) => p.forEach((s) => s.destroy()));
+}
 
 step('the website’s own given-up e-mails show in the Doctor of both processes');
 {

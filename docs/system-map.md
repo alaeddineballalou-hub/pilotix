@@ -120,7 +120,7 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   just before its text goes out, and a try cut after that is not repeated (it may have arrived). An address the mail server
   says does not exist gets one try. Given up: `mail-…` in the Doctor's failed jobs; the e-mail itself is not kept.
   Both processes send (`web` and `worker`), so a stopped worker holds none. Redis away or no `REDIS_URL`: sent at once in
-  the background, one try. The one e-mail outside: the control room's login code, waited for so the person is told.
+  the background, one try (Redis lost in the middle of a saving: its copy is marked and dropped). The one e-mail outside: the control room's login code, waited for so the person is told.
   Known limits: two reset requests during an outage can arrive in the wrong order (only the newest link opens); an e-mail
   cut in the last instant before its text is said « maybe arrived » though it did not. Tested in `scripts/mailqueue-test.mjs`.
 - Shops are processed in parallel (`JOB_SHOPS_PARALLEL`).

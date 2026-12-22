@@ -19,7 +19,9 @@ import { openSealed } from './secretbox';
  *  - The e-mail waits sealed (DATA_KEY): a copy of Redis alone shows no reset link.
  *  - Both processes send (PROCESS_ROLE web and worker): one of them stopped holds no e-mail, not even « the worker is
  *    stopped ». A job is one process's at a time.
- *  - Redis away or not configured: sent at once, in the background, with one try, as before.
+ *  - Redis away or not configured: sent at once, in the background, with one try, as before. Nothing is asked of a Redis
+ *    that is not there (it would write the e-mail once back, and it would leave twice); one that stops answering in the
+ *    middle of the saving may have it all the same: the e-mail is marked « gone », and its copy is dropped.
  *
  * Not here: the control room's login code (platform.ts), waited for on purpose so the person is told when it cannot leave.
  */
@@ -41,11 +43,17 @@ const SAVE_MS = 5000;
 const STOP_MS = 5000;
 /** The claim outlives every try. */
 const CLAIM_S = 86_400;
+const GONE = 'gone';
 const claimKey = (id: string) => `pilotix:mail:claim:${id}`;
 
 let conns: IORedis[] = [];
 let queue: Queue<MailJob> | null = null;
 let worker: Worker<MailJob> | null = null;
+/** the connection that saves, and one that waits for Redis to be back */
+let save: IORedis | null = null;
+let patient: IORedis | null = null;
+/** sent without the queue, though Redis may have them too (ids; for as long as this process lives) */
+const gone = new Set<string>();
 let pauses: readonly number[] = MAIL_PAUSES;
 let awayAt = 0;
 
@@ -54,6 +62,12 @@ function away(why: string) {
   if (Date.now() - awayAt < 60_000) return;
   awayAt = Date.now();
   log.warn(`redis: ${why}`);
+}
+
+/** Redis answers now, or within `ms` (a start, a short cut). */
+async function ready(c: IORedis, ms: number): Promise<boolean> {
+  for (const end = Date.now() + ms; c.status !== 'ready'; await new Promise((r) => setTimeout(r, 50))) if (Date.now() >= end || c.status === 'end') return false;
+  return true;
 }
 
 /** `opts`: for the tests (shorter pauses; a process that only saves). */
@@ -66,15 +80,16 @@ export function startMails(redisUrl: string | undefined, opts: { pauses?: readon
     conns.push(c);
     return c;
   };
-  const save = open({ maxRetriesPerRequest: 1, enableOfflineQueue: false });
-  const q = (queue = new Queue<MailJob>(MAIL_QUEUE, { connection: save }));
+  const s = (save = open({ maxRetriesPerRequest: 1, enableOfflineQueue: false }));
+  patient = open({ maxRetriesPerRequest: null });
+  const q = (queue = new Queue<MailJob>(MAIL_QUEUE, { connection: s }));
   q.on('error', (e) => away(e.message));
   setMailProbe(async () => {
     const c = await q.getJobCounts('waiting', 'active', 'delayed');
     return { name: 'mails', waiting: c.waiting ?? 0, active: c.active ?? 0, delayed: c.delayed ?? 0, oldestWaitMs: c.waiting ? await oldestWait(q, doctorState.startedAt) : null };
   });
   if (opts.works === false) return;
-  const w = (worker = new Worker<MailJob>(MAIL_QUEUE, (job) => work(job, save), {
+  const w = (worker = new Worker<MailJob>(MAIL_QUEUE, (job) => work(job, s), {
     connection: open({ maxRetriesPerRequest: null }),
     concurrency: 5,
     // cut by restarts: taken up again (the claim keeps it from leaving twice)
@@ -92,7 +107,7 @@ export function startMails(redisUrl: string | undefined, opts: { pauses?: readon
 
 export async function stopMails(): Promise<void> {
   const [w, q, cs] = [worker, queue, conns];
-  worker = queue = null;
+  worker = queue = save = patient = null;
   conns = [];
   setMailProbe(null);
   let timer: NodeJS.Timeout | undefined;
@@ -118,22 +133,27 @@ export async function queueMail(kind: MailKind, m: Mail | null, opts: { until?: 
 }
 
 async function saved(kind: MailKind, m: Mail, until?: number): Promise<boolean> {
-  const q = queue;
-  if (!q) return false;
+  const [q, s, p] = [queue, save, patient];
+  if (!q || !s) return false;
+  if (!(await ready(s, SAVE_MS))) {
+    away('no answer: e-mail sent without the queue');
+    return false;
+  }
+  const id = `m-${randomUUID()}`;
   let timer: NodeJS.Timeout | undefined;
-  let late = false;
   try {
     const writing = q.add(
       kind,
       { kind, mail: core.sealString(JSON.stringify(m)), ...(until ? { until } : {}) },
-      { jobId: `m-${randomUUID()}`, attempts: pauses.length + 1, backoff: { type: 'mail' }, removeOnComplete: true, removeOnFail: true },
+      { jobId: id, attempts: pauses.length + 1, backoff: { type: 'mail' }, removeOnComplete: true, removeOnFail: true },
     );
-    // Redis answered after all, once the e-mail had left without it: taken back
-    writing.then((j) => late && void j.remove().catch(() => null)).catch(() => null);
+    writing.catch(() => null);
     await Promise.race([writing, new Promise((_, no) => (timer = setTimeout(() => no(new Error('no answer')), SAVE_MS)))]);
     return true;
   } catch (e: any) {
-    late = true;
+    // Redis may have it all the same, now or once back: its copy must not leave too
+    gone.add(id);
+    p?.set(claimKey(id), GONE, 'EX', CLAIM_S).catch(() => null);
     away(`${e?.message ?? e}: e-mail sent without the queue`);
     return false;
   } finally {
@@ -143,6 +163,8 @@ async function saved(kind: MailKind, m: Mail, until?: number): Promise<boolean> 
 
 async function work(job: Job<MailJob>, redis: IORedis): Promise<void> {
   const { until } = job.data;
+  const key = claimKey(job.id!);
+  if (gone.has(job.id!) || (await redis.get(key)) === GONE) return;
   if (until && Date.now() >= until) throw new UnrecoverableError('Trop tard : le lien de cet e-mail ne marche plus');
   let m: Mail;
   try {
@@ -150,7 +172,6 @@ async function work(job: Job<MailJob>, redis: IORedis): Promise<void> {
   } catch {
     throw new UnrecoverableError('E-mail illisible (DATA_KEY changée ?)');
   }
-  const key = claimKey(job.id!);
   let mine = false;
   try {
     await sendMail(m, {
