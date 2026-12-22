@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-981 actions: 116 for every logged-in person, 293 for the administrator only, 572 for some roles; 450 ask a right.
+982 actions: 117 for every logged-in person, 293 for the administrator only, 572 for some roles; 450 ask a right.
 
 ## Actions
 
@@ -175,6 +175,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `boutiques.copy` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `boutiques.copyPreview` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `boutiques.list` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `boutiques.logo` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `boutiques.save` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `caisse.add` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | `act:caisse.add` |
 | `caisse.cancel` |  |  |  |  |  |  |  |  |  | — |
