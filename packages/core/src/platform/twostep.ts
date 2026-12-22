@@ -7,7 +7,7 @@
 // Turning it on ends the person's other sessions. Turned off with a code, by the administrator of the person's only
 // store, or by Pilotix's team for the others (an owner, someone of several boutiques: `p.shops.twoStepReset`): both
 // resets end every session of the person. Each change is a line of the control room's journal (twoStepLog) and an
-// e-mail to the person (the server: passwordMails.ts).
+// e-mail to the person (the server: mails.ts, twoStepMail).
 import { isoOrNull, num } from '../db';
 import { bad } from '../rpc';
 import { sealString } from '../secretbox';
