@@ -229,3 +229,14 @@ html[data-theme='dark'] .lc-stop:focus-visible, html[data-theme='dark'] .lc-in:f
 #ads .ad-vr-c b.neg { color: var(--coral); }
 #ads .ad-vr-m { color: var(--muted); font-size: 12px; }
 #ads .ad-vr-act { margin-inline-start: auto; padding-inline-start: 8px; }
+
+/* « Comparer » under a number of Publicité */
+#ads .kpi .cmp { font-size: 13px; font-weight: 600; color: var(--muted); }
+#ads .kpi .cmp.good { color: #1F6B3A; }
+#ads .kpi .cmp.bad { color: #B3261E; }
+html[data-theme="dark"] #ads .kpi .cmp.good { color: #7FD79B; }
+html[data-theme="dark"] #ads .kpi .cmp.bad { color: #FF9C92; }
+#ads .kpi.net .cmp { color: inherit; opacity: .9; }
+#ads .ad-cmpnote { margin: 0 0 10px; }
+#ads .ad-head .ad-ctrl { grid-template-columns: minmax(17rem, 1.6fr) minmax(11.5rem, 1.1fr) minmax(11rem, 1.4fr) auto; }
+@media (max-width: 1100px) { #ads .ad-head .ad-ctrl { grid-template-columns: repeat(2, minmax(0, 1fr)); } #ads .ad-head .ad-ctrl > .ad-dates { grid-column: 1 / -1; } }

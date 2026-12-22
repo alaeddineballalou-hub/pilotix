@@ -18,7 +18,7 @@
     "lastmonth": "Last month",
     "custom": "Chosen dates"
   },
-  "cmpWith": "Compared with {{days}}.",
+  "cmpWith": "Compared with {{days}}",
   "cmpRoad": "Some orders are still on the road: delivered and profit will still go up (shown in grey).",
   "from": "From",
   "to": "To",

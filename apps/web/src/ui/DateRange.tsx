@@ -39,9 +39,9 @@ export function DateRange<K extends string>({ days, period, shortcuts, max = day
   const text = days && !all?.on ? daysText(days, i18n.language) : '';
   const close = () => setOpen(false);
   const body = (
-    <div className={`dr${onDays ? '' : ' short'}`}>
-      <div className="dr-main">
-        <div className="dr-list" role="group" aria-label={title}>
+    <div className={`pxdt${onDays ? '' : ' short'}`}>
+      <div className="pxdt-main">
+        <div className="pxdt-list" role="group" aria-label={title}>
           {all && (
             <button type="button" aria-pressed={all.on} className={all.on ? 'on' : ''} onClick={() => (all.pick(), close())}>
               {allName}
@@ -56,7 +56,7 @@ export function DateRange<K extends string>({ days, period, shortcuts, max = day
         {onDays && <Calendar days={all?.on ? null : days} max={max} onDays={(d) => (onDays(d), close())} />}
       </div>
       {onCompare && days && (
-        <label className="dr-cmp">
+        <label className="pxdt-cmp">
           <input type="checkbox" role="switch" checked={!!compare} onChange={(e) => onCompare(e.target.checked)} />
           <b>{t('dates.compare')}</b>
           <span>{t('dates.with', { days: daysText(daysBefore(days), i18n.language) })}</span>
@@ -66,11 +66,11 @@ export function DateRange<K extends string>({ days, period, shortcuts, max = day
   );
   return (
     <>
-      <button ref={anchor} type="button" className={`dr-btn${open ? ' open' : ''}${inline ? ' inline' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button ref={anchor} type="button" className={`pxdt-btn${open ? ' open' : ''}${inline ? ' inline' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <Icon name="calendar" />
         {name && <b>{name}</b>}
         {text && <span className={name ? '' : 'only'}>{text}</span>}
-        <i className="dr-dn" aria-hidden="true" />
+        <i className="pxdt-dn" aria-hidden="true" />
       </button>
       {open &&
         (phone ? (
@@ -78,7 +78,7 @@ export function DateRange<K extends string>({ days, period, shortcuts, max = day
             {body}
           </Sheet>
         ) : (
-          <Float anchor={anchor} onClose={close} minWidth={onDays ? 520 : 200} maxHeight={500} className="dr-float">
+          <Float anchor={anchor} onClose={close} minWidth={onDays ? 520 : 200} maxHeight={500} className="pxdt-float">
             {body}
           </Float>
         ))}
@@ -129,19 +129,19 @@ function Calendar({ days, max, onDays }: { days: Days | null; max: string; onDay
   };
   const full = new Intl.DateTimeFormat(l, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   return (
-    <div className="dr-cal">
-      <div className="dr-head">
+    <div className="pxdt-cal">
+      <div className="pxdt-head">
         <button type="button" aria-label={t('dates.prevMonth')} onClick={() => move(-1)}>
-          <i className="dr-ar back" aria-hidden="true" />
+          <i className="pxdt-ar back" aria-hidden="true" />
         </button>
         <b>{new Intl.DateTimeFormat(l, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(start)}</b>
         <button type="button" aria-label={t('dates.nextMonth')} disabled={month >= max.slice(0, 7)} onClick={() => move(1)}>
-          <i className="dr-ar" aria-hidden="true" />
+          <i className="pxdt-ar" aria-hidden="true" />
         </button>
       </div>
-      <div className="dr-grid" onMouseLeave={() => setOver(null)}>
+      <div className="pxdt-grid" onMouseLeave={() => setOver(null)}>
         {cells.slice(0, 7).map((d) => (
-          <span key={d} className="dr-wd" aria-hidden="true">
+          <span key={d} className="pxdt-wd" aria-hidden="true">
             {new Intl.DateTimeFormat(l, { weekday: 'short', timeZone: 'UTC' }).format(ms(d))}
           </span>
         ))}
@@ -155,7 +155,7 @@ function Calendar({ days, max, onDays }: { days: Days | null; max: string; onDay
           );
         })}
       </div>
-      <p className="dr-tip" aria-live="polite">{t(first ? 'dates.pickLast' : 'dates.pickFirst')}</p>
+      <p className="pxdt-tip" aria-live="polite">{t(first ? 'dates.pickLast' : 'dates.pickFirst')}</p>
     </div>
   );
 }

@@ -27,7 +27,7 @@ button.ecs-n:hover, button.ecs-n.on { text-decoration-color: currentColor; }
 .ecs-fb { margin: 4px 0 14px; }
 .ecs-d { display: contents; }
 .ecs-fb select.px-sx-pill { text-overflow: ellipsis; }
-.ecs-fb select.px-sx-pill.on, .ecs-d.on .dr-btn { border-color: var(--c-accent); background-color: var(--c-accent-tint); color: var(--c-accent-ink); font-weight: 600; }
+.ecs-fb select.px-sx-pill.on, .ecs-d.on .pxdt-btn { border-color: var(--c-accent); background-color: var(--c-accent-tint); color: var(--c-accent-ink); font-weight: 600; }
 .ecs-basis { margin-inline: 2px 4px; font-size: 13px; white-space: nowrap; }
 .ecs-basis .px-help { width: 15px; height: 15px; margin-inline-start: 6px; vertical-align: 0; }
 .ecs-clear { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 999px; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }

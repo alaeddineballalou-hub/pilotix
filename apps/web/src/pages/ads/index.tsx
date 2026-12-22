@@ -235,7 +235,7 @@ export function Publicite(_: Partial<PageProps> = {}) {
             </div>
             {compare && old.data && (
               <p className="note ad-cmpnote">
-                {t('ads.cmpWith', { days: daysText(before, i18n.language) })} {d.totals.enRoute > 0 && t('ads.cmpRoad')}
+                {[t('ads.cmpWith', { days: daysText(before, i18n.language) }), ...(d.totals.enRoute > 0 ? [t('ads.cmpRoad')] : [])].join(' · ')}
               </p>
             )}
             <Kpis d={d} fxOk={fxOk} old={compare && !q.isPlaceholderData ? (old.data ?? null) : null} />
