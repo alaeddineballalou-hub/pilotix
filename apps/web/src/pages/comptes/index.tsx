@@ -676,6 +676,11 @@ function WhatsappRow({ d, busy }: { d: List; busy: boolean }) {
           )}
         </div>
       )}
+      {!wa && !waiting && d.waReady && (
+        <div className="cpt-svc-wide">
+          <WaKeyBox />
+        </div>
+      )}
       {/* another number: Meta's window again (its own « Continuer avec Facebook ») */}
       {wa && !waiting && (
         <div className="cpt-svc-wide cpt-again">
@@ -705,6 +710,48 @@ function WhatsappRow({ d, busy }: { d: List; busy: boolean }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * « Coller une clé WhatsApp »: the other way to connect the number, when Meta's window does not give it. The key is made in
+ * the boutique's own Meta business for Pilotix's app; the server asks Meta about it and the number, and never shows it again.
+ */
+function WaKeyBox() {
+  const { t } = useTranslation();
+  const [key, setKey] = useState('');
+  const [phoneId, setPhoneId] = useState('');
+  const save = useAction('social.waKey', {
+    onDone: (r) => {
+      setKey('');
+      setPhoneId('');
+      toast(r.warn ? r.warn : t(K + 'wa.done'), r.warn ? 'bad' : 'ok');
+    },
+  });
+  const ready = key.trim().length >= 30 && phoneId.length >= 5;
+  return (
+    <details className="cpt-key">
+      <summary>{t(K + 'waKey.toggle')}</summary>
+      <p className="cpt-muted">{t(K + 'waKey.help')}</p>
+      <bdi className="dl-path" dir="ltr">
+        Meta Business Suite › Settings › Users › System users › Generate token
+      </bdi>
+      <form
+        className="cpt-key-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready && !save.isPending) save.mutate({ token: key.trim(), phoneId });
+        }}
+      >
+        <label htmlFor="cpt-wakey-id">{t(K + 'waKey.phoneId')}</label>
+        <input id="cpt-wakey-id" className="ltr cpt-key-row" inputMode="numeric" autoComplete="off" value={phoneId} maxLength={30} placeholder="106540352242922" onChange={(e) => setPhoneId(e.target.value.replace(/\D/g, ''))} />
+        <label htmlFor="cpt-wakey-in">{t(K + 'waKey.label')}</label>
+        <input id="cpt-wakey-in" type="password" className="ltr" autoComplete="off" spellCheck={false} value={key} placeholder="EAA…" onChange={(e) => setKey(e.target.value)} />
+        <button type="submit" className="btn small" disabled={!ready || save.isPending}>
+          {save.isPending ? t(K + 'adsKey.saving') : t(K + 'waKey.save')}
+        </button>
+      </form>
+    </details>
   );
 }
 

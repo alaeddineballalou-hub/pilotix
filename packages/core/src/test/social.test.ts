@@ -736,6 +736,38 @@ test('« Connecter WhatsApp » in Meta’s own popup (JavaScript SDK): the code 
   await p('p.social.apps.save', { meta: { ...APPS.meta, configId: '', waConfigId: '', secret: '' }, tiktok: { ...APPS.tiktok, secret: '' } });
 });
 
+test('« Coller une clé WhatsApp »: the key and the number’s ID, asked to Meta, link the number to this boutique; another app’s key, a missing permission or another number are refused', async () => {
+  const key = `EAAG${'w'.repeat(60)}`;
+  const phoneId = '109988770031';
+  const all = ['whatsapp_business_management', 'whatsapp_business_messaging'];
+  const before = probe;
+  wa = { waba: '102030405090', numbers: [{ id: '109988770030', display_phone_number: '+1 555 000 0030' }, { id: phoneId, display_phone_number: '+1 555 000 0031', verified_name: 'Test' }], registerFail: false };
+  try {
+    probe = { ...probe, keyValid: false };
+    await assert.rejects(() => call('social.waKey', b, { token: key, phoneId }), /Meta refuse cette clé/);
+    probe = { ...probe, keyValid: true, keyApp: '999', scopes: all };
+    await assert.rejects(() => call('social.waKey', b, { token: key, phoneId }), /l’app de Pilotix/);
+    probe = { ...probe, keyApp: APPS.meta.appId, scopes: ['whatsapp_business_management'] };
+    await assert.rejects(() => call('social.waKey', b, { token: key, phoneId }), /whatsapp_business_messaging/);
+    probe = { ...probe, scopes: all, keyType: 'SYSTEM_USER' };
+    await assert.rejects(() => call('social.waKey', b, { token: key, phoneId: '109988770099' }), /ne voit pas ce numéro/);
+    await assert.rejects(() => call('social.waKey', b, { token: key, phoneId: '+213 770' }), /chiffres/);
+    assert.notEqual(await setting(b, 'secret_dellal_wa_token'), key, 'nothing kept from a refusal');
+    calls.length = 0;
+    const r: any = await call('social.waKey', b, { token: key, phoneId });
+    assert.equal(r.ok, true);
+    assert.ok(!JSON.stringify(r).includes(key), 'the key never comes back to the page');
+    assert.equal(await setting(b, 'secret_dellal_wa_token'), key);
+    assert.equal((await setting(b, 'dellal')).whatsappPhoneId, phoneId);
+    assert.equal((await setting(b, 'notify')).wabaId, '102030405090');
+    assert.ok(calls.some((c) => c.method === 'POST' && new URL(c.url).pathname.endsWith('/102030405090/subscribed_apps')), 'its messages come to Pilotix');
+  } finally {
+    await call('social.waRemove', b, {});
+    probe = before;
+    wa = { waba: '', numbers: [], registerFail: false };
+  }
+});
+
 test('« Connecter WhatsApp » with the boutique’s WhatsApp Business app number (coexistence): linked, never registered again, its contacts and chats asked once', async () => {
   await p('p.social.apps.save', { meta: { ...APPS.meta, configId: '777000111', waConfigId: '880011223344', secret: '' }, tiktok: { ...APPS.tiktok, secret: '' } });
   wa = { waba: '102030405080', numbers: [{ id: '109988770009', display_phone_number: '+213 770 00 00 09', verified_name: 'Bébé Oran', bizApp: true }], registerFail: false };

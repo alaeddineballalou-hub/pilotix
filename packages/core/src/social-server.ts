@@ -464,6 +464,44 @@ export async function finishWhatsappPopup(t: Tenancy, shopId: number, a: { state
   }
 }
 
+/**
+ * « Coller une clé WhatsApp »: a key made in the boutique's own Meta business (a system user's token, for Pilotix's app,
+ * with whatsapp_business_management and whatsapp_business_messaging) and its number's ID. For a number Meta's window can
+ * not give: the business that owns Pilotix's app, and every boutique until Meta approves the WhatsApp permissions. Meta
+ * says for which app and which WhatsApp accounts the key was made; the number must be in one of those accounts.
+ */
+export async function pasteWaKey(t: Tenancy, a: { token: string; phoneId: string; shopId: number }) {
+  const apps = await socialApps(t);
+  const secret = await socialSecret(t, 'meta');
+  if (!apps.meta.appId || !secret) throw new AppError('bad_request', 'L’app Meta de Pilotix n’est pas prête.');
+  const dbg = (await graph('debug_token', { input_token: a.token, access_token: `${apps.meta.appId}|${secret}` }).catch(() => null))?.data;
+  if (!dbg?.is_valid) throw new AppError('bad_request', 'Meta refuse cette clé : générez-en une nouvelle et collez-la en entier.');
+  if (String(dbg.app_id) !== String(apps.meta.appId)) throw new AppError('bad_request', 'Cette clé n’est pas faite pour l’app de Pilotix : choisissez PILOTIX APP en la générant.');
+  const scopes: string[] = Array.isArray(dbg.scopes) ? dbg.scopes.map(String) : [];
+  const missing = ['whatsapp_business_management', 'whatsapp_business_messaging'].filter((x) => !scopes.includes(x));
+  if (missing.length) throw new AppError('bad_request', `Il manque une permission à cette clé : ${missing.join(', ')}.`);
+  const granular: any[] = Array.isArray(dbg.granular_scopes) ? dbg.granular_scopes : [];
+  const wabas = [...new Set(granular.filter((x) => x?.scope === 'whatsapp_business_management').flatMap((x) => (Array.isArray(x.target_ids) ? x.target_ids.map(String) : [])))].filter((x) => /^\d{1,30}$/.test(x));
+  for (const id of wabas) {
+    const nums = await graph(`${id}/phone_numbers`, { fields: 'id,display_phone_number,verified_name', limit: '100', access_token: a.token }).catch(() => null);
+    const n = (Array.isArray(nums?.data) ? nums.data : []).find((x: any) => String(x?.id ?? '') === a.phoneId);
+    if (!n) continue;
+    const ends = Number(dbg.expires_at) || 0;
+    const phone = String(n.display_phone_number ?? '').slice(0, 40);
+    return linkWhatsapp(t, a.shopId, {
+      provider: 'meta',
+      extId: id,
+      name: String(n.verified_name || 'WhatsApp').slice(0, 200),
+      token: a.token,
+      tokenKind: dbg.type === 'SYSTEM_USER' ? 'system' : 'user',
+      expiresAt: ends ? new Date(ends * 1000).toISOString() : null,
+      assets: [],
+      whatsapp: { wabaId: id, phoneId: a.phoneId, phone, name: String(n.verified_name || 'WhatsApp').slice(0, 200) },
+    });
+  }
+  throw new AppError('bad_request', 'Cette clé ne voit pas ce numéro : donnez d’abord le compte WhatsApp à l’utilisateur système (Ajouter des ressources), puis générez la clé. Vérifiez aussi l’ID du numéro.');
+}
+
 /** A TikTok for Business login: the advertiser's token and the ad accounts it opened to Pilotix. */
 async function tiktokAccount(t: Tenancy, code: string): Promise<FoundAccount> {
   const apps = await socialApps(t);
@@ -726,6 +764,7 @@ export async function pasteAdsKey(t: Tenancy, a: { token: string; shopId: number
 export async function runSocial(action: string, args: any, ctx: Ctx): Promise<unknown> {
   if (action === 'test') return testLink(ctx.t!, num(args?.shopId), num(args?.linkId), ctx.server?.publicUrl ?? '');
   if (action === 'waFinish') return finishWhatsappPopup(ctx.t!, num(args?.shopId), args ?? {});
+  if (action === 'waKey') return pasteWaKey(ctx.t!, { token: String(args?.token ?? ''), phoneId: String(args?.phoneId ?? ''), shopId: num(args?.shopId) });
   if (action === 'adsKey') return pasteAdsKey(ctx.t!, { token: String(args?.token ?? ''), shopId: num(args?.shopId), ownerId: num(args?.ownerId), by: String(args?.by ?? '') });
   if (action.startsWith('ttCatalog')) return runTtCatalog(action, args ?? {}, ctx);
   throw new AppError('bad_request', `Action inconnue : ${action}`);

@@ -454,6 +454,13 @@
     "wa": "WhatsApp",
     "app": "Pilotix’s Meta app (for the Pilotix team)"
   },
+  "waKey": {
+    "toggle": "Another way: paste a WhatsApp key",
+    "help": "If Meta’s window does not give your number. In your Meta Business Suite, make a system user key for Pilotix’s app, with whatsapp_business_management and whatsapp_business_messaging. Pilotix keeps it on its server and never shows it again.",
+    "phoneId": "Phone number ID (WhatsApp Manager, not the phone number)",
+    "label": "WhatsApp key",
+    "save": "Check and connect"
+  },
   "adsKey": {
     "toggle": "Another way: paste a Meta Ads key",
     "help": "If Facebook’s window does not give your ad accounts. In your Meta Business Suite, make a system user key for Pilotix’s app, with ads_read and ads_management. Paste it here: Pilotix keeps it on its server and never shows it again.",
