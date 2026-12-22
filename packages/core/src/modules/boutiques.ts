@@ -96,8 +96,8 @@ export async function myBoutiques(ctx: Ctx): Promise<Boutique[]> {
   return out;
 }
 
-/** A boutique the person owns (on a platform: the account that created it), ready to change. */
-export async function ownBoutique(ctx: Ctx, id: number, notOwner = 'Seul le propriétaire de la boutique change son nom et son logo'): Promise<{ shop: Shop | null; db: Db }> {
+/** A boutique the person owns (on a platform: the account that created it), ready to change; `anyKind`: an agency's or a marketer's space too. */
+export async function ownBoutique(ctx: Ctx, id: number, notOwner = 'Seul le propriétaire de la boutique change son nom et son logo', anyKind = false): Promise<{ shop: Shop | null; db: Db }> {
   const t = ctx.t;
   if (!t || !ctx.shop) {
     if (id !== (ctx.shop?.id ?? 0)) throw notFound('Boutique introuvable');
@@ -106,7 +106,7 @@ export async function ownBoutique(ctx: Ctx, id: number, notOwner = 'Seul le prop
   }
   const s = await loadShop(t, { id });
   if (!s || s.status === 'deleted' || s.status === 'archived') throw notFound('Boutique introuvable');
-  if (s.kind !== 'store') throw bad('Seules les boutiques se changent ici');
+  if (s.kind !== 'store' && !anyKind) throw bad('Seules les boutiques se changent ici');
   const acc = await accountByEmail(t, ctx.session.profile.email);
   if (!acc || s.ownerAccountId !== acc.id) throw forbidden(notOwner);
   return { shop: s, db: s.id === ctx.shop.id ? ctx.db : t.shop(s.schema) };
@@ -122,6 +122,12 @@ const SaveIn = z.object({
   slug: z.string().trim().toLowerCase().max(60).optional(),
   /** undefined: unchanged; null: no logo */
   logo: z.string().max(LOGO_MAX + 100).nullable().optional(),
+});
+
+const LogoIn = z.object({
+  id: z.number().int().min(0),
+  /** null: no logo */
+  logo: z.string().max(LOGO_MAX + 100).nullable(),
 });
 
 export const boutiqueProcs = {
@@ -149,5 +155,14 @@ export const boutiqueProcs = {
     ctx.server?.platformChanged?.();
     if (!shop || shop.id === ctx.shop?.id) ctx.emit({ type: 'settings' });
     return (await myBoutiques(ctx)).find((b) => b.id === (shop ? shop.id : (ctx.shop?.id ?? 0)))!;
+  }),
+
+  /** Its owner changes the logo alone — an agency's or a marketer's space too (its Réglages; the owner, 22 Dec 2026). */
+  'boutiques.logo': proc(null, LogoIn, async (ctx, i) => {
+    const { shop, db } = await ownBoutique(ctx, i.id, 'Seul le propriétaire change le logo', true);
+    await setShopLogo(db, i.logo, shop ? undefined : ctx.session.profile.id);
+    ctx.server?.platformChanged?.();
+    if (!shop || shop.id === ctx.shop?.id) ctx.emit({ type: 'settings' });
+    return { logo: await shopLogo(db) };
   }),
 };

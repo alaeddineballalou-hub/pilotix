@@ -30,7 +30,7 @@ export const FREE_ACTIONS: readonly string[] = [
   // recordings, listening and the card keep each chef to his team (callrec.ts › hearScope inside)
   'callrec.clients', 'callrec.finish', 'callrec.forOrder', 'callrec.listen', 'callrec.part', 'callrec.start', 'callrec.state',
   'auto.alertMine', 'auto.pushTest',
-  'boutiques.copy', 'boutiques.copyPreview', 'boutiques.list', 'boutiques.save',
+  'boutiques.copy', 'boutiques.copyPreview', 'boutiques.list', 'boutiques.logo', 'boutiques.save',
   'caisse.list', 'caisse.mine', 'caisse.view',
   'campaigns.optin',
   'cash.chat', 'cash.chatSend', 'cash.chatThreads', 'cash.livreurs',

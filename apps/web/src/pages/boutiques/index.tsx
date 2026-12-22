@@ -4,7 +4,7 @@
 // its name and logo (boutiques.save). Its link (pilotix.online/<link>/…) was chosen when the boutique was made and never
 // changes: it is shown, locked.
 import { ACCOUNT_LIMITS, type Boutique } from '@pilotix/shared';
-import { DragEvent, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, serverUrl } from '../../lib/backend';
 import { usePagesBase } from '../../lib/pages';
@@ -14,6 +14,7 @@ import { useSession } from '../../lib/session';
 import { AddStoreModal } from '../../layout/Accounts';
 import { BoutiqueLogo, useBoutiques } from '../../layout/Boutiques';
 import { CopyCard } from './CopyCard';
+import { LogoBox } from './LogoBox';
 import type { PageProps } from '../registry';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { toast } from '../../ui/toast';
@@ -21,37 +22,6 @@ import './boutiques.css';
 
 /** The site's address as people read it: pilotix.online (the preview: its own made-up address) */
 const siteHost = () => (backend.kind === 'demo' ? 'demo.pilotix.local' : serverUrl() || window.location.origin).replace(/^https?:\/\//, '').replace(/\/+$/, '');
-
-/** A picture chosen by the seller, made a small square logo (256 px at most, WebP or PNG), as the server keeps it. */
-async function toLogo(file: File, t: (k: string) => string): Promise<string> {
-  if (!/^image\//.test(file.type)) throw new Error(t('boutiques.logoType'));
-  if (file.size > 5 * 1024 * 1024) throw new Error(t('boutiques.logoBig'));
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const w = img.naturalWidth || 256;
-    const h = img.naturalHeight || 256;
-    for (const size of [256, 192, 128]) {
-      const c = document.createElement('canvas');
-      c.width = size;
-      c.height = size;
-      const g = c.getContext('2d');
-      if (!g) break;
-      const k = Math.min(size / w, size / h);
-      g.drawImage(img, (size - w * k) / 2, (size - h * k) / 2, w * k, h * k);
-      let out = c.toDataURL('image/webp', 0.9);
-      if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/png');
-      if (out.length <= 150_000) return out;
-    }
-    throw new Error(t('boutiques.logoBig'));
-  } catch (e: any) {
-    throw new Error(e?.message && e.message !== 'EncodingError' ? e.message : t('boutiques.logoType'));
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 export function Boutiques({ sub }: PageProps) {
   const { t } = useTranslation();
@@ -113,9 +83,7 @@ function Editor({ b }: { b: Boutique }) {
   const { session, refresh, switchStore } = useSession();
   const [name, setName] = useState(b.name);
   const [logo, setLogo] = useState<string | null>(b.logo);
-  const [drag, setDrag] = useState(false);
   const [opening, setOpening] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
   const host = siteHost();
   // the landing pages' own address (go.<domain>) once it answers: the preview shows a page's link there
   const pagesBase = usePagesBase();
@@ -129,19 +97,6 @@ function Editor({ b }: { b: Boutique }) {
     },
   });
 
-  const pick = async (f: File | undefined | null) => {
-    if (!f) return;
-    try {
-      setLogo(await toLogo(f, t));
-    } catch (e: any) {
-      toast(e?.message ?? t('boutiques.logoType'), 'bad');
-    }
-  };
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    setDrag(false);
-    void pick(e.dataTransfer.files?.[0]);
-  };
   const blocked = name.trim().length < 2;
   // its link is not sent: it never changes
   const submit = () => save.mutate({ id: b.id, name: name.trim(), ...(logo !== b.logo ? { logo } : {}) });
@@ -169,30 +124,7 @@ function Editor({ b }: { b: Boutique }) {
           <span className="lab" id="bqp-logo-l">
             {t('boutiques.logo')}
           </span>
-          <div
-            className={`bqp-drop${drag ? ' drag' : ''}`}
-            onDragOver={(e) => (e.preventDefault(), setDrag(true))}
-            onDragLeave={() => setDrag(false)}
-            onDrop={onDrop}
-            aria-labelledby="bqp-logo-l"
-          >
-            <BoutiqueLogo name={shown} logo={logo} size={84} className="bqp-drop-logo" />
-            <div className="bqp-drop-t">
-              <b>{t('boutiques.dropHere')}</b>
-              <div className="bqp-drop-btns">
-                <button type="button" className="btn small" onClick={() => file.current?.click()}>
-                  <Icon name="upload" /> {logo ? t('boutiques.changeLogo') : t('boutiques.chooseFile')}
-                </button>
-                {logo && (
-                  <button type="button" className="btn small ghost bqp-remove" onClick={() => setLogo(null)}>
-                    <Icon name="trash" /> {t('boutiques.removeLogo')}
-                  </button>
-                )}
-              </div>
-              <span className="bqp-hint">{t('boutiques.logoHint')}</span>
-            </div>
-            <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" hidden onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ''))} />
-          </div>
+          <LogoBox name={shown} logo={logo} onChange={setLogo} labelledBy="bqp-logo-l" />
         </div>
 
         <label className="bqp-field">

@@ -18,6 +18,11 @@
 .agx-hero-t p { margin: 0; font-size: 14px; max-width: 56ch; }
 .agx-code .px-copy { font-family: var(--f-display); font-size: 30px; font-weight: 700; letter-spacing: 0.08em; color: var(--ink); background: var(--c-accent-tint); border: 2px dashed var(--c-accent); border-radius: 14px; padding: 6px 16px; }
 
+/* Réglages: the space's logo box, its code beside it, « Ajouter un vendeur » at the end */
+.card.agx-hero-logo { gap: 20px; }
+.agx-hero-logo .agx-hero-t { flex: 1 1 260px; }
+.agx-hero-logo .bqp-drop { flex: 0 1 auto; min-width: 0; }
+
 /* « waiting for Pilotix's check » and other banners */
 html body .card.agx-banner { flex-direction: row; gap: 14px; align-items: flex-start; background: var(--c-warn-tint) !important; }
 .agx-banner > div { flex: 1; min-width: 0; }

@@ -119,6 +119,29 @@ test('only the owner changes a boutique; a logo is checked; nobody changes a lin
   assert.deepEqual((await storeChoices(t, OWNER.email)).map((c) => c.slug).sort(), [slug, s2.slug].sort());
 });
 
+test('an agency’s and a marketer’s space have a logo too: only their owner changes it, from their own space', async () => {
+  const t = await server();
+  const { s1, s3 } = await twoBoutiques(t);
+  for (const kind of ['agency', 'marketer'] as const) {
+    const s = await provisionShop(t, { name: `Espace ${kind}`, kind, planId: null, trialDays: 30, owner: { name: 'Karim', email: OWNER.email }, password: OWNER.password, verified: true });
+    const k = await as(t, s.id, OWNER);
+    const mine = async () => ((await call('boutiques.list', k, {})) as any[]).find((b) => b.id === s.id);
+    assert.equal((await mine()).logo, null);
+    assert.equal(((await call('boutiques.logo', k, { id: s.id, logo: PNG })) as any).logo, PNG);
+    assert.equal((await mine()).logo, PNG);
+    assert.equal((await mine()).name, `Espace ${kind}`);
+    // his boutiques keep theirs
+    assert.equal((await getSetting(t.shop(s1.schema), 'logo')).url, null);
+    // another account cannot; a picture is checked the same way
+    await assert.rejects(call('boutiques.logo', await as(t, s3.id, OTHER), { id: s.id, logo: null }), /propriétaire/);
+    await assert.rejects(call('boutiques.logo', k, { id: s.id, logo: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }), /PNG, JPEG ou WebP/);
+    assert.equal((await mine()).logo, PNG);
+    // its name and link still do not change here
+    await assert.rejects(call('boutiques.save', k, { id: s.id, name: 'Autre' }), /Seules les boutiques/);
+    assert.equal(((await call('boutiques.logo', k, { id: s.id, logo: null })) as any).logo, null);
+  }
+});
+
 test('a server with one shop (and the preview before the platform): this shop alone, its admin changes it', async () => {
   const { PGlite } = await import('@electric-sql/pglite');
   const t = pgliteTenancy(new PGlite() as any);

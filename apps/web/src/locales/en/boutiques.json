@@ -20,6 +20,7 @@
   "logoHint": "PNG, JPG, WebP or SVG · square is best · 5 MB at most",
   "logoType": "Choose a picture (PNG, JPG, WebP or SVG)",
   "logoBig": "Picture too heavy: choose a smaller one",
+  "logoSaved": "Logo updated",
   "name": "Boutique name",
   "nameHint": "The name your team, your customers and the delivery people see.",
   "link": "Boutique link",

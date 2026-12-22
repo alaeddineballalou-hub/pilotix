@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Out, rpc } from '../../lib/backend';
 import { da, dateOnly, n, pct } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
+import { useBoutiques } from '../../layout/Boutiques';
 import { SellerScope, useSeller } from '../../lib/seller';
 import { ownerGroups, ownerRows, useSellers } from '../../lib/sellers';
 import { useSession } from '../../lib/session';
@@ -20,6 +21,7 @@ import { toast } from '../../ui/toast';
 import { UsersPage } from '../admin/Users';
 import { AgencyPaymentPlans } from '../admin/AgencyPaymentPlans';
 import { PlanSummary } from '../admin/PlanSummary';
+import { LogoBox } from '../boutiques/LogoBox';
 import { KpiBox } from '../dashboard/util';
 import type { PageProps } from '../registry';
 import { BillLines, billOf, BillsList, CountsLine, CountsRow, EndModal, Lead, LinkStatus, monthLabel, MonthPicker, PriceEditor, PriceList, TaskChips, TaskPicker, usePartnerKind, useTp } from './parts';
@@ -1066,7 +1068,16 @@ const EXAMPLE: AgencyCounts = { ...NO_COUNTS, received: 300, confirmed: 210, del
 /** A marketer's example month: its ad sets, their spend, the orders they brought, the profit left. */
 const MK_EXAMPLE: AgencyCounts = { ...NO_COUNTS, adsets: 12, spend: 420_000, orders: 380, delivered: 240, returned: 70, net: 310_000, successes: 4 };
 
-/** The partner's code (sellers add it with it) and its usual prices. */
+/** The space's logo (choice 1 of the owner, 22 Dec 2026): saved as soon as it is chosen; only its owner changes it. */
+function SpaceLogo() {
+  const { t } = useTranslation();
+  const cur = useBoutiques().data?.find((b) => b.current);
+  const save = useAction('boutiques.logo', { success: t('boutiques.logoSaved') });
+  if (!cur?.owner) return null;
+  return <LogoBox name={cur.name} logo={cur.logo} label={t('boutiques.logo')} busy={save.isPending} onChange={(logo) => save.mutate({ id: cur.id, logo })} />;
+}
+
+/** The partner's logo, its code (sellers add it with it) and its usual prices. */
 export function AgencySettings({ sub }: PageProps) {
   const { t } = useTranslation();
   const tp = useTp();
@@ -1083,7 +1094,8 @@ export function AgencySettings({ sub }: PageProps) {
   const ex = billOf(p, sample, kind);
   return (
     <div className="agx-page">
-      <section className="card agx-hero">
+      <section className="card agx-hero agx-hero-logo">
+        <SpaceLogo />
         <div className="agx-hero-t">
           <strong>{q.data!.agency.name}</strong>
           <small>{tp('home.yourCode')}</small>

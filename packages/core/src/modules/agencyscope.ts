@@ -704,7 +704,7 @@ const MARKETER_MANAGEMENT = new Set(['management.plans', 'management.rolePlans',
 
 const AGENCY_INBOX = new Set(['inbox.list', 'inbox.read', 'inbox.readAll', 'inbox.run', 'push.key', 'push.subscribe', 'push.unsubscribe', 'push.test']);
 /** What a partner's own space answers (its own team and account; the rest are the agency.* actions). */
-const AGENCY_SPACE = new Set(['me.get', 'me.language', 'me.password', 'me.ui', 'me.setUi', 'me.update', 'me.seen', 'me.delete', 'management.myBonuses', 'users.list', 'users.create', 'users.update', 'users.phoneCheck', 'admin.users.resetPassword', 'boutiques.list', 'boutiques.slugCheck', 'boutiques.save']);
+const AGENCY_SPACE = new Set(['me.get', 'me.language', 'me.password', 'me.ui', 'me.setUi', 'me.update', 'me.seen', 'me.delete', 'management.myBonuses', 'users.list', 'users.create', 'users.update', 'users.phoneCheck', 'admin.users.resetPassword', 'boutiques.list', 'boutiques.slugCheck', 'boutiques.save', 'boutiques.logo']);
 /**
  * A confirmation agency's own column presets (owner's choice, 25 Nov 2026): kept in the agency's space, whatever seller
  * is picked at the top of the page (« Tous les vendeurs » too). Its chief and its chefs d'équipe save them and put one in
