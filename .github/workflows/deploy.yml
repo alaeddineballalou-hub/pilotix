@@ -204,9 +204,6 @@ jobs:
         run: |
           grep -h '^Server:' "$RUNNER_TEMP/update.log" || echo "No « Server: » line in the update (an older install.sh)"
           grep -q '^Server: OK' "$RUNNER_TEMP/update.log"
-          # the background jobs' own box (S-11e2): not started = no courier sync, no reminder: red
-          grep -h '^Worker:' "$RUNNER_TEMP/update.log" || echo "No « Worker: » line in the update (an older install.sh)"
-          ! grep -q '^Worker: NOT STARTED' "$RUNNER_TEMP/update.log"
 
       # AI Spy's browser box (started after the site: it never stops an update): its line as a note, a warning when it
       # did not start (AI Spy then reads pages without it)
@@ -248,5 +245,16 @@ jobs:
           echo "checked: ${SHA:0:8} · on the server: ${got:-?}"
           if [ -z "$got" ] || [ -z "$SHA" ] || [ "${SHA:0:${#got}}" != "$got" ]; then
             echo "::error title=Another version went live::The server took ${got:-an unknown version}, not the version the check approved (${SHA:0:8})."
+            exit 1
+          fi
+
+      # the background jobs' own box (S-11e2): not started = no courier sync, no reminder: red. Last, so it never hides the
+      # checks of the site above
+      - name: The background jobs run
+        if: ${{ !cancelled() }}
+        run: |
+          grep -h '^Worker:' "$RUNNER_TEMP/update.log" || echo "No « Worker: » line in the update (an older install.sh)"
+          if grep -q '^Worker: NOT STARTED' "$RUNNER_TEMP/update.log"; then
+            echo "::error title=Background jobs::The site is updated, but its background jobs did not start (courier statuses, reminders, received messages)."
             exit 1
           fi

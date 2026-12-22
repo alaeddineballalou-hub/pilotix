@@ -1183,8 +1183,9 @@ export async function workerSilence(now = Date.now()): Promise<{ ms: number; awa
   const at = (await readPeerDoctor('web'))?.at;
   if (typeof at === 'number') workerHeard = Math.max(workerHeard, Math.min(at, now));
   const away = docKeeper?.status !== 'ready';
-  // Redis just back: the worker could not be heard meanwhile, it gets the time to write its copy again
-  if (workerAway && !away) workerHeard = now;
+  // Redis just back: the worker could not be heard meanwhile, it gets 2 minutes to write its copy again (less than the
+  // time between two looks: a Redis that comes and goes never hides a stopped worker for long)
+  if (workerAway && !away) workerHeard = Math.max(workerHeard, now - WORKER_SILENT_MS + 2 * MIN);
   workerAway = away;
   return { ms: Math.max(0, now - workerHeard), away };
 }

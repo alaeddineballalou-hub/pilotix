@@ -49,7 +49,7 @@ test('workerbox: both boxes’ database connections fit in PostgreSQL’s', () =
 test('workerbox: an update stops the jobs before the switch; a restart takes both; an older version takes the box away', () => {
   const install = read('deploy/install.sh');
   const stop = install.indexOf('$C stop worker');
-  assert.ok(install.lastIndexOf('$C build', stop) > 0 && install.indexOf('\n  $C up -d\n', stop) > stop, 'built, the jobs stopped, then the switch');
+  assert.ok(install.lastIndexOf('$C build', stop) > 0 && install.indexOf('if ! $C up -d; then\n    $C start worker', stop) > stop, 'built, the jobs stopped, then the switch');
   // a long migration under way: the running server is kept, and the new worker is not started beside it
   assert.match(install, /\$C up -d --no-recreate postgres redis server web\n/);
   assert.match(install, /echo "Worker: OK /);
@@ -60,5 +60,11 @@ test('workerbox: an update stops the jobs before the switch; a restart takes bot
   const code = update.indexOf('git reset -q --hard "$WANT"');
   const gone = update.indexOf("if ! grep -q '^  worker:' deploy/docker-compose.yml");
   assert.ok(code > 0 && gone > code && update.indexOf('exec bash deploy/install.sh') > gone, 'after the version is taken, before its install.sh');
-  assert.match(read('.github/workflows/deploy.yml'), /! grep -q '\^Worker: NOT STARTED'/);
+  // going back: built, then the jobs stopped, then that version's server, and only then the box taken away
+  const back = update.slice(gone, update.indexOf('exec bash deploy/install.sh'));
+  const order = ['$C build', 'docker stop -t 30 $OLD', '$C up -d server', 'docker rm -f $OLD'].map((x) => back.indexOf(x));
+  assert.ok(order.every((x, i) => x > 0 && (!i || x > order[i - 1])), String(order));
+  // the worker's own check comes after the site's, which it never skips
+  const deploy = read('.github/workflows/deploy.yml');
+  assert.ok(deploy.indexOf("grep -q '^Worker: NOT STARTED'") > deploy.indexOf('The server took the version that was checked'));
 });

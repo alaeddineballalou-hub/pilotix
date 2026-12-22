@@ -18,7 +18,7 @@ printf 'POSTGRES_PASSWORD=ci\nJWT_SECRET=workerbox-%s\nDOMAIN=pilotix.invalid\nW
 C="docker compose -p $P -f deploy/docker-compose.yml --env-file $ENVF"
 failed=0
 check() { if [ "$1" = 0 ]; then echo "✓ $2"; else echo "✗ $2"; failed=1; fi; }
-end() { [ "$failed" = 0 ] || { $C logs --no-color --tail 40 server worker || true; }; $C down -v --remove-orphans >/dev/null 2>&1 || true; rm -rf "$DIR"; }
+end() { [ "$failed" = 0 ] || { $C logs --no-color --tail 40 server worker || true; }; $C down -v --remove-orphans >/dev/null 2>&1 || true; rm -rf "$DIR" deploy/docker-compose.wbox-old.yml; }
 trap end EXIT
 HEALTH="fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 up() { $C exec -T server node -e "$HEALTH" >/dev/null 2>&1; }
@@ -59,12 +59,23 @@ check "$(is wait_for says worker 'Worker ready')" "back: the worker runs the job
 check "$(is says server 'no job runs here')" "back: the server runs none"
 
 echo "== 4. an older version, without a worker"
-# the exact lines of deploy/update.sh, on this copy's project and an older compose file
-mkdir -p "$DIR/old/deploy" && printf 'services:\n  server:\n    image: x\n' > "$DIR/old/deploy/docker-compose.yml"
-sed -n "/^if ! grep -q '\^  worker:'/,/^fi$/p" deploy/update.sh | tr -d '\r' | sed "s/project=pilotix /project=$P /" > "$DIR/gone.sh"
-check "$([ -s "$DIR/gone.sh" ] && echo 0 || echo 1)" "the lines are in update.sh"
-(cd "$DIR/old" && bash -euo pipefail "$DIR/gone.sh")
-check "$([ -z "$($C ps -aq worker)" ] && echo 0 || echo 1)" "the worker's box is taken away"
-check "$(is up)" "the server is not touched"
+# this compose file as it was: no worker, the server with no PROCESS_ROLE; and the exact lines of deploy/update.sh
+OLDYML=deploy/docker-compose.wbox-old.yml
+tr -d '\r' < deploy/docker-compose.yml | awk '/^  worker:/{skip=1; next} skip && /^  [a-z#]/{skip=0} !skip' | grep -v 'PROCESS_ROLE: ' > "$OLDYML"
+tr -d '\r' < deploy/update.sh | sed -n "/^if ! grep -q '\^  worker:'/,/^fi$/p" | sed "s/project=pilotix /project=$P /; s#deploy/docker-compose.yml#$OLDYML#; s/^    \$C build$/    \$C build server/" > "$DIR/gone.sh"
+check "$([ -s "$DIR/gone.sh" ] && ! grep -q '^  worker:' "$OLDYML" && echo 0 || echo 1)" "the lines are in update.sh"
+C="${C/deploy\/docker-compose.yml/$OLDYML}"
+gone() { C="$C" bash -euo pipefail "$DIR/gone.sh" 2>&1 | tail -3; }
+boxes() { docker ps -q --filter label=com.docker.compose.project=$P --filter label=com.docker.compose.service=worker; }
+# a database step under way: refused, the worker still runs
+$C exec -T -d postgres psql -U pilotix -d pilotix -c "SELECT pg_sleep(600) /* ALTER TABLE */"
+sleep 1
+said=$(gone || true)
+check "$(case "$said" in *"a database step is running"*) [ -n "$(boxes)" ] && echo 0 || echo 1 ;; *) echo 1 ;; esac)" "a database step running: nothing touched, the worker runs"
+$C exec -T postgres psql -U pilotix -d pilotix -qtAc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep%' AND pid <> pg_backend_pid()" >/dev/null
+gone
+check "$([ -z "$(boxes)" ] && echo 0 || echo 1)" "the worker's box is taken away"
+check "$(is wait_for up)" "that version's server answers"
+check "$(is says server 'no job runs here' | tr 01 10)" "and runs the jobs itself"
 
 [ "$failed" = 0 ] && echo "✓ S-11e2: the server and the worker as two boxes" || { echo "✗ failed"; exit 1; }

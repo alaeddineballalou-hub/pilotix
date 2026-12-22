@@ -85,11 +85,28 @@ else
 fi
 git log -1 --format='    %h %s'
 # going back to a version of before the worker's box (ledger S-11e2): its server runs the jobs itself, and Docker would keep
-# the old box running beside it (the jobs twice, with two versions): taken away here (it holds no data)
+# the old box running beside it (the jobs twice, with two versions). Its images are built first, while everything runs as
+# before; then the worker ends its jobs and is taken away (it holds no data), and that server starts at once
 if ! grep -q '^  worker:' deploy/docker-compose.yml; then
   OLD=$(docker ps -aq --filter label=com.docker.compose.project=pilotix --filter label=com.docker.compose.service=worker)
   if [ -n "$OLD" ]; then
-    echo "    this version has no worker box: the old one is taken away"
+    echo "    this version has no worker box: built first, then the box is taken away"
+    export APP_VERSION="$(git rev-parse --short=12 HEAD 2>/dev/null || true)"
+    $C build
+    # a long database step under way: install.sh would keep the server as it is (the website only), so nothing is touched
+    BUSY=$($C exec -T postgres psql -U pilotix -d pilotix -tAc "SELECT count(*) FROM pg_stat_activity WHERE datname = 'pilotix' AND state = 'active' AND pid <> pg_backend_pid() AND (query ILIKE '%px_tenantize%' OR query ILIKE '%px_move_shop%' OR query ILIKE '%ALTER TABLE%' OR query ILIKE '%CREATE INDEX%')" | tr -dc '0-9')
+    if [ "${BUSY:-0}" -gt 0 ]; then
+      echo "ERROR: a database step is running: go back to this version once it is done. The site and its jobs are as before." >&2
+      exit 1
+    fi
+    # shellcheck disable=SC2086
+    docker stop -t 30 $OLD >/dev/null
+    if ! $C up -d server; then
+      # shellcheck disable=SC2086
+      docker start $OLD >/dev/null || true
+      echo "ERROR: this version's server did not start. The worker is started again." >&2
+      exit 1
+    fi
     # shellcheck disable=SC2086
     docker rm -f $OLD >/dev/null
   fi

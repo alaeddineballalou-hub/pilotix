@@ -155,8 +155,10 @@ safe_log 400 30
 echo "    database now: $(db_now)"
 # the move into shared tables (or any long migration) still running: never stopped half-way by a new start
 RUNNING=$($C exec -T postgres psql -U pilotix -d pilotix -tAc "SELECT count(*) FROM pg_stat_activity WHERE datname = 'pilotix' AND state = 'active' AND pid <> pg_backend_pid() AND (query ILIKE '%px_tenantize%' OR query ILIKE '%px_move_shop%' OR query ILIKE '%ALTER TABLE%' OR query ILIKE '%CREATE INDEX%')" 2>/dev/null | tr -dc '0-9' || true)
+KEPT=0
 if [ "${RUNNING:-0}" -gt 0 ]; then
   echo "    a migration is running: the new images are built, the server is not restarted until it ends"
+  KEPT=1
   $C build
   # (never the worker: beside a server of before S-11e2, which runs the jobs itself, they would run twice)
   $C up -d --no-recreate postgres redis server web
@@ -165,7 +167,13 @@ else
   # the background jobs stop first, while the site still runs: they end what they do (30 s at most) and none works during
   # the database steps; the new worker waits for the new site by itself
   $C stop worker >/dev/null 2>&1 || true
-  $C up -d
+  # Docker keeps a stopped box stopped, even after a reboot: if the switch fails, the jobs are started again (they wait for
+  # the site by themselves)
+  if ! $C up -d; then
+    $C start worker >/dev/null 2>&1 || true
+    echo "ERROR: the new version did not start (Docker says why above); the background jobs are started again." >&2
+    exit 1
+  fi
 fi
 # asked with node to 127.0.0.1 (busybox wget to « localhost » may try IPv6, where the server does not listen: it never
 # answered, so this waited the full 3 minutes on every update)
@@ -191,19 +199,32 @@ else
   safe_log 2000 40
 fi
 
-# the background jobs' box, in one line the Deploy button reads too
-WORKER=no
-for i in $(seq 1 20); do
-  WLOG=$($C logs --no-color --tail 300 worker 2>/dev/null || true)
-  case "$WLOG" in *"Worker ready"*) WORKER=yes ;; *"Worker at rest"*) WORKER=rest ;; esac
-  [ "$WORKER" = no ] || break
-  sleep 3
-done
-case "$WORKER" in
-  yes) echo "Worker: OK (the background jobs run in their own box)" ;;
-  rest) echo "Worker: OFF (SERVER_ROLE=all in deploy/.env: the background jobs run in the server)" ;;
-  *) echo "Worker: NOT STARTED: no background job runs (see: $C logs --tail 80 worker)"; safe_log 300 30 worker ;;
-esac
+# the background jobs' box, in one line the Deploy button reads too: only what it wrote since this start counts, and it
+# must still run, without a new start, 5 s later
+if [ "$KEPT" = 1 ]; then
+  echo "Worker: NOT CHANGED (a database step is running: the background jobs run where they did)"
+else
+  worker_start() { docker inspect -f '{{if .State.Running}}{{.State.StartedAt}}{{end}}' "$($C ps -q worker 2>/dev/null | head -1)" 2>/dev/null || true; }
+  WORKER=no
+  for i in $(seq 1 20); do
+    AT=$(worker_start)
+    if [ -n "$AT" ]; then
+      WLOG=$($C logs --no-color --since "$AT" worker 2>/dev/null || true)
+      case "$WLOG" in *"Worker ready"*) WORKER=yes ;; *"Worker at rest"*) WORKER=rest ;; esac
+      if [ "$WORKER" != no ]; then
+        sleep 5
+        [ "$(worker_start)" != "$AT" ] || break
+        WORKER=no
+      fi
+    fi
+    sleep 3
+  done
+  case "$WORKER" in
+    yes) echo "Worker: OK (the background jobs run in their own box)" ;;
+    rest) echo "Worker: OFF (SERVER_ROLE=all in deploy/.env: the background jobs run in the server)" ;;
+    *) echo "Worker: NOT STARTED: no background job runs (see: $C logs --tail 80 worker)"; safe_log 300 30 worker ;;
+  esac
+fi
 
 # AI Spy's browser box, its spy reader and its spy guard: started only once the site runs, so their first download
 # (about 1.2 GB, once) or a failure never stops an update; kept only on a sealed network (deploy/spybox-start.sh: one
