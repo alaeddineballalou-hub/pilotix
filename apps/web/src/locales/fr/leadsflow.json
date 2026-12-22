@@ -380,6 +380,7 @@
     "go": "Négocier",
     "title": "Négocier avec {{name}}",
     "editTitle": "Changer l’offre de {{name}}",
+    "undoAccord": "Cette personne est d’accord : changer l’offre annule l’accord (refaites « Accord » après).",
     "why": "Ce qui le retient",
     "obj": {
       "prix": "Prix",

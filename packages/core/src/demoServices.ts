@@ -230,7 +230,7 @@ async function negoDay(
   const offer = price - n.off;
   const w = at(new Date(r.came_at).getTime() + 60 * MIN);
   const callAt = n.follow === undefined ? null : new Date(c.now + n.follow * MIN).toISOString();
-  await db.query(`UPDATE svc_leads SET stage = 'nego', state = 'new', nego_at = $2, stage_at = $2, objection = $3, offer_price = $4, offer_parts = $5, call_at = $6, note = $7 WHERE id = $1`, [
+  await db.query(`UPDATE svc_leads SET stage = 'nego', state = 'new', nego_at = $2, stage_at = $2, objection = $3, offer_price = $4, offer_parts = $5, call_at = $6, note = $7, offer_base = $8 WHERE id = $1`, [
     id,
     w,
     n.obj,
@@ -238,6 +238,7 @@ async function negoDay(
     n.parts,
     callAt,
     n.note ?? '',
+    price,
   ]);
   await c.ev('nego', w, c.people.yanis, { objection: n.obj, price, discount: n.off, parts: n.parts, callAt });
   if (n.payIn === undefined) return;

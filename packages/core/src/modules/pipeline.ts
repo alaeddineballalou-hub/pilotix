@@ -120,8 +120,11 @@ export interface SvcLead {
   price: number | null;
   // the negotiation (part 4, Formation and École): what holds the person back, the offer, the agreement
   objection: NegoObjection | null;
-  /** the price after the discount, paid in `parts`; `first` = the part « Payé » marks (The Closer earns at the first) */
-  offer: { price: number; parts: number; first: number } | null;
+  /**
+   * the offer: `price` after the discount, paid in `parts`; `base` = the price before the discount when it was made;
+   * `first` = the part « Payé » marks (The Closer earns at the first)
+   */
+  offer: { price: number; base: number; parts: number; first: number } | null;
   negoAt: string | null;
   accordAt: string | null;
   /** the day the person said they would pay the first part (Négociation › Accord) */
@@ -150,7 +153,10 @@ function leadOf(r: any, s: LeadsSettings, now: number = Date.now()): SvcLead {
   const fa = Array.isArray(r.form_answers) ? r.form_answers : [];
   const price = r.rdv_session_id && r.s_price !== null && r.s_price !== undefined ? num(r.s_price) : null;
   const parts = Math.max(1, num(r.offer_parts) || 1);
-  const offer = r.offer_price === null || r.offer_price === undefined ? null : { price: num(r.offer_price), parts, first: firstPart(num(r.offer_price), parts) };
+  const offer =
+    r.offer_price === null || r.offer_price === undefined
+      ? null
+      : { price: num(r.offer_price), base: Math.max(num(r.offer_base) || num(r.offer_price), num(r.offer_price)), parts, first: firstPart(num(r.offer_price), parts) };
   return {
     id: num(r.id),
     name: String(r.name ?? ''),
@@ -367,7 +373,7 @@ const rdvChange = (me: number, rdvAt: string, sessionId: number | null, at: stri
   sql: `stage = 'rdv', state = 'new', tries = 0, call_at = NULL, closer_id = $7, rdv_at = $8, rdv_session_id = $9, stage_at = $10,
         reminded_at = NULL, reminded_by = NULL, came_at = NULL, came_by = NULL, absent_at = NULL,
         pay_said = NULL, pay_said_at = NULL, pay_said_by = NULL,
-        nego_at = NULL, objection = NULL, offer_price = NULL, offer_parts = NULL, accord_at = NULL, pay_on = NULL`,
+        nego_at = NULL, objection = NULL, offer_price = NULL, offer_base = NULL, offer_parts = NULL, accord_at = NULL, pay_on = NULL`,
   params: [me, rdvAt, sessionId, at],
   event: ['rdv', { at: rdvAt, sessionId }],
 });
@@ -734,7 +740,7 @@ export const pipelineProcs = {
       ctx,
       i.id,
       (r) =>
-        !((r.stage === 'rdv' && r.came_at) || (r.stage === 'nego' && r.accord_at)) || r.paid_at ? MOVED : gapOpen(r) && i.said !== 'paid' && !owner(ctx) ? GAP : null,
+        !((r.stage === 'rdv' && r.came_at) || r.stage === 'nego') || r.paid_at ? MOVED : gapOpen(r) && i.said !== 'paid' && !owner(ctx) ? GAP : null,
       (_r, _s, me, at) => ({ sql: 'pay_said = $7, pay_said_at = $8, pay_said_by = $9', params: [i.said, at, me], event: ['pay_said', { said: i.said }] }),
     );
     if (i.said === 'paid') await payAlert(ctx, l);
@@ -777,8 +783,8 @@ export const pipelineProcs = {
           const note = i.note === undefined ? null : i.note.trim();
           return {
             sql: `stage = 'nego', state = 'new', nego_at = coalesce(nego_at, $7), objection = $8, offer_price = $9, offer_parts = $10, call_at = $11,
-                  accord_at = NULL, pay_on = NULL, stage_at = CASE WHEN stage = 'nego' THEN stage_at ELSE $7 END, note = coalesce($12, note)`,
-            params: [at, i.objection, price - i.discount, i.parts, i.callAt, note],
+                  accord_at = NULL, pay_on = NULL, stage_at = CASE WHEN stage = 'nego' THEN stage_at ELSE $7 END, note = coalesce($12, note), offer_base = $13`,
+            params: [at, i.objection, price - i.discount, i.parts, i.callAt, note, price],
             event: ['nego', { objection: i.objection, price, discount: i.discount, parts: i.parts, callAt: i.callAt }],
           };
         },
@@ -797,7 +803,7 @@ export const pipelineProcs = {
     return change(
       ctx,
       i.id,
-      (r) => (r.stage !== 'nego' || r.paid_at ? MOVED : r.offer_price === null ? 'Faites d’abord l’offre (« Négocier »)' : null),
+      (r) => (r.stage !== 'nego' || r.paid_at ? MOVED : r.offer_price === null ? 'Faites d’abord l’offre (« Négocier »)' : gapOpen(r) && !owner(ctx) ? GAP : null),
       (_r, _s, _me, at) => ({ sql: 'accord_at = coalesce(accord_at, $7), pay_on = $8, call_at = NULL', params: [at, day], event: ['accord', { payOn: i.payOn }] }),
     );
   }),
@@ -820,7 +826,7 @@ export const pipelineProcs = {
     const from = new Date(algiersDayStart(now)).toISOString();
     const to = new Date(algiersDayStart(now) + DAY).toISOString();
     const today = await ctx.db.query(
-      `${LEAD_SQL} WHERE l.stage IN ('rdv', 'closed') AND l.rdv_at >= $1 AND l.rdv_at < $2 ORDER BY l.rdv_at, l.name, l.id LIMIT 300`,
+      `${LEAD_SQL} WHERE l.stage IN ('rdv', 'nego', 'closed') AND l.rdv_at >= $1 AND l.rdv_at < $2 ORDER BY l.rdv_at, l.name, l.id LIMIT 300`,
       [from, to],
     );
     const q = (i.q ?? '').trim();
@@ -1063,7 +1069,7 @@ async function payAlert(ctx: Ctx, l: SvcLead) {
             : lang === 'en'
               ? 'The person says they paid; nobody marked « Payé ».'
               : 'La personne dit avoir payé ; personne n’a marqué « Payé ».',
-        url: l.stage === 'nego' ? '#/nego/accord' : '#/rdvs/venus',
+        url: l.stage === 'nego' ? (l.accordAt ? '#/nego/accord' : '#/nego/encours') : '#/rdvs/venus',
         important: true,
       }),
       { tag: `svc-pay-${l.id}` },

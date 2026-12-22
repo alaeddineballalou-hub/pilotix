@@ -380,6 +380,7 @@
     "go": "Negotiate",
     "title": "Negotiate with {{name}}",
     "editTitle": "Change {{name}}’s offer",
+    "undoAccord": "This person agreed: changing the offer cancels the agreement (press « Agreed » again after).",
     "why": "What holds them back",
     "obj": {
       "prix": "Price",

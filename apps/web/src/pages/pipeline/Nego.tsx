@@ -22,7 +22,8 @@ const today = () => algiersParts(new Date().toISOString()).date;
 export function OfferLine({ l }: { l: Lead }) {
   const { t } = useTranslation();
   if (!l.offer) return null;
-  const before = l.price && l.price > l.offer.price ? l.price : null;
+  // the price before the discount, as it was when the offer was made
+  const before = l.offer.base > l.offer.price ? l.offer.base : null;
   return (
     <span className="ldf-offer">
       {before ? <s>{da(before)}</s> : null}
@@ -38,13 +39,15 @@ export function NegoSheet({ l, settings, onClose }: { l: Lead; settings: Setting
   const save = useAction('pipeline.negotiate', { success: t('leadsflow.nego.saved', { name: l.name }), onDone: onClose });
   const max = settings.nego.maxDiscount;
   const maxParts = settings.nego.maxParts;
-  // the session's price when it has one (never another); else the price given at the last offer
-  const fixed = l.price ?? null;
-  const [ownPrice, setOwnPrice] = useState(fixed ? '' : l.offer ? String(l.offer.price) : '');
+  // the session's price when it has one (never another; a session at 0 DA has none); else the price before the discount
+  // given at the last offer, so a new offer never takes a discount off a discount
+  const fixed = l.price || null;
+  const [ownPrice, setOwnPrice] = useState(fixed ? '' : l.offer ? String(l.offer.base) : '');
   const price = fixed ?? amountOf(ownPrice);
   const [objection, setObjection] = useState<NegoObjection | null>(l.objection);
-  const [discount, setDiscount] = useState(String(l.offer && fixed ? Math.max(0, fixed - l.offer.price) : 0));
-  const off = amountOf(discount);
+  const [discount, setDiscount] = useState(String(l.offer ? l.offer.base - l.offer.price : 0));
+  // no discount allowed any more (Réglages): none is sent, whatever the last offer had
+  const off = max > 0 ? amountOf(discount) : 0;
   const [parts, setParts] = useState(Math.min(l.offer?.parts ?? 1, maxParts));
   const quick = [
     { k: 'd1', v: dayAt(1, '10:00') },
@@ -80,6 +83,7 @@ export function NegoSheet({ l, settings, onClose }: { l: Lead; settings: Setting
         </>
       }
     >
+      {l.accordAt ? <p className="ldf-err">{t('leadsflow.nego.undoAccord')}</p> : null}
       <p className="ldf-lab">{t('leadsflow.nego.why')}</p>
       <div className="ldf-chips ldf-wrap" role="radiogroup" aria-label={t('leadsflow.nego.why')}>
         {NEGO_OBJECTIONS.map((o) => (
@@ -221,6 +225,8 @@ function NegoRow({ l, tab, settings }: { l: Lead; tab: NegoTab; settings: Settin
   const settle = !gap || (!!session && isShopOwner(session));
   const agreed = tab === 'accord';
   const late = agreed ? !!l.payOn && algiersParts(l.payOn).date < today() : !!l.callAt && Date.parse(l.callAt) <= Date.now();
+  // the pay day came and nothing is marked: ask (the 2-day check); a gap: the owners answer it here
+  const ask = (agreed && !!l.payOn && algiersParts(l.payOn).date <= today()) || gap;
   return (
     <li className={`ldf-nrow ${gap ? 'gap' : ''}`}>
       <div className="ldf-sid">
@@ -262,7 +268,7 @@ function NegoRow({ l, tab, settings }: { l: Lead; tab: NegoTab; settings: Settin
             <span className="ldf-call-l">{t('leadsflow.door.paid')}</span>
           </button>
         )}
-        {agreed && close && late && settle && (
+        {ask && close && settle && (
           <button type="button" className="btn small ldf-go" onClick={() => setSheet('ask')}>
             <Icon name="help" />
             <span className="ldf-call-l">{t('leadsflow.venus.ask')}</span>
