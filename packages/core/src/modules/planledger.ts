@@ -6,6 +6,8 @@ import type { Tenancy } from '../platform/tenancy';
 import type { Link } from './agencies';
 import { teamCountsSql } from './carts';
 import { payBoss } from './paymanagers';
+import { serviceIds } from './orders';
+import { payOrderShape } from './pay';
 
 export const json = (x: any): any => typeof x === 'string' ? JSON.parse(x) : x;
 /** The agency's seller prices (Paie et tarifs › Prix vendeurs): its admin, or a person he chose. */
@@ -35,7 +37,15 @@ function chosen(terms:Term[], target:number, at:string):Term|undefined {
 }
 const cutoff = (to:string, now:number) => new Date(Math.min(Date.parse(to)-1,now)).toISOString();
 function inRange(at:any, from:string, to:string) { return !!at && iso(at)>=from && iso(at)<to; }
+/** One order's part of a bill: its confirmation (`primary`: one per order), or a product sold in addition (its extra pieces). */
 export interface Operation { price:number; product:number; primary:boolean; upsell:number; originalQty:number; deliveredQty:number; confirmed:string|null; delivered:string|null; row:any; }
+/**
+ * An order is one confirmation, at its main product's price as it is now, and its real upsell: the same rule as Paie
+ * (pay.ts › payOrderShape; the owner, 10 and 22 Dec 2026: « changing the product is not upsell », « we count confirmation
+ * more for that product only », then his « YES » to the bill counting like Paie). Until then each product and colour of the
+ * order, the ones changed for another included, was one confirmation, and each new one an upsell too: a colour changed
+ * was billed three times.
+ */
 async function operations(db:Db, agency:number, from:string, to:string):Promise<Operation[]> {
   const rows=await db.query(`SELECT o.*,
     (SELECT jsonb_agg(jsonb_build_object('productId',i.product_id,'variantId',i.variant_id,'qty',i.qty,'unitPrice',i.unit_price,'isUpsell',i.is_upsell) ORDER BY i.id)
@@ -43,30 +53,19 @@ async function operations(db:Db, agency:number, from:string, to:string):Promise<
     FROM sales o WHERE (o.conf_agency_id=$1 OR o.follow_agency_id=$1)
     AND ((o.confirmed_at >= $2 AND o.confirmed_at < $3) OR (o.delivered_at >= $2 AND o.delivered_at < $3))`,[agency,from,to]);
   const result:Operation[]=[];
+  const services=await serviceIds(db);
   for(const r of rows){
     const current=json(r.live_items) as {productId:number;variantId:number|null;qty:number;unitPrice:number;isUpsell:boolean}[]|null;
     const originals=json(r.orig_items) as {productId:number;variantId:number|null;qty:number;unitPrice:number}[]|null;
     const live=current??[];
     // An older order without a snapshot has no reliable quantity-increase evidence: use the live quantity as baseline.
     const before=originals??live.filter(i=>!i.isUpsell);
-    const key=(i:{productId:number;variantId:number|null})=>String(i.productId)+':'+String(i.variantId??'');
-    const grouped=new Map<string,{product:number;price:number;originalQty:number;deliveredQty:number}>();
-    for(const i of before){
-      const k=key(i);const e=grouped.get(k)??{product:num(i.productId),price:num(i.unitPrice),originalQty:0,deliveredQty:0};
-      e.originalQty+=num(i.qty);grouped.set(k,e);
-    }
-    for(const i of live){
-      const k=key(i);const e=grouped.get(k)??{product:num(i.productId),price:num(i.unitPrice),originalQty:0,deliveredQty:0};
-      e.deliveredQty+=num(i.qty);grouped.set(k,e);
-    }
-    let primary=true;
-    for(const e of grouped.values()) {
-      if(e.originalQty<=0&&e.deliveredQty<=0)continue;
-      result.push({price:e.price,product:e.product,primary,originalQty:e.originalQty,deliveredQty:e.deliveredQty,upsell:num(r.upsell_value),
-        confirmed:r.confirmed_at?iso(r.confirmed_at):null,
-        delivered:r.delivered_at&&(FOLLOW_DELIVERED as readonly string[]).includes(r.follow_status)?iso(r.delivered_at):null,row:r});
-      primary=false;
-    }
+    if(!live.length&&!before.length)continue;
+    const shape=payOrderShape(live.map(i=>({p:num(i.productId),v:i.variantId,q:num(i.qty),u:num(i.unitPrice),n:''})),before,services,num(r.upsell_value));
+    const at={upsell:num(r.upsell_value),confirmed:r.confirmed_at?iso(r.confirmed_at):null,
+      delivered:r.delivered_at&&(FOLLOW_DELIVERED as readonly string[]).includes(r.follow_status)?iso(r.delivered_at):null,row:r};
+    result.push({...at,price:shape.price,product:shape.productId??0,primary:true,originalQty:shape.ordered,deliveredQty:shape.ordered});
+    for(const x of shape.extras)result.push({...at,price:x.price,product:x.productId,primary:false,originalQty:0,deliveredQty:x.qty});
   }
   return result;
 }
@@ -74,9 +73,9 @@ interface Bucket { term:Term; main:number; upsell:number; count:number; upsells:
 function addEvent(buckets:Map<number,Bucket>, t:Term, o:Operation, event:'confirmed'|'delivered', upsellOwner=true, rec?:OrderPrice) {
   if(!t.config) return;
   const p=t.config;
-  // Old contracts were per order; modern rules can assess each distinct product line.
-  const main=p.trigger===event&&(p.agentTask==='suivi'?o.primary:p.upsell.ruleVersion===2||o.primary);
-  const up=p.agentTask!=='suivi'&&upsellOwner&&p.upsell.enabled&&(p.upsell.ruleVersion===2 ? (event==='delivered'&&o.deliveredQty>o.originalQty) : (o.primary&&o.upsell>0&&p.upsell.trigger===event));
+  // One confirmation per order; the products sold in addition only carry the upsell.
+  const main=p.trigger===event&&o.primary;
+  const up=p.agentTask!=='suivi'&&upsellOwner&&p.upsell.enabled&&(p.upsell.ruleVersion===2 ? (event==='delivered'&&!o.primary) : (o.primary&&o.upsell>0&&p.upsell.trigger===event));
   if(!main&&!up) return;
   const calc=simulateManagementPlan({...p,monthly:0,bonus:{...p.bonus,enabled:false}},
     {productPrice:o.price,operations:main?1:0,upsells:up?1:0,incrementalValue:o.upsell,originalQty:o.originalQty,deliveredQty:o.deliveredQty});
@@ -179,7 +178,8 @@ export async function contractBill(t:Tenancy,L:Link,month:string,counts:AgencyCo
       const original=o.confirmed?chosen(terms,o.product,o.confirmed):undefined;
       const use=original?.config?original:chosen(terms,o.product,at!);
       if(use?.config) addEvent(buckets,use,o,event,true,rec);
-      else if(!oldEvents.has(String(o.row.id)+':'+event)) {
+      // (the price list is per order: its confirmation part says it all)
+      else if(o.primary&&!oldEvents.has(String(o.row.id)+':'+event)) {
         oldEvents.add(String(o.row.id)+':'+event);
         if(rec)legacyPart(o,event,L.info.prices,rec);
         if(event==='confirmed')old.confirmed++;

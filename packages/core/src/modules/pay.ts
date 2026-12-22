@@ -271,7 +271,7 @@ export function payOrderShape(itemsRaw: unknown, origRaw: unknown, services: Set
   // its pieces delivered, and first ordered (for a product changed: the pieces of the one it took the place of)
   const qty = main?.q ?? 0;
   const ordered = mainId !== null && origQty.has(mainId) ? origQty.get(mainId)! : firstId !== null ? (origQty.get(firstId) ?? 0) : 0;
-  return { price, name, qty, ordered, extra, extras };
+  return { price, name, productId: mainId, qty, ordered, extra, extras };
 }
 
 /** The plan's amount for one order (C-08: one formula, `@pilotix/shared` management-plans.ts, also read by the plan
