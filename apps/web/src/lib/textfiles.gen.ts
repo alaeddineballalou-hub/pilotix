@@ -117,7 +117,7 @@ export const LATER_FR = import.meta.glob(
 
 export const PART_TEXTS: Record<string, string[]> = {
   'pages/admin': ['livraison', 'notifs', 'paie'],
-  'pages/ads': ['marketer', 'mkph', 'pilotads'],
+  'pages/ads': ['dates', 'marketer', 'mkph', 'pilotads'],
   'pages/ads/Influenceurs': ['pilotads'],
   'pages/ads/Spy': ['ai'],
   'pages/agences': ['pro'],
@@ -139,7 +139,7 @@ export const PART_TEXTS: Record<string, string[]> = {
   'pages/home': ['ai', 'checks', 'doctor', 'home', 'livraison', 'notifs', 'paie', 'pro'],
   'pages/landing': ['ai', 'pilotads', 'quality'],
   'pages/livraison': ['livraison'],
-  'pages/marketer': ['anotifs', 'home', 'livraison', 'marketer', 'mkph', 'notifs', 'paie', 'pilotads'],
+  'pages/marketer': ['anotifs', 'dates', 'home', 'livraison', 'marketer', 'mkph', 'notifs', 'paie', 'pilotads'],
   'pages/messages': ['ai', 'messages'],
   'pages/notify': ['ai', 'checks', 'livraison'],
   'pages/orders': ['ai', 'checks', 'home', 'livraison', 'notifs', 'paie'],

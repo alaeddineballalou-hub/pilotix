@@ -14,6 +14,8 @@ import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { store } from '../../lib/store';
 import { useAdsAccount } from './account';
+import { useCompare } from './compare';
+import { DateRange, daysBefore } from '../../ui/DateRange';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Formulaires } from './Formulaires';
 import { Campagnes } from './Campagnes';
@@ -35,8 +37,9 @@ import { tabOn } from '../../lib/rights';
 type Ov = Out<'ads.overview'>;
 type Prod = Ov['products'][number];
 type Adset = Ov['adsets'][number];
-type PKey = 'today' | 'yesterday' | 'thisweek' | 'month' | 'lastmonth' | 'custom';
-const PKEYS: PKey[] = ['today', 'yesterday', 'thisweek', 'month', 'lastmonth'];
+type Shortcut = 'today' | 'yesterday' | 'thisweek' | 'lastweek' | 'month' | 'lastmonth';
+type PKey = Shortcut | 'custom';
+const PKEYS: Shortcut[] = ['today', 'yesterday', 'thisweek', 'lastweek', 'month', 'lastmonth'];
 
 const algDay = (k = 0) => new Date(Date.now() + 3_600_000 + k * 86_400_000).toISOString().slice(0, 10);
 const addDays = (d: string, k: number) => new Date(Date.parse(d + 'T00:00:00Z') + k * 86_400_000).toISOString().slice(0, 10);
@@ -48,14 +51,13 @@ function rangeOf(p: PKey): { from: string; to: string } {
   if (p === 'today') return { from: today, to: today };
   if (p === 'yesterday') return { from: algDay(-1), to: algDay(-1) };
   if (p === 'thisweek') return { from: algDay(-sinceSat), to: today };
+  if (p === 'lastweek') return { from: algDay(-sinceSat - 7), to: algDay(-sinceSat - 1) };
   if (p === 'lastmonth') {
     const end = addDays(first, -1);
     return { from: end.slice(0, 8) + '01', to: end };
   }
   return { from: first, to: today };
 }
-/** The same number of days just before. */
-const prevOf = (r: { from: string; to: string }) => ({ from: addDays(r.from, -daysIn(r)), to: addDays(r.from, -1) });
 
 const dz = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '—' : n(Math.round(v)));
 const sgn = (v: number) => (v > 0 ? `+${n(Math.round(v))}` : n(Math.round(v)));
@@ -135,21 +137,21 @@ function Pub() {
   const atSeller = session?.shop?.kind === 'marketer';
   const owner = has('vendeur');
   const [p, setP] = useState<PKey>(() => {
-    const s = store.get('ads-period') as PKey | null;
+    const s = store.get('ads-period') as Shortcut | null;
     return s && PKEYS.includes(s) ? s : 'month';
   });
   const [range, setRange] = useState(() => rangeOf(p));
-  const [dates, setDates] = useState(false);
+  const [compare, setCompare] = useCompare();
   const [marketerId, setMarketerId] = useState<number | null>(null);
   // the ad account shown (7 Dec 2026), the same choice as on a computer
   const [accountId, chooseAccount] = useAdsAccount();
   const [prod, setProd] = useState<number | null>(null);
   const [adset, setAdset] = useState<Adset | null>(null);
   const q = useRpc('ads.overview', { ...range, productId: null, marketerId, accountId });
-  const prev = useRpc('ads.overview', { ...prevOf(range), productId: null, marketerId, accountId });
+  const prev = useRpc('ads.overview', { ...daysBefore(range), productId: null, marketerId, accountId }, { enabled: compare, placeholderData: undefined });
   const months = useRpc('ads.months', { to: range.to, marketerId, accountId });
   const sync = useAction('ads.sync', { success: t('ads.refreshed') });
-  const choose = (k: PKey) => {
+  const choose = (k: Shortcut) => {
     setP(k);
     store.set('ads-period', k);
     setRange(rangeOf(k));
@@ -157,28 +159,16 @@ function Pub() {
   const d = q.data;
   return (
     <>
-      <div className="pxv-road">
-        {PKEYS.map((k) => (
-          <button key={k} type="button" className={p === k ? 'on' : ''} onClick={() => choose(k)}>
-            {t(`mkph.p.${k}`)}
-          </button>
-        ))}
-        <button type="button" className={p === 'custom' ? 'on' : ''} onClick={() => setDates((v) => !v)}>
-          <Icon name="calendar" /> {p === 'custom' ? `${range.from.slice(5)} → ${range.to.slice(5)}` : t('mkph.p.custom')}
-        </button>
-      </div>
-      {dates && (
-        <div className="pxm-dates">
-          <label>
-            <span>{t('ads.from')}</span>
-            <input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && (setP('custom'), setRange({ ...range, from: e.target.value }))} />
-          </label>
-          <label>
-            <span>{t('ads.to')}</span>
-            <input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && (setP('custom'), setRange({ ...range, to: e.target.value }))} />
-          </label>
-        </div>
-      )}
+      <DateRange
+        days={range}
+        period={p}
+        shortcuts={PKEYS.map((k) => ({ k, label: t(`ads.periods.${k}`) }))}
+        max={algDay()}
+        onShortcut={choose}
+        onDays={(v) => (setP('custom'), setRange(v))}
+        compare={compare}
+        onCompare={setCompare}
+      />
       {!!d?.accounts.length && (
         <select
           className="pxm-sel"
@@ -223,7 +213,7 @@ function Pub() {
             </div>
           )}
           <FxBar d={d} />
-          <Dash d={d} prev={prev.data ?? null} label={t(`mkph.when.${p}`)} onProd={setProd} onAdset={setAdset} />
+          <Dash d={d} prev={compare ? (prev.data ?? null) : null} label={t(`mkph.when.${p}`)} onProd={setProd} onAdset={setAdset} />
           {d && <Months rows={months.data ?? null} />}
           <ProductList d={d} onOpen={setProd} />
           <AdsetList d={d} onOpen={setAdset} />
@@ -654,9 +644,10 @@ function AdsetList({ d, onOpen }: { d: Ov; onOpen: (a: Adset) => void }) {
 function ProductPage({ id, range, marketerId, accountId, label, onClose, onAdset }: { id: number; range: { from: string; to: string }; marketerId: number | null; accountId: string; label: string; onClose: () => void; onAdset: (a: Adset) => void }) {
   const { t } = useTranslation();
   useFullScreen(onClose);
+  const [compare] = useCompare();
   // (the ad account of the page it was opened from: without it, another account's product showed no ad set at all)
   const q = useRpc('ads.overview', { ...range, productId: id, marketerId, accountId });
-  const prev = useRpc('ads.overview', { ...prevOf(range), productId: id, marketerId, accountId });
+  const prev = useRpc('ads.overview', { ...daysBefore(range), productId: id, marketerId, accountId }, { enabled: compare, placeholderData: undefined });
   const d = q.data;
   const p = d?.products.find((x) => x.productId === id);
   const name = p?.name ?? d?.catalog.find((c) => c.id === id)?.name ?? '…';
@@ -693,7 +684,7 @@ function ProductPage({ id, range, marketerId, accountId, label, onClose, onAdset
                 </span>
               </section>
             )}
-            <Dash d={d} prev={prev.data ?? null} label={label} onAdset={onAdset} product />
+            <Dash d={d} prev={compare ? (prev.data ?? null) : null} label={label} onAdset={onAdset} product />
             <PhoneVideos productId={id} range={range} accountId={accountId} />
             <AdsetList d={d} onOpen={onAdset} />
           </>

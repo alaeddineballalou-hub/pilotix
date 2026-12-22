@@ -1,0 +1,9 @@
+{
+  "title": "Dates",
+  "compare": "Comparer",
+  "with": "avec {{days}}",
+  "prevMonth": "Mois d’avant",
+  "nextMonth": "Mois suivant",
+  "pickFirst": "Autres dates : touchez le premier jour, puis le dernier.",
+  "pickLast": "Maintenant, touchez le dernier jour."
+}

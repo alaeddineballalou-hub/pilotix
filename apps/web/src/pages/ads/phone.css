@@ -8,9 +8,7 @@
 .pxm-tabs { display: grid; grid-template-columns: repeat(var(--pxm-cols, 3), minmax(0, 1fr)); gap: 2px; }
 .pxm-tabs a { min-width: 0; padding: 0 6px; height: 34px; line-height: 34px; display: block; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 9px; font-size: 13.5px; font-weight: 800; color: var(--muted); text-decoration: none; }
 .pxm-tabs a.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgba(27, 42, 71, .12); }
-.pxm-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.pxm-dates label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 700; color: var(--muted); }
-.pxm-dates input, .pxm-sel { height: 42px !important; border-radius: 12px !important; }
+.pxm-sel { height: 42px !important; border-radius: 12px !important; }
 .pxm-sel { width: 100%; }
 .pxm-fx { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--c-warn-tint); color: #8A5A00; font-size: 13px; font-weight: 600; }
 .pxm-fx > .bji { width: 18px; height: 18px; color: var(--c-warn-ink); }

@@ -18,6 +18,8 @@
     "lastmonth": "Mois dernier",
     "custom": "Dates choisies"
   },
+  "cmpWith": "Comparé avec {{days}}.",
+  "cmpRoad": "Des commandes sont encore en route : livrées et bénéfice vont encore monter (en gris).",
   "from": "Du",
   "to": "Au",
   "fx": "Taux 1 $ (en DA) · {{month}}",
