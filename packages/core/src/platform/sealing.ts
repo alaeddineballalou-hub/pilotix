@@ -20,16 +20,21 @@ export interface SealPass {
   lost: number;
   /** shops not looked at to the end (being made or removed, database busy): the next pass does them */
   failed: number;
+  /** where: the place of each lost value, the shop and the reason of each failure (names only, never a value; 10 at most) */
+  lostAt: string[];
+  failedAt: string[];
 }
 
 export async function sealStoredSecrets(t: Tenancy): Promise<SealPass | null> {
   if (!sealingOn()) return null;
-  const pass: SealPass = { sealed: 0, shops: 0, renewed: 0, left: 0, lost: 0, failed: 0 };
+  const pass: SealPass = { sealed: 0, shops: 0, renewed: 0, left: 0, lost: 0, failed: 0, lostAt: [], failedAt: [] };
+  const note = (list: string[], s: string) => void (list.length < 10 && list.push(s));
   /** One stored text: `next` gives what it should be, `save` writes it (false: someone changed it meanwhile). */
-  const one = async (stored: string, next: (count: SealCount) => string, save: (value: string) => Promise<unknown[]>) => {
+  const one = async (where: string, stored: string, next: (count: SealCount) => string, save: (value: string) => Promise<unknown[]>) => {
     const count: SealCount = { old: 0, lost: 0 };
     const value = next(count);
     pass.lost += count.lost;
+    if (count.lost) note(pass.lostAt, where);
     if (value === stored) return;
     const done = (await save(value)).length > 0;
     if (!done) pass.left += count.old;
@@ -44,7 +49,7 @@ export async function sealStoredSecrets(t: Tenancy): Promise<SealPass | null> {
   };
   // the control room's settings
   for (const r of await t.platform.query<{ key: string; raw: string }>(`SELECT key, value::text AS raw FROM platform.settings WHERE key = ANY($1)`, [Object.keys(PLATFORM_SECRETS)]))
-    await one(r.raw, json(r.raw, (v) => sealPlatformSetting(r.key, v)), (v) => t.platform.query(`UPDATE platform.settings SET value = $2::jsonb WHERE key = $1 AND value::text = $3 RETURNING key`, [r.key, v, r.raw]));
+    await one(`platform.settings ${r.key}`, r.raw, json(r.raw, (v) => sealPlatformSetting(r.key, v)), (v) => t.platform.query(`UPDATE platform.settings SET value = $2::jsonb WHERE key = $1 AND value::text = $3 RETURNING key`, [r.key, v, r.raw]));
   // tokens and widget secrets (text columns: a value still readable does not start with the seal's mark; during a change
   // of the key the sealed ones too, read behind a « = » so that the database's reader does not open them)
   for (const [table, col, idCol] of [
@@ -57,9 +62,13 @@ export async function sealStoredSecrets(t: Tenancy): Promise<SealPass | null> {
     const rows = await t.platform.query<{ id: string; v: string }>(`SELECT ${idCol}::text AS id, '=' || ${col} AS v FROM ${table} WHERE ${col} IS NOT NULL AND ${col} <> '' AND ($2::boolean OR left(${col}, ${SEALED.length}) <> $1)`, [SEALED, changingKey()]);
     for (const r of rows) {
       const stored = r.v.slice(1);
-      await one(stored, (count) => sealString(renewDeep(stored, count)), (v) => t.platform.query(`UPDATE ${table} SET ${col} = $2 WHERE ${idCol}::text = $1 AND ${col} = $3 RETURNING 1`, [r.id, v, stored]));
+      await one(`${table}.${col} ${r.id}`, stored, (count) => sealString(renewDeep(stored, count)), (v) => t.platform.query(`UPDATE ${table} SET ${col} = $2 WHERE ${idCol}::text = $1 AND ${col} = $3 RETURNING 1`, [r.id, v, stored]));
     }
   }
+  // a Facebook / TikTok account being linked right now (kept a few minutes; the row a day or more): only for a change
+  if (changingKey())
+    for (const r of await t.platform.query<{ id: string; raw: string }>(`SELECT state AS id, found::text AS raw FROM platform.social_states WHERE found IS NOT NULL`))
+      await one('platform.social_states.found', r.raw, json(r.raw, (v) => sealDeep(v)), (v) => t.platform.query(`UPDATE platform.social_states SET found = $2::jsonb WHERE state = $1 AND found::text = $3 RETURNING 1`, [r.id, v, r.raw]));
   // every shop: its secret settings and its couriers' keys
   const shops = await loadShops(t);
   pass.shops = shops.length;
@@ -68,13 +77,14 @@ export async function sealStoredSecrets(t: Tenancy): Promise<SealPass | null> {
     try {
       for (const r of await db.query<{ key: string; raw: string }>(`SELECT key, value::text AS raw FROM settings WHERE key LIKE 'secret\\_%' OR key = 'landing_secret'`)) {
         if (!isSecretSetting(r.key)) continue;
-        await one(r.raw, json(r.raw, (v) => sealSetting(r.key, v)), (v) => db.query(`UPDATE settings SET value = $2::jsonb WHERE key = $1 AND value::text = $3 RETURNING 1`, [r.key, v, r.raw]));
+        await one(`${s.schema} ${r.key}`, r.raw, json(r.raw, (v) => sealSetting(r.key, v)), (v) => db.query(`UPDATE settings SET value = $2::jsonb WHERE key = $1 AND value::text = $3 RETURNING 1`, [r.key, v, r.raw]));
       }
       for (const r of await db.query<{ id: string; raw: string }>(`SELECT id::text AS id, credentials::text AS raw FROM delivery_companies WHERE credentials IS NOT NULL`))
-        await one(r.raw, json(r.raw, (v) => sealDeep(v)), (v) => db.query(`UPDATE delivery_companies SET credentials = $2::jsonb WHERE id::text = $1 AND credentials::text = $3 RETURNING 1`, [r.id, v, r.raw]));
-    } catch {
+        await one(`${s.schema} delivery_companies ${r.id}`, r.raw, json(r.raw, (v) => sealDeep(v)), (v) => db.query(`UPDATE delivery_companies SET credentials = $2::jsonb WHERE id::text = $1 AND credentials::text = $3 RETURNING 1`, [r.id, v, r.raw]));
+    } catch (e) {
       // a shop being made or removed right now: the next pass does it
       pass.failed++;
+      note(pass.failedAt, `${s.schema}: ${(e as Error).message}`);
     }
   }
   return pass;

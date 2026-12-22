@@ -149,7 +149,7 @@ try {
   assert.ok((await hook()) < 300);
   ok('a wrong, short or same old key: the server starts and says so, nothing is overwritten; the right one put back repairs it');
 
-  const lines = await inServer({}, `const { keyChangeItem: k } = require('./dist/keychange.js'); const p = { sealed: 0, shops: 3, renewed: 5, left: 0, lost: 0, failed: 0 };
+  const lines = await inServer({}, `const { keyChangeItem: k } = require('./dist/keychange.js'); const p = { sealed: 0, shops: 3, renewed: 5, left: 0, lost: 0, failed: 0, lostAt: [], failedAt: [] };
     const s = (o) => { const i = k({ on: true, why: '', last: p, error: '', ...o }); return i && [i.id, i.level, (i.list || []).map((l) => l.n)]; };
     console.log(JSON.stringify([s({ on: false }), s({}), s({ last: null }), s({ last: { ...p, left: 2 } }), s({ last: { ...p, failed: 1 } }), s({ last: { ...p, lost: 4 } }), s({ on: false, why: 'x' }), s({ error: 'x' })]))`);
   assert.deepEqual(lines, [null, ['dataKeyDone', 'info', []], ['dataKey', 'warn', [0]], ['dataKey', 'warn', [2]], ['dataKey', 'warn', [1]], ['dataKey', 'bad', [4]], ['dataKey', 'bad', [0]], ['dataKey', 'warn', [0]]]);

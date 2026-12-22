@@ -110,6 +110,7 @@ test('a change of the key: every place of the database, once; a value changed me
   await t.platform.query(`INSERT INTO platform.settings (key, value) VALUES ('whatsapp_otp', $1), ('social_secrets', $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify({ on: true, token: oldKey('WA') }), JSON.stringify({ meta: { secret: oldKey('app') } })]);
   await t.platform.query(`INSERT INTO platform.turnstile_widgets (sitekey, secret, name, domains) VALUES ('0xA', $1, 'w', '{}')`, [oldKey('ts')]);
   await t.platform.query(`UPDATE platform.staff SET totp_secret = $1`, [oldKey('totp')]);
+  await t.platform.query(`INSERT INTO platform.social_states (state, provider, owner_id, shop_id, from_shop, by_name, expires_at, found) VALUES ('st', 'meta', 1, 1, 1, 'A', now(), $1)`, [JSON.stringify([{ name: 'Page', token: oldKey('pending') }])]);
   await t.platform.query(`UPDATE platform.accounts SET totp_secret = 'enc:v1:zzz' WHERE id = (SELECT min(id) FROM platform.accounts)`);
   const staff = Number((await t.platform.query(`SELECT count(*)::int AS n FROM platform.staff`))[0].n);
   const lost = Number((await t.platform.query(`SELECT count(*)::int AS n FROM platform.accounts WHERE totp_secret IS NOT NULL`))[0].n);
@@ -118,14 +119,17 @@ test('a change of the key: every place of the database, once; a value changed me
   useSecretSealer(newKey, toNew);
   const busy: typeof t = { ...t, platform: { ...t.platform, query: async (sql: string, p?: unknown[]) => (sql.startsWith('UPDATE platform.turnstile_widgets') ? [] : t.platform.query(sql, p)) } as any, shop: (s: string) => t.shop(s) };
   const first = (await sealStoredSecrets(busy))!;
-  assert.deepEqual(first, { sealed: 1, shops: first.shops, renewed: 7 + staff, left: 1, lost, failed: 0 });
+  assert.deepEqual(first, { sealed: 1, shops: first.shops, renewed: 8 + staff, left: 1, lost, failed: 0, lostAt: first.lostAt, failedAt: [] });
+  assert.equal(first.lostAt.length, lost);
+  assert.match(first.lostAt[0], /^platform\.accounts\.totp_secret \d+$/);
   // the database fails for a shop: counted
   const down: typeof t = { ...t, platform: t.platform, shop: () => ({ query: async () => { throw new Error('away'); } }) as any };
   const second = (await sealStoredSecrets(down))!;
   assert.deepEqual([second.renewed, second.left, second.failed], [1, 0, second.shops]);
   assert.ok(second.shops >= 1);
+  assert.match(second.failedAt[0], /: away$/, 'the reason is kept');
   const third = (await sealStoredSecrets(t))!;
-  assert.deepEqual(third, { sealed: 0, shops: third.shops, renewed: 0, left: 0, lost, failed: 0 }, 'all done: nothing more to do');
+  assert.deepEqual(third, { sealed: 0, shops: third.shops, renewed: 0, left: 0, lost, failed: 0, lostAt: third.lostAt, failedAt: [] }, 'all done: nothing more to do');
 
   const text = async (d: typeof db, sql: string) => (await d.query<{ v: string }>(sql)).map((r) => r.v).join('\n');
   const all = [
@@ -134,7 +138,8 @@ test('a change of the key: every place of the database, once; a value changed me
     await text(t.platform, `SELECT value::text AS v FROM platform.settings`),
     await text(t.platform, `SELECT secret AS v FROM platform.turnstile_widgets`),
     await text(t.platform, `SELECT totp_secret AS v FROM platform.staff`),
+    await text(t.platform, `SELECT found::text AS v FROM platform.social_states`),
   ].join('\n');
   assert.doesNotMatch(all, /enc:v1:a/, 'nothing left with the old key');
-  for (const v of ['meta', 'sms', 'land', 'typed', 'readable', '111', 'tok', 'WA', 'app', 'ts', 'totp']) assert.ok(all.includes(newKey(v)), v);
+  for (const v of ['meta', 'sms', 'land', 'typed', 'readable', '111', 'tok', 'WA', 'app', 'ts', 'totp', 'pending']) assert.ok(all.includes(newKey(v)), v);
 });

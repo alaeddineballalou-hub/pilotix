@@ -144,7 +144,9 @@ fi; unset OLD
 
 1. Restart. A minute later, control room › Doctor: « DATA_KEY est changée » = every saved key is sealed with the new one.
    « Le changement de DATA_KEY n'est pas fini » = leave both lines; it looks again every 10 minutes. In red: the old key's
-   line is wrong, or it is not the right key: correct it and restart (nothing was overwritten).
+   line is wrong, or it is not the right key: correct it and restart (nothing was overwritten). Only one or two « Illisible »
+   while the couriers work: those were already broken before the change (the line names the shop and the setting): type that
+   key again on its page (§3, §4), and the red goes at the next look.
 2. **Wait for the next night copy** (03:15, then the off-site one within 30 minutes): it is the first one sealed with the new
    key alone. E-mails waiting to leave (about an hour at most) are then gone too.
 3. **Keep the old key for the older copies**: those made before the change open only with it (14 days on the server, longer at
@@ -152,7 +154,7 @@ fi; unset OLD
    passphrase, with its date. If the old key leaked, delete the older copies instead, once two nights of new ones are there.
 4. The Doctor still says « DATA_KEY est changée »: `sed -i '/^DATA_KEY_OLD/d' deploy/.env`, restart. Never while it says « pas fini ».
 
-**Back** (any time, also after step 4 if the old key was kept): never the old `deploy/.env` alone, the keys are already sealed
+**Back** (any time; after step 4, first put the kept key back: a line `DATA_KEY_OLD=<the old key>` in `deploy/.env`): never the old `deploy/.env` alone, the keys are already sealed
 with the new one. The two keys the other way round, then the same steps:
 
 ```bash
@@ -163,6 +165,8 @@ else sed -i -e "s|^DATA_KEY=.*|DATA_KEY=$OLD|" -e "s|^DATA_KEY_OLD=.*|DATA_KEY_O
 
 - Going back to a version of Pilotix older than R-11b (22 Dec 2026): it knows only `DATA_KEY`. Safe once the Doctor said « est
   changée »; before that, the keys not yet sealed again cannot be read until the newer version is back (none is lost).
+- The copies of shops kept aside when they moved to the shared tables (schemas `moved_shop_<number>`, if any are still there: no
+  screen reads them) are not sealed again: they open only with the old key, like an older copy. To see them: `\dn moved_shop*` in `psql`.
 - A restore of an older copy: put both lines in the new `deploy/.env` (the key of that copy's date as `DATA_KEY_OLD`).
 
 ## 2. In GitHub (Settings › Secrets and variables › Actions)
@@ -307,7 +311,7 @@ Done on 22 Dec 2026 (23 s, PASSED; again the same day with the planned change, 3
 | `JWT_SECRET`, planned (R-11a) | With the old key and an end date 15 s away: the browser and the phone app logins made before still open Pilotix; the date reached, they are refused with no restart; a login made during the change goes on, also once both lines are taken away |
 | `SMTP_PASS` (the outside key) | With a made-up provider that takes two keys (Brevo's own page not checked): both work during the change; after the old one is deleted, the new one logs in, the old one is refused, and a « Mot de passe oublié » e-mail leaves |
 | `POSTGRES_PASSWORD` | PostgreSQL first, then the server: Pilotix works, the old password is refused |
-| `DATA_KEY` (R-11b) | Changed alone, a saved courier key is unreadable (its webhook refused). With the old one beside: it works at once, every sealed value of the database moves to the new key, it still works once the old one is taken away; then back, the two keys the other way round |
+| `DATA_KEY` (R-11b) | Changed alone, a saved courier key is unreadable (its webhook refused). With the old one beside: it works at once, every saved secret in use moves to the new key, it still works once the old one is taken away; then back, the two keys the other way round |
 
 The server gave no answer for about 2 s at each restart. On the real server count more (Docker makes the box again, and
 PostgreSQL's too for its password). The lines of §1.1 and §1.2 were also run as

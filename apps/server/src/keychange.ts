@@ -34,6 +34,7 @@ async function pass(t: Tenancy): Promise<void> {
     error = '';
     if (r?.sealed) log.log(`${r.sealed} saved secrets sealed (${r.shops} shops checked)`);
     if (r && oldDataKey().on) log.log(`DATA_KEY change: ${r.renewed} saved secrets sealed again with the new key; still with the old one: ${r.left}, opened by neither: ${r.lost}, shops to look at again: ${r.failed}`);
+    if (r && oldDataKey().on && (r.lost || r.failed)) log.warn(`DATA_KEY change, to look at: ${[...r.lostAt.map((w) => `opened by neither key: ${w}`), ...r.failedAt].join(' · ')}`);
   } catch (e) {
     error = (e as Error).message;
     log.warn(`Sealing the saved secrets stopped: ${error}`);
@@ -61,6 +62,7 @@ export function keyChangeItem(s: KeyChangeState = { ...oldDataKey(), last, error
   else if (!s.last) list.push({ label: 'Vérification en cours', n: 0, unit: 'text' });
   if (s.on && s.last) {
     if (s.last.lost) list.push({ label: 'Clés illisibles, même avec l’ancienne', n: s.last.lost, unit: 'n' });
+    for (const w of s.last.lostAt) list.push({ label: `Illisible : ${w}`, n: 0, unit: 'text' });
     if (s.last.left) list.push({ label: 'Clés encore fermées avec l’ancienne', n: s.last.left, unit: 'n' });
     if (s.last.failed) list.push({ label: 'Boutiques à revoir', n: s.last.failed, unit: 'n' });
   }
