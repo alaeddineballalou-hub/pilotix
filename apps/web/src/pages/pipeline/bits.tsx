@@ -220,12 +220,15 @@ export function reminderUrl(l: Lead, shop: string, tpl: string): string {
   return `https://wa.me/${phoneIntl(l.phone)}?text=${encodeURIComponent(text)}`;
 }
 
+/** An amount typed in DA: « 25 000 », « 25.000 », « 25000,00 » all give 25000 (cents dropped, never ×100). */
+export const amountOf = (typed: string) => Math.round(Number((typed.replace(/\s/g, '').split(/[.,](?=\d{1,2}$)/)[0] ?? '').replace(/[^\d]/g, '')) || 0);
+
 /** « Payé »: what the person paid (the session's price, or another amount), marked by the boutique's own staff. */
 export function PaidSheet({ l, onClose }: { l: Lead; onClose: () => void }) {
   const { t } = useTranslation();
   const paid = useAction('pipeline.paid', { success: t('leadsflow.done.paid', { name: l.name }), onDone: onClose });
   const [own, setOwn] = useState(l.price ? String(l.price) : '');
-  const amount = Math.round(Number(own.replace(/[^\d]/g, '')) || 0);
+  const amount = amountOf(own);
   const ok = amount > 0 && amount <= LEADS_LIMITS.amount;
   return (
     <Sheet

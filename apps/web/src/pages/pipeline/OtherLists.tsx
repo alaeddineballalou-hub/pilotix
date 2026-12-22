@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { da, when } from '../../lib/format';
 import { useAction } from '../../lib/query';
 import { rightOn } from '../../lib/rights';
+import { useSession } from '../../lib/session';
 import { Icon } from '../../ui/kit';
 import { AskPaidSheet, CallLink, type Lead, Origin, PaidSheet, phoneShown, ReasonSheet, RebookSheet, Score } from './bits';
 
@@ -27,6 +28,9 @@ function SimpleRow({ l, kind }: { l: Lead; kind: ListKind }) {
   const reopen = useAction('pipeline.reopen', { success: t('leadsflow.done.backToCloser', { name: l.name }) });
   const at = l.rdvSession?.startsAt ?? l.rdvAt;
   const close = rightOn('act:pipeline.close');
+  // « Il a payé » with nothing marked: the boutique's owners settle it (« Payé », or their answer), never « Perdu » before
+  const { session } = useSession();
+  const settle = !(l.paySaid === 'paid' && !l.paidAt) || (!!session && (session.isAdmin || session.profile.roles.includes('vendeur')));
   return (
     <li className={`ldf-srow k-${kind} ${l.paySaid === 'paid' ? 'gap' : ''}`}>
       <div className="ldf-sid">
@@ -58,7 +62,7 @@ function SimpleRow({ l, kind }: { l: Lead; kind: ListKind }) {
       <Score l={l} />
       <div className="ldf-sacts">
         <CallLink l={l} onOpen={() => undefined} small label={false} />
-        {kind === 'came' && close && (
+        {kind === 'came' && close && settle && (
           <button type="button" className="btn small" onClick={() => setSheet('ask')}>
             <Icon name="help" />
             <span className="ldf-call-l">{t('leadsflow.venus.ask')}</span>
@@ -76,7 +80,7 @@ function SimpleRow({ l, kind }: { l: Lead; kind: ListKind }) {
             <span className="ldf-call-l">{t('leadsflow.absent.rebook')}</span>
           </button>
         )}
-        {(kind === 'came' || kind === 'absent') && close && (
+        {(kind === 'came' || kind === 'absent') && close && settle && (
           <button type="button" className="btn small" onClick={() => setSheet('lose')} aria-label={t('leadsflow.act.lose')}>
             <span className="ldf-call-l">{t('leadsflow.act.lose')}</span>
             <Icon name="x" />

@@ -9,7 +9,7 @@ import { useAction, useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
 import { ConfirmButton } from '../admin/bits';
-import { rdvWords, type Settings, Sheet } from './bits';
+import { amountOf, rdvWords, type Settings, Sheet } from './bits';
 
 type Ses = Out<'pipeline.sessionsAll'>['sessions'][number];
 
@@ -121,7 +121,7 @@ function SessionSheet({ s, onClose }: { s: Ses | null; onClose: () => void }) {
   const [f, setF] = useState({ title: s?.title ?? '', city: s?.city ?? '', place: s?.place ?? '', date: s?.date ?? '', start: s?.start ?? '09:00', end: s?.end ?? '', seats: String(s?.seats ?? 20), price: String(s?.price ?? ''), open: s?.open ?? true });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const seats = Math.round(Number(f.seats) || 0);
-  const price = Math.round(Number(f.price.replace(/[^\d]/g, '')) || 0);
+  const price = amountOf(f.price);
   const ok = f.title.trim() && /^\d{4}-\d{2}-\d{2}$/.test(f.date) && /^\d{2}:\d{2}$/.test(f.start) && seats >= 1 && seats <= RDV_LIMITS.sessionSeatsMax;
   return (
     <Sheet

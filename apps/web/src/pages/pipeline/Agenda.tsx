@@ -46,8 +46,11 @@ export function Agenda() {
         {days.map((d) => {
           const key = dayOf(d);
           const ses = data.sessions.filter((s) => dayOf(s.startsAt) === key);
-          const rdv = data.rdv.filter((r) => dayOf(r.at) === key && !r.session);
-          const bySession = (id: number) => data.rdv.filter((r) => r.session?.id === id);
+          const shown = new Set(ses.map((s) => s.id));
+          // a person under their session's block that day; else on their own line (a session put away, or moved after
+          // they came: they stay on the day they came)
+          const rdv = data.rdv.filter((r) => dayOf(r.at) === key && !(r.session && shown.has(r.session.id)));
+          const bySession = (id: number) => data.rdv.filter((r) => r.session?.id === id && dayOf(r.at) === key);
           const empty = !ses.length && !rdv.length;
           return (
             <div key={key} className={`ldf-ag-day ${key === today ? 'today' : ''}`}>

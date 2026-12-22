@@ -2,6 +2,7 @@
 // number, marks « Venu », « Absent », and « Payé » with what they paid. Below the search, today's RDV with where each
 // stands. RDV › Aujourd'hui, and Point de vente for a service seller (the door's tablet). « Payé » is the boutique's own
 // staff only: the proof The Closer is paid on (core pipeline.ts › pipeline.paid).
+import { algiersParts } from '@pilotix/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { clock, da } from '../../lib/format';
@@ -81,6 +82,8 @@ function DoorCard({ l, other = false }: { l: Lead; other?: boolean }) {
   const busy = came.isPending || absent.isPending;
   const door = rightOn('act:pipeline.door');
   const cash = rightOn('act:pipeline.paid');
+  // « Absent » is marked on the RDV's day (a person found for a later day can only come early)
+  const later = !!at && algiersParts(at).date > algiersParts(new Date().toISOString()).date;
   return (
     <article className={`ldf-dcard s-${st}`}>
       <div className="ldf-dcard-h">
@@ -112,7 +115,7 @@ function DoorCard({ l, other = false }: { l: Lead; other?: boolean }) {
                 {t('leadsflow.door.paid')}
               </button>
             )}
-            {door && st === 'waiting' && (
+            {door && st === 'waiting' && !later && (
               <button type="button" className="btn ghost small" disabled={busy} onClick={() => absent.mutate({ id: l.id })}>
                 {t('leadsflow.door.absent')}
               </button>

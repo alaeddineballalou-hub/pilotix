@@ -365,3 +365,45 @@ test('the reminder’s words: the RDV in the message’s own language, a word no
   assert.equal(fillReminder('{rdv}', { ...v, session: '', lieu: '' }), 'demain à 10:00');
   assert.equal(fillReminder('', { ...v, heure: '' }).includes('demain — E-commerce'), true);
 });
+
+test('the review’s cases: a new RDV forgets the old answer; « Absent » on the day; a moved session is reminded again; the gap is the owners’', async () => {
+  // came, « Pas encore », lost, taken back, booked again: asked again 2 days after the new « Venu »
+  const then = new Date(Date.now() - 3 * DAYMS).toISOString();
+  const e = await booked('Lydia Boukhalfa', then);
+  await call('pipeline.came', karim, { id: e.id });
+  await call('pipeline.paySaid', rania, { id: e.id, said: 'not_paid' });
+  await call('pipeline.lose', rania, { id: e.id, reason: 'Trop cher' });
+  await call('pipeline.reopen', rania, { id: e.id, from: 'perdus' });
+  let x = await call('pipeline.book', rania, { id: e.id, at: new Date(Date.now() + 2 * DAYMS).toISOString() });
+  assert.deepEqual([x.paySaid, x.cameAt, x.absentAt], [null, null, null]);
+  await db.query('UPDATE svc_leads SET rdv_at = $2 WHERE id = $1', [e.id, then]);
+  await call('pipeline.came', karim, { id: e.id });
+  await db.query('UPDATE svc_leads SET came_at = $2 WHERE id = $1', [e.id, then]);
+  assert.equal((await call('pipeline.list', rania, { page: 'rdvs', tab: 'venus' })).rows.find((r: any) => r.id === e.id).payCheckDue, true);
+  // « Absent » waits for the RDV's day
+  const f = (await call('pipeline.add', samira, { name: 'Tarek Mansouri', phone: ph(), answers: BEST })).lead;
+  await call('pipeline.book', rania, { id: f.id, at: new Date(Date.now() + 3 * DAYMS).toISOString() });
+  await assert.rejects(call('pipeline.absent', karim, { id: f.id }), /pas encore arrivé/);
+  // a session moved to another day: its people are reminded again, nobody stays absent
+  const date = new Date(Date.now() + 30 * DAYMS).toISOString().slice(0, 10);
+  const ses = (await call('pipeline.sessionSave', admin, { title: 'Créer sa boutique Shopify', city: 'Alger', place: 'Hydra, salle 2', date, start: '10:00', end: '', seats: 5, price: 20_000, open: true })).session;
+  const g = (await call('pipeline.add', samira, { name: 'Hanane Mebarki', phone: ph(), answers: BEST })).lead;
+  await call('pipeline.book', rania, { id: g.id, sessionId: ses.id });
+  await call('pipeline.reminded', rania, { id: g.id });
+  await call('pipeline.sessionSave', admin, { title: 'Créer sa boutique Shopify (salle 1)', city: 'Alger', place: 'Hydra, salle 1', date, start: '10:00', end: '', seats: 5, price: 20_000, open: true, id: ses.id });
+  let row = (await call('pipeline.list', rania, { page: 'rdvs', tab: 'avenir' })).rows.find((r: any) => r.id === g.id);
+  assert.ok(row.remindedAt, 'the same day: the reminder sent stays');
+  const later = new Date(Date.now() + 37 * DAYMS).toISOString().slice(0, 10);
+  await call('pipeline.sessionSave', admin, { title: 'Créer sa boutique Shopify', city: 'Alger', place: 'Hydra, salle 2', date: later, start: '10:00', end: '', seats: 5, price: 20_000, open: true, id: ses.id });
+  row = (await call('pipeline.list', rania, { page: 'rdvs', tab: 'avenir' })).rows.find((r: any) => r.id === g.id);
+  assert.equal(row.remindedAt, null);
+  // « Il a payé » with nothing marked: an agent can neither turn it into « Pas encore » nor close it « Perdu »; the seller can
+  await call('pipeline.paySaid', rania, { id: e.id, said: 'paid' });
+  await assert.rejects(call('pipeline.paySaid', rania, { id: e.id, said: 'not_paid' }), /propriétaire/);
+  await assert.rejects(call('pipeline.lose', rania, { id: e.id, reason: 'x' }), /propriétaire/);
+  x = await call('pipeline.paySaid', vendeur, { id: e.id, said: 'not_paid' });
+  assert.equal(x.paySaid, 'not_paid');
+  // the money received: the owners' Accueil only
+  assert.equal((await call('pipeline.home', rania, { days: 7 })).paid, null);
+  assert.equal(typeof (await call('pipeline.home', vendeur, { days: 7 })).paid, 'number');
+});

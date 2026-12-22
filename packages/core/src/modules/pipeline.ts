@@ -325,10 +325,16 @@ async function change(ctx: Ctx, id: number, ok: (r: any) => string | null, set: 
 }
 
 const MOVED = 'Ce lead a déjà changé : la liste se met à jour';
+/** The boutique's owners (its admins, the seller): they settle a payment gap and see the money received. */
+const owner = (ctx: Ctx) => ctx.session.isAdmin || ctx.session.profile.roles.includes('vendeur');
+/** The person says they paid and nothing is marked: an open gap, only the owners close it (« Payé », or their own answer). */
+const GAP = 'La personne dit avoir payé : le propriétaire vérifie d’abord (« Payé » ou sa réponse)';
+const gapOpen = (r: any) => r.pay_said === 'paid' && !r.paid_at;
 const rdvChange = (me: number, rdvAt: string, sessionId: number | null, at: string): Change => ({
-  // a new day: not reminded, nobody came or was absent yet
+  // a new day: not reminded, nobody came or was absent yet, nothing said about paying yet
   sql: `stage = 'rdv', state = 'new', tries = 0, call_at = NULL, closer_id = $7, rdv_at = $8, rdv_session_id = $9, stage_at = $10,
-        reminded_at = NULL, reminded_by = NULL, came_at = NULL, came_by = NULL, absent_at = NULL`,
+        reminded_at = NULL, reminded_by = NULL, came_at = NULL, came_by = NULL, absent_at = NULL,
+        pay_said = NULL, pay_said_at = NULL, pay_said_by = NULL`,
   params: [me, rdvAt, sessionId, at],
   event: ['rdv', { at: rdvAt, sessionId }],
 });
@@ -606,7 +612,7 @@ export const pipelineProcs = {
     return change(
       ctx,
       i.id,
-      (r) => (['qualifie', 'rdv', 'nego'].includes(r.stage) ? null : MOVED),
+      (r) => (!['qualifie', 'rdv', 'nego'].includes(r.stage) ? MOVED : gapOpen(r) && !owner(ctx) ? GAP : null),
       (_r, _s, _me, at) => ({ sql: `stage = 'lost', state = 'new', call_at = NULL, lost_reason = $7, stage_at = $8`, params: [reason, at], event: ['lost', { reason }] }),
     );
   }),
@@ -649,14 +655,20 @@ export const pipelineProcs = {
   ),
 
   /** « Absent »: nobody came (RDV › Absents: book another day, or « Perdu »). */
-  'pipeline.absent': proc(['confirmation', 'depot', 'vendeur'], z.object({ id }), async (ctx, i) =>
-    change(
+  'pipeline.absent': proc(['confirmation', 'depot', 'vendeur'], z.object({ id }), async (ctx, i) => {
+    const tomorrow = algiersDayStart(ctx.now()) + DAY;
+    return change(
       ctx,
       i.id,
-      (r) => (r.stage === 'rdv' && !r.came_at && !r.absent_at ? null : MOVED),
+      (r) =>
+        r.stage !== 'rdv' || r.came_at || r.absent_at
+          ? MOVED
+          : r.rdv_at && new Date(r.rdv_at).getTime() >= tomorrow
+            ? 'Ce RDV n’est pas encore arrivé : « Absent » se marque le jour du RDV'
+            : null,
       (_r, _s, _me, at) => ({ sql: 'absent_at = $7', params: [at], event: ['absent', {}] }),
-    ),
-  ),
+    );
+  }),
 
   /**
    * « Payé », with what the person paid: Terminé › Closés. The proof The Closer is paid on: only the boutique's own
@@ -686,7 +698,7 @@ export const pipelineProcs = {
     const l = await change(
       ctx,
       i.id,
-      (r) => (r.stage === 'rdv' && r.came_at && !r.paid_at ? null : MOVED),
+      (r) => (r.stage !== 'rdv' || !r.came_at || r.paid_at ? MOVED : gapOpen(r) && i.said !== 'paid' && !owner(ctx) ? GAP : null),
       (_r, _s, me, at) => ({ sql: 'pay_said = $7, pay_said_at = $8, pay_said_by = $9', params: [i.said, at, me], event: ['pay_said', { said: i.said }] }),
     );
     if (i.said === 'paid') await payAlert(ctx, l);
@@ -767,15 +779,22 @@ export const pipelineProcs = {
     const at = new Date(now).toISOString();
     const sid = await ctx.db.tx(async (tx) => {
       if (i.id) {
-        const r = (await tx.query(`SELECT s.id, ${HELD_SQL} AS held FROM rdv_sessions s WHERE s.id = $2 AND s.archived_at IS NULL FOR UPDATE`, [['new', 'no_answer', 'callback', 'confirmed', 'present'], i.id]))[0];
-        if (!r) throw notFound('Session introuvable');
-        if (i.seats < num(r.held)) throw bad(`${num(r.held)} places sont déjà prises : gardez au moins ${num(r.held)} places`);
+        // the session locked first, then its seats counted (a booking that ended while we waited is counted too)
+        const was = (await tx.query('SELECT starts_at FROM rdv_sessions WHERE id = $1 AND archived_at IS NULL FOR UPDATE', [i.id]))[0];
+        if (!was) throw notFound('Session introuvable');
+        const held = num((await tx.query(`SELECT ${HELD_SQL} AS held FROM rdv_sessions s WHERE s.id = $2`, [['new', 'no_answer', 'callback', 'confirmed', 'present'], i.id]))[0]?.held);
+        if (i.seats < held) throw bad(`${held} places sont déjà prises : gardez au moins ${held} places`);
         await tx.query(
           `UPDATE rdv_sessions SET title = $2, city = $3, place = $4, starts_at = $5, ends_at = $6, seats = $7, price = $8, open = $9, updated_at = $10 WHERE id = $1`,
           [i.id, i.title, i.city, i.place, starts, ends, i.seats, i.price, i.open, at],
         );
-        // the RDV of this session follow its new day
-        await tx.query(`UPDATE svc_leads SET rdv_at = $2, updated_at = $3 WHERE rdv_session_id = $1 AND stage = 'rdv' AND came_at IS NULL`, [i.id, starts, at]);
+        // the RDV of this session follow its new day: a new day to remind them of, nobody absent on it yet
+        if (new Date(was.starts_at).getTime() !== Date.parse(starts))
+          await tx.query(
+            `UPDATE svc_leads SET rdv_at = $2, reminded_at = NULL, reminded_by = NULL, absent_at = NULL, updated_at = $3
+              WHERE rdv_session_id = $1 AND stage = 'rdv' AND came_at IS NULL`,
+            [i.id, starts, at],
+          );
         return i.id;
       }
       return num(
@@ -851,7 +870,7 @@ export const pipelineProcs = {
       toCall: { filtre: num(r?.filtre_now), qualifie: num(r?.qualifie_now) },
       // RDV of today (and before) not marked « Venu » or « Absent » yet; what the people paid in the period, in DA
       toMark: num(r?.rdv_now),
-      paid: num(r?.paid_sum),
+      paid: owner(ctx) ? num(r?.paid_sum) : null,
       // the leads of the period by the colour they came with: green (to the closer by itself), red (out), orange (called)
       arrived: { all: newAll, green, red, orange: Math.max(0, newAll - green - red) },
     };
