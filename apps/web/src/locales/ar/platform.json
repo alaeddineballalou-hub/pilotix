@@ -325,6 +325,12 @@
     "slugLocked": "اختير عند إنشاء المتجر: لا يتغير أبدًا."
   },
   "log": {
+    "twostep_on": "تفعيل الدخول بخطوتين: {{email}}",
+    "twostep_off": "إيقاف الدخول بخطوتين: {{email}}",
+    "twostep_codes": "رموز احتياطية جديدة: {{email}}",
+    "twostep_reset": "أزال مسؤول الدخول بخطوتين: {{email}}",
+    "twostep_wrong": "5 رموز دخول خاطئة: {{email}}",
+    "twostep_staffReset": "أزال Pilotix الدخول بخطوتين: {{email}} — {{reason}}",
     "shopCreate": "تم إنشاء المتجر (باقة {{plan}}، تجربة {{days}} يومًا)",
     "shopUpdate": "تم تعديل: {{fields}}",
     "shopOwner": "تغيير المالك: {{from}} ← {{to}}",

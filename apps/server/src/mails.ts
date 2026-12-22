@@ -2,7 +2,7 @@
 // "mot de passe oublié" one: sign-up confirmation, invitation (choose your password), « a store was added to your
 // account », e-mail check, reminders before the end of a trial or a paid period, payment receipts, answers from
 // Pilotix, referral rewards and the control room's login code.
-import type { DueReminder, OwnerMail, QualityAlert, ReferralReward } from '@pilotix/core';
+import type { DueReminder, OwnerMail, QualityAlert, ReferralReward, TwoStepEvent } from '@pilotix/core';
 import { config } from './config';
 import { Mail } from './mail';
 
@@ -195,6 +195,61 @@ export function passwordChangedMail(m: { email: string; name: string; language: 
   }[l];
   // the login page opens on « Mot de passe oublié » (layout/Login.tsx reads ?forgot=1)
   return mail(m.email, T.s, { l, title: T.t, icon: '🔐', hello: hello(l, m.name), lines: [T.a, T.b], box: [[T.acc, m.email], [T.at, when]], button: { label: T.btn, link: `${site()}/?forgot=1` }, note: T.note });
+}
+
+/** What an e-mail about the second login step says: core `TwoStepEvent`, or taken off by Pilotix's team. */
+export type TwoStepNews = TwoStepEvent | 'staffReset';
+
+/**
+ * After every change of the person's second login step, and after 5 wrong codes in a row (ledger R-06b1): the time, and
+ * what to do when it was not them. Never a code, nor the secret.
+ */
+export function twoStepMail(m: { email: string; name: string; language: string; what: TwoStepNews }, now = new Date()): Mail {
+  const l = lang(m.language);
+  const when = now.toLocaleString(LOCALE[l], { timeZone: 'Africa/Algiers', dateStyle: 'long', timeStyle: 'short' });
+  const T = {
+    fr: {
+      on: { t: 'Connexion en deux étapes activée', a: 'La connexion en deux étapes de votre compte Pilotix vient d’être activée : un code de votre téléphone est demandé après le mot de passe. Vos autres appareils ont été déconnectés.' },
+      off: { t: 'Connexion en deux étapes désactivée', a: 'La connexion en deux étapes de votre compte Pilotix vient d’être désactivée : le mot de passe suffit pour entrer.' },
+      codes: { t: 'Nouveaux codes de secours', a: 'De nouveaux codes de secours ont été créés pour votre compte Pilotix. Les anciens ne marchent plus.' },
+      reset: { t: 'Connexion en deux étapes retirée', a: 'Un administrateur de votre boutique a retiré la connexion en deux étapes de votre compte Pilotix. Tous vos appareils ont été déconnectés ; le mot de passe suffit pour entrer.' },
+      staffReset: { t: 'Connexion en deux étapes retirée', a: 'L’équipe Pilotix a retiré la connexion en deux étapes de votre compte, à la demande faite en votre nom. Tous vos appareils ont été déconnectés ; le mot de passe suffit pour entrer.' },
+      wrong: { t: 'Plusieurs codes incorrects', a: 'Cinq codes incorrects ont été tapés pour votre compte Pilotix. Les codes sont bloqués pendant 15 minutes.' },
+      b: 'Ce n’était pas vous ? Quelqu’un connaît peut-être votre mot de passe : choisissez-en un nouveau tout de suite avec « Mot de passe oublié », puis prévenez votre administrateur ou l’équipe Pilotix.',
+      acc: 'Compte',
+      at: 'Date',
+      btn: 'Mot de passe oublié',
+      note: 'C’était vous ? Vous n’avez rien à faire.',
+    },
+    en: {
+      on: { t: 'Two-step login turned on', a: 'Two-step login was just turned on for your Pilotix account: a code from your phone is asked after the password. Your other devices were logged out.' },
+      off: { t: 'Two-step login turned off', a: 'Two-step login was just turned off for your Pilotix account: the password alone is enough to log in.' },
+      codes: { t: 'New backup codes', a: 'New backup codes were made for your Pilotix account. The old ones no longer work.' },
+      reset: { t: 'Two-step login removed', a: 'An administrator of your store removed two-step login from your Pilotix account. All your devices were logged out; the password alone is enough to log in.' },
+      staffReset: { t: 'Two-step login removed', a: 'The Pilotix team removed two-step login from your account, after a request made in your name. All your devices were logged out; the password alone is enough to log in.' },
+      wrong: { t: 'Several wrong codes', a: 'Five wrong codes were typed for your Pilotix account. Codes are blocked for 15 minutes.' },
+      b: 'Was it not you? Someone may know your password: choose a new one right away with “Forgot password”, then tell your administrator or the Pilotix team.',
+      acc: 'Account',
+      at: 'Date',
+      btn: 'Forgot password',
+      note: 'Was it you? You have nothing to do.',
+    },
+    ar: {
+      on: { t: 'تم تفعيل الدخول بخطوتين', a: 'تم للتو تفعيل الدخول بخطوتين لحسابك في Pilotix: يُطلب رمز من هاتفك بعد كلمة المرور. تم تسجيل الخروج من أجهزتك الأخرى.' },
+      off: { t: 'تم إيقاف الدخول بخطوتين', a: 'تم للتو إيقاف الدخول بخطوتين لحسابك في Pilotix: كلمة المرور وحدها تكفي للدخول.' },
+      codes: { t: 'رموز احتياطية جديدة', a: 'تم إنشاء رموز احتياطية جديدة لحسابك في Pilotix. الرموز القديمة لم تعد تعمل.' },
+      reset: { t: 'تمت إزالة الدخول بخطوتين', a: 'أزال أحد مسؤولي متجرك الدخول بخطوتين من حسابك في Pilotix. تم تسجيل الخروج من كل أجهزتك؛ كلمة المرور وحدها تكفي للدخول.' },
+      staffReset: { t: 'تمت إزالة الدخول بخطوتين', a: 'أزال فريق Pilotix الدخول بخطوتين من حسابك، بعد طلب قُدّم باسمك. تم تسجيل الخروج من كل أجهزتك؛ كلمة المرور وحدها تكفي للدخول.' },
+      wrong: { t: 'عدة رموز خاطئة', a: 'كُتبت خمسة رموز خاطئة لحسابك في Pilotix. الرموز محظورة لمدة 15 دقيقة.' },
+      b: 'لم تكن أنت؟ ربما يعرف شخص ما كلمة مرورك: اختر كلمة جديدة فورًا عبر «نسيت كلمة المرور»، ثم أخبر مسؤولك أو فريق Pilotix.',
+      acc: 'الحساب',
+      at: 'التاريخ',
+      btn: 'نسيت كلمة المرور',
+      note: 'كنت أنت؟ لا شيء عليك فعله.',
+    },
+  }[l];
+  const N = T[m.what];
+  return mail(m.email, `Pilotix${l === 'fr' ? ' :' : ':'} ${N.t}`, { l, title: N.t, icon: '🔐', hello: hello(l, m.name), lines: [N.a, T.b], box: [[T.acc, m.email], [T.at, when]], button: { label: T.btn, link: `${site()}/?forgot=1` }, note: T.note });
 }
 
 // ---------------------------------------------------------------- stores made from the control room
@@ -475,6 +530,7 @@ export function qualityAlertMail(m: { to: string; name: string; alert: QualityAl
 export function ownerMail(m: OwnerMail): Mail | null {
   if (m.kind === 'invite') return inviteMail(m);
   if (m.kind === 'added') return addedMail(m);
+  if (m.kind === 'twostep') return twoStepMail({ email: m.to, name: m.name, language: m.language, what: 'staffReset' });
   if (m.kind === 'answer') return answerMail(m);
   if (m.kind === 'reward') return rewardMail(m);
   return null;

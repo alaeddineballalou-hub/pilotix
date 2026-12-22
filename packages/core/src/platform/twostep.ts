@@ -2,10 +2,12 @@
 // password or Google, the 6-digit code of an authenticator app (totp.ts, the control room's same codes), or one of 10
 // backup codes shown once. It belongs to the account (one person = one e-mail, whatever the number of stores), so it is
 // asked before any of their stores opens. The secret is kept sealed (secretbox), the backup codes hashed; each code
-// serves once. Only someone whose password is their own may turn it on (the server checks foreignPassword): an
+// serves once. Only someone whose password is their own may turn it on (the server checks ownPassword): an
 // administrator who chose a member's password could otherwise lock them out of every store with a phone of their own.
-// Turned off with a code, or by the administrator of the person's only store (twoStepReset): that ends
-// every session of the person.
+// Turning it on ends the person's other sessions. Turned off with a code, by the administrator of the person's only
+// store, or by Pilotix's team for the others (an owner, someone of several boutiques: `p.shops.twoStepReset`): both
+// resets end every session of the person. Each change is a line of the control room's journal (twoStepLog) and an
+// e-mail to the person (the server: passwordMails.ts).
 import { isoOrNull, num } from '../db';
 import { bad } from '../rpc';
 import { sealString } from '../secretbox';
@@ -76,7 +78,7 @@ export async function twoStepConfirm(t: Tenancy, accountId: number, code: string
   if (step === null) throw bad('Code incorrect : tapez le code à 6 chiffres que montre l’application maintenant');
   const b = await newBackupCodes();
   // only with the secret this code was made from: a new one asked meanwhile (another screen) starts again
-  const done = await t.platform.query('UPDATE platform.accounts SET totp_on = true, totp_step = $2, totp_at = $3, totp_backup = $4 WHERE id = $1 AND NOT totp_on AND md5(totp_secret) = $5 RETURNING id', [
+  const done = await t.platform.query('UPDATE platform.accounts SET totp_on = true, totp_step = $2, totp_at = $3, totp_backup = $4, token_version = token_version + 1 WHERE id = $1 AND NOT totp_on AND md5(totp_secret) = $5 RETURNING id', [
     accountId,
     step,
     new Date(now).toISOString(),
@@ -84,6 +86,8 @@ export async function twoStepConfirm(t: Tenancy, accountId: number, code: string
     r.stamp,
   ]);
   if (!done.length) throw bad('Recommencez : « Activer la connexion en deux étapes »');
+  // someone already inside with the password alone does not stay (this session gets a new token from the server)
+  await endSessions(t, r.email);
   return { codes: b.codes };
 }
 
@@ -129,6 +133,24 @@ export async function twoStepNewCodes(t: Tenancy, accountId: number, code: strin
 export async function twoStepReset(t: Tenancy, accountId: number): Promise<boolean> {
   const r = (await t.platform.query(`UPDATE platform.accounts SET ${CLEAR}, token_version = token_version + 1 WHERE id = $1 AND totp_on RETURNING email`, [accountId]))[0];
   if (!r) return false;
-  for (const schema of await schemasOf(t, String(r.email))) await t.shop(schema).query('UPDATE profiles SET token_version = token_version + 1 WHERE email = $1', [r.email]);
+  await endSessions(t, String(r.email));
   return true;
+}
+
+/** Every session of the person ends, in every store (the account's own version is raised by the caller's write). */
+async function endSessions(t: Tenancy, email: string): Promise<void> {
+  for (const schema of await schemasOf(t, email)) await t.shop(schema).query('UPDATE profiles SET token_version = token_version + 1 WHERE email = $1', [email]);
+}
+
+/** What happened to a person's second step: on, off, new backup codes, taken off by a store's administrator, 5 wrong codes. */
+export type TwoStepEvent = 'on' | 'off' | 'codes' | 'reset' | 'wrong';
+
+/** A line in the control room's journal. `by`: the administrator who took it off; `shopId`: where (null: at the login). */
+export async function twoStepLog(t: Tenancy, acc: { email: string; name: string }, event: TwoStepEvent, shopId: number | null, by?: string): Promise<void> {
+  await t.platform.query('INSERT INTO platform.audit (staff_id, staff_name, shop_id, action, details) VALUES (NULL, $1, $2, $3, $4)', [
+    by ?? (acc.name || acc.email),
+    shopId,
+    `twostep.${event}`,
+    JSON.stringify({ email: acc.email }),
+  ]);
 }

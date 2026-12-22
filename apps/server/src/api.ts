@@ -33,7 +33,7 @@ import { brotliCompressSync, constants as zlibConst, gzipSync } from 'node:zlib'
 import { z } from 'zod';
 import { config } from './config';
 import { CoreService, intake, ShopRef } from './core.service';
-import { checkLogin, clearLogin, failedLogin, settleLogin } from './limits';
+import { checkLogin, clearLogin, failedLogin, failuresOf, settleLogin } from './limits';
 import { overLanding, overLandingPhone, overUser, TOO_MANY_ACTIONS } from './ratelimit';
 import { mailConfigured } from './mail';
 import { queueMail } from './mailqueue';
@@ -45,7 +45,7 @@ import { answerForgot, type PasswordChangeBy, passwordChangedNotice } from './pa
 import { promises as dns } from 'node:dns';
 import { domainLookup } from './domainDns';
 import { domainEcho, echoNonceOk, reachDomain } from './domainEcho';
-import { referralSignupMail, signupConfirmMail, signupExistsMail, verifyMail } from './mails';
+import { referralSignupMail, signupConfirmMail, signupExistsMail, twoStepMail, verifyMail } from './mails';
 import { fcmHooks } from './fcm';
 import { HookModule, type HookJob, HookQueue, hookJobs } from './hookqueue';
 import { push as webPush, pushKeys as webPushKeys } from './push';
@@ -855,7 +855,7 @@ class ApiController {
     }
     const acc = c.typ === 'two-step' && c.acc ? await core.accountById(this.core.t, Number(c.acc)) : null;
     if (!acc || acc.tokenVersion !== Number(c.atv) || !acc.twoStep) throw expired();
-    await this.twoStepTry(acc.id, async () => {
+    await this.twoStepTry(acc, null, async () => {
       if (await core.twoStepCheck(this.core.t, acc.id, b.data.code)) return;
       failedLogin(ipKey);
       throw new core.AppError('unauthorized', 'Code incorrect : tapez le code que montre l’application maintenant, ou un code de secours pas encore utilisé');
@@ -863,9 +863,12 @@ class ApiController {
     return this.proceed(acc, b.data.shop);
   }
 
-  /** One try of an account's code or password for the second step: 5 failures per 15 minutes, whatever the address. */
-  private async twoStepTry<T>(accountId: number, run: () => Promise<T>): Promise<T> {
-    const key = `twostep-acc:${accountId}`;
+  /**
+   * One try of an account's code or password for the second step: 5 failures per 15 minutes, whatever the address. The
+   * 5th wrong code tells the person (someone may have their password). `shop`: where (null: at the login).
+   */
+  private async twoStepTry<T>(acc: core.Account, shop: number | null, run: () => Promise<T>): Promise<T> {
+    const key = `twostep-acc:${acc.id}`;
     checkLogin(key, 5, true);
     try {
       const out = await run();
@@ -873,8 +876,16 @@ class ApiController {
       return out;
     } catch (e) {
       failedLogin(key);
+      // (off yet: « start » asks the password and « confirm » the first code, nothing to protect)
+      if (acc.twoStep && failuresOf(key) >= 5) this.twoStepNews(acc, 'wrong', shop);
       throw e;
     }
+  }
+
+  /** A change of someone's second step (saved already): its journal line and the e-mail to the person, never blocking. */
+  private twoStepNews(acc: core.Account, event: core.TwoStepEvent, shop: number | null, by?: string) {
+    core.twoStepLog(this.core.t, acc, event, shop, by).catch((e) => new Logger('Journal').error(`two-step ${event}: ${e?.message || e}`));
+    if (mailConfigured()) void queueMail('twostep', twoStepMail({ email: acc.email, name: acc.name, language: acc.language, what: event }));
   }
 
   /** The logged-in person's account, for their own second step (the demo's accounts are shared: never there). */
@@ -898,40 +909,48 @@ class ApiController {
     // before the password is looked at: a right one empties the count of wrong codes, which must stand while it is on
     if (acc.twoStep) throw new core.AppError('bad_request', 'La connexion en deux étapes est déjà active : désactivez-la d’abord pour changer de téléphone.');
     if (!acc.hasPassword) throw new core.AppError('bad_request', 'Choisissez d’abord un mot de passe avec « Mot de passe oublié » (un lien arrive par e-mail), puis activez la connexion en deux étapes.');
-    // a password someone else may know (an administrator chose it, or the e-mail was never proven): that person could turn
-    // it on with their own phone and lock this one out of every store. A link sent to the e-mail makes it the person's own.
-    if (core.foreignPassword(acc)) throw new core.AppError('bad_request', 'Votre mot de passe a été choisi par un administrateur : choisissez d’abord le vôtre avec « Mot de passe oublié » (un lien arrive par e-mail), puis activez la connexion en deux étapes.');
-    await this.twoStepTry(acc.id, async () => {
+    // a password someone else may know (an administrator chose it, nobody knows who did, or the e-mail was never proven):
+    // that person could turn it on with their own phone and lock this one out of every store. A link sent to the e-mail
+    // makes it the person's own.
+    if (!core.ownPassword(acc)) throw new core.AppError('bad_request', 'Votre mot de passe a peut-être été choisi par un administrateur : choisissez d’abord le vôtre avec « Mot de passe oublié » (un lien arrive par e-mail), puis activez la connexion en deux étapes.');
+    await this.twoStepTry(acc, req.shop.shop.id, async () => {
       if (!(await core.checkAccountPassword(this.core.t, acc.email, String(body?.password ?? '').slice(0, ACCOUNT_LIMITS.passwordMax)))) throw new core.AppError('bad_request', 'Mot de passe incorrect');
     });
     return core.twoStepStart(this.core.t, acc.id);
   }
 
-  /** The first code of the app: on from now; answers the backup codes, once. */
+  /** The first code of the app: on from now; answers the backup codes, once, and this session's new token (the others end). */
   @Post('auth/twostep/confirm')
   async twoStepConfirm(@Body() body: any, @Req() req: ShopRequest) {
     const acc = await this.twoStepAccount(req);
-    return this.twoStepTry(acc.id, () => core.twoStepConfirm(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
+    const out = await this.twoStepTry(acc, req.shop.shop.id, () => core.twoStepConfirm(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
+    this.core.authEpoch++;
+    this.twoStepNews(acc, 'on', req.shop.shop.id);
+    return { ...out, token: await this.signShop(req.shop, req.session.profile.id) };
   }
 
   /** 10 new backup codes (the old ones stop), with a code. */
   @Post('auth/twostep/codes')
   async twoStepCodes(@Body() body: any, @Req() req: ShopRequest) {
     const acc = await this.twoStepAccount(req);
-    return this.twoStepTry(acc.id, () => core.twoStepNewCodes(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
+    const out = await this.twoStepTry(acc, req.shop.shop.id, () => core.twoStepNewCodes(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
+    this.twoStepNews(acc, 'codes', req.shop.shop.id);
+    return out;
   }
 
   /** Off, with a code. */
   @Post('auth/twostep/off')
   async twoStepOff(@Body() body: any, @Req() req: ShopRequest) {
     const acc = await this.twoStepAccount(req);
-    await this.twoStepTry(acc.id, () => core.twoStepOff(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
+    await this.twoStepTry(acc, req.shop.shop.id, () => core.twoStepOff(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
+    this.twoStepNews(acc, 'off', req.shop.shop.id);
     return { ok: true };
   }
 
   /**
    * A team member lost their phone and backup codes: an administrator takes the second step off (every session of the
-   * person ends). The same limits as giving a password: never the owner, nor someone who also works elsewhere.
+   * person ends). The same limits as giving a password: never the owner, nor someone who also works elsewhere (Pilotix's
+   * team does it for them: `p.shops.twoStepReset`).
    */
   @Post('auth/twostep/reset')
   async twoStepReset(@Body() body: any, @Req() req: ShopRequest) {
@@ -949,6 +968,7 @@ class ApiController {
     if (!acc || !(await core.twoStepReset(this.core.t, acc.id))) throw new core.AppError('bad_request', 'La connexion en deux étapes n’est pas active pour cette personne');
     this.core.authEpoch++;
     clearLogin(`twostep-acc:${acc.id}`);
+    this.twoStepNews(acc, 'reset', req.shop.shop.id, req.session.profile.name);
     return { ok: true };
   }
 

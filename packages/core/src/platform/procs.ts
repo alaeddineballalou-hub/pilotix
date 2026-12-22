@@ -17,7 +17,8 @@ import { activeShields, cleanShieldPath, listShields, SHIELD_LIMITS as SHL, SHIE
 import { syncAgency } from '../modules/agencies';
 import { SLUG_LOCKED } from '../modules/boutiques';
 import { moveOwner } from './owner';
-import { accountByEmail, accountById, dropForeignPassword, foreignPassword, makeAccountToken, sha256Hex } from './accounts';
+import { accountByEmail, accountById, dropForeignPassword, foreignPassword, makeAccountToken, NO_ACCOUNT, sha256Hex } from './accounts';
+import { twoStepReset } from './twostep';
 import { rewardReferrer, ReferralReward } from './reminders';
 import { staffReply, staffSetStatus, staffThread, staffThreads, staffUnread } from './support';
 import { CLAIM_COLUMNS, claimRow } from './claims';
@@ -317,6 +318,7 @@ export type OwnerMail =
   | { kind: 'invite'; to: string; name: string; language: string; store: string; token: string }
   | { kind: 'added'; to: string; name: string; language: string; store: string }
   | { kind: 'receipt'; to: string; name: string; language: string; paymentId: number }
+  | { kind: 'twostep'; to: string; name: string; language: string }
   | { kind: 'reward'; to: string; name: string; language: string; reward: ReferralReward }
   | { kind: 'answer'; to: string; name: string; language: string; shop: string; subject: string; body: string; slug?: string; thread?: number };
 const Id = z.number().int().positive();
@@ -588,7 +590,7 @@ export const PLATFORM_REGISTRY = {
       usage: u,
       limits: limitsOf(s, u),
       ownerAccount: acc
-        ? { email: acc.email, name: acc.name, invited: !acc.hasPassword, verified: acc.verified, stores: u.ownerStores, maxStores: acc.maxStores, maxStoresDefault: s.plan?.maxStores ?? set.signup.maxStores, lastLoginAt: acc.lastLoginAt }
+        ? { email: acc.email, name: acc.name, invited: !acc.hasPassword, verified: acc.verified, stores: u.ownerStores, maxStores: acc.maxStores, maxStoresDefault: s.plan?.maxStores ?? set.signup.maxStores, lastLoginAt: acc.lastLoginAt, twoStep: acc.twoStep }
         : null,
       referralCode: s.referralCode,
       referredBy: by ? { id: by.id, name: by.name } : null,
@@ -738,6 +740,26 @@ export const PLATFORM_REGISTRY = {
       const r = await moveOwner(ctx.t, s, i);
       await audit(ctx, 'shop.owner', s.id, { from: r.from, to: r.to, name: r.name, created: r.created, promoted: r.promoted, passwordDropped: r.passwordDropped });
       return { ok: true as const, ...r };
+    },
+  ),
+
+  /**
+   * Someone of this shop lost their phone and their backup codes, and no administrator may take their second login step
+   * off (the owner, or a person of several boutiques): Pilotix's team does, once sure who is asking (`reason`: how, kept
+   * in the journal). Every session of the person ends and an e-mail tells them. Their password stays: it is still asked.
+   */
+  'p.shops.twoStepReset': pproc(
+    MANAGERS,
+    z.object({ id: Id, email: z.string().trim().min(1).max(ACCOUNT_LIMITS.emailMax), reason: z.string().trim().min(3).max(PLATFORM_SHOP_LIMITS.statusReasonMax) }),
+    async (ctx, i) => {
+      const s = await needShop(ctx, i.id);
+      const acc = s.demo || NO_ACCOUNT.test(i.email) ? null : await accountByEmail(ctx.t, i.email);
+      const here = !!acc && (acc.id === s.ownerAccountId || (await ctx.t.platform.query('SELECT 1 FROM platform.logins WHERE email = $1 AND shop_id = $2', [acc.email, s.id])).length > 0);
+      if (!acc || !here) throw bad('Cette personne n’a pas de compte dans cette boutique');
+      if (!(await twoStepReset(ctx.t, acc.id))) throw bad('La connexion en deux étapes n’est pas active pour cette personne');
+      await audit(ctx, 'twostep.staffReset', s.id, { email: acc.email, reason: i.reason });
+      const mail: OwnerMail = { kind: 'twostep', to: acc.email, name: acc.name, language: acc.language };
+      return { ok: true as const, accountId: acc.id, email: acc.email, mail };
     },
   ),
 

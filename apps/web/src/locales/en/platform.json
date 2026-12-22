@@ -293,6 +293,12 @@
     "slugLocked": "Chosen when the shop was created: it never changes."
   },
   "log": {
+    "twostep_on": "Two-step login turned on: {{email}}",
+    "twostep_off": "Two-step login turned off: {{email}}",
+    "twostep_codes": "New backup codes: {{email}}",
+    "twostep_reset": "Two-step login removed by an administrator: {{email}}",
+    "twostep_wrong": "5 wrong login codes: {{email}}",
+    "twostep_staffReset": "Two-step login removed by Pilotix: {{email}} — {{reason}}",
     "shopCreate": "Shop created ({{plan}} plan, {{days}}-day trial)",
     "shopUpdate": "Changed: {{fields}}",
     "shopOwner": "Owner changed: {{from}} → {{to}}",

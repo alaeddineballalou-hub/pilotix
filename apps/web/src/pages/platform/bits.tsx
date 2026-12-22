@@ -91,6 +91,14 @@ export function auditText(t: TFunction, a: AuditRow): string {
       return t(a.action === 'staff.create' ? 'platform.log.staffCreate' : 'platform.log.staffUpdate', { email: d.email ?? '', role: t(`platform.roles.${d.role}`, { defaultValue: d.role ?? '' }) });
     case 'staff.password':
       return t('platform.log.staffPassword');
+    // a person's second login step (core twostep.ts)
+    case 'twostep.on':
+    case 'twostep.off':
+    case 'twostep.codes':
+    case 'twostep.reset':
+    case 'twostep.wrong':
+    case 'twostep.staffReset':
+      return t(`platform.log.${a.action.replace('.', '_')}`, { email: d.email ?? '', reason: d.reason ?? '' });
     case 'settings.save':
       return t('platform.log.settings');
     case 'agency.signup':

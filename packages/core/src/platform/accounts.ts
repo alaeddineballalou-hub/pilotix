@@ -99,7 +99,8 @@ async function ownerOfSchema(t: Tenancy, schema: string): Promise<number | null>
 export async function passwordOpens(t: Tenancy, acc: Account, shopId: number): Promise<boolean> {
   if (acc.passwordBy !== 'admin') return true;
   const owner = numOrNull((await t.platform.query('SELECT owner_account_id FROM platform.shops WHERE id = $1', [shopId]))[0]?.owner_account_id);
-  return owner !== null && (owner === acc.passwordOwner || owner === acc.id);
+  // (chosen in a store without a known owner: the stores without one only)
+  return owner === acc.passwordOwner || (owner !== null && owner === acc.id);
 }
 
 /**
@@ -120,6 +121,12 @@ export async function dropForeignPassword(t: Tenancy, accountId: number): Promis
 export const foreignPassword = (a: Account) => a.hasPassword && (a.passwordBy === 'admin' || !a.verified);
 
 /**
+ * The person surely chose this password themselves (at sign-up, or through a link sent to their e-mail). An account
+ * older than `password_by` does not say who chose it: not sure, so no (the second login step asks for it, twostep.ts).
+ */
+export const ownPassword = (a: Account) => a.hasPassword && a.passwordBy === 'self' && a.verified;
+
+/**
  * Google just proved the e-mail of someone whose password a store's admin chose: does that password stay? Yes when the
  * person works for that seller alone (the seller's stores, or the seller's own agency) and owns nothing: it opened that
  * seller's stores only and still does (passwordOpens), and no store of their own is ever made with it (addStore:
@@ -127,13 +134,15 @@ export const foreignPassword = (a: Account) => a.hasPassword && (a.passwordBy ==
  * 2026: it was deleted, the agent kept typing it, and the login locked). Anyone else: it goes, as before.
  */
 export async function adminPasswordStays(t: Tenancy, acc: Account): Promise<boolean> {
-  if (!acc.hasPassword || acc.passwordBy !== 'admin' || acc.passwordOwner === null) return false;
+  if (!acc.hasPassword || acc.passwordBy !== 'admin') return false;
   const ownerOf = async (shopId: number) => numOrNull((await t.platform.query('SELECT owner_account_id FROM platform.shops WHERE id = $1', [shopId]))[0]?.owner_account_id);
   // every store the person has a place in (closed places too: opened again, they would be another seller's door)
   const rows = await t.platform.query(
     `SELECT s.owner_account_id, s.schema_name FROM platform.logins l JOIN platform.shops s ON s.id = l.shop_id WHERE l.email = $1 AND s.status <> 'deleted'`,
     [normEmail(acc.email)],
   );
+  // chosen in a store without a known owner: only while the person works in one
+  if (acc.passwordOwner === null && !rows.length) return false;
   for (const r of rows as any[]) {
     if (numOrNull(r.owner_account_id) === acc.passwordOwner) continue;
     // an agency's agent inside a store the agency works for: still the agency's own person
@@ -234,7 +243,7 @@ export async function attachProfile(t: Tenancy, schema: string, profileId: numbe
   const p = (await db.query('SELECT id, email, name, language, password_hash FROM profiles WHERE id = $1', [profileId]))[0];
   if (!p || NO_ACCOUNT.test(p.email)) return null;
   const owner = await ownerOfSchema(t, schema);
-  const { account, created } = await ensureAccount(t, { email: p.email, name: p.name, language: p.language, passwordHash: p.password_hash, verified: opts.verified, passwordBy: owner ? 'admin' : null, passwordOwner: owner });
+  const { account, created } = await ensureAccount(t, { email: p.email, name: p.name, language: p.language, passwordHash: p.password_hash, verified: opts.verified, passwordBy: 'admin', passwordOwner: owner });
   if (!created) {
     const h = await accountHash(t, account.id);
     if (h) {
@@ -265,27 +274,34 @@ export async function setAccountPassword(t: Tenancy, accountId: number, hash: st
 
 /**
  * The person's password changed in one store (Mon profil, or set by the admin of their only store): the account and
- * every other store follow. `by`: 'admin' — the store's admin chose it (it opens that seller's stores only); 'self' —
- * the person through a link sent to their e-mail; 'keep' — the person in Mon profil (whoever chose the old one: a
+ * every other store follow. `by`: 'admin' — the store's admin chose it (it opens that seller's stores only; a store
+ * without a known owner: `password_owner` empty, never « the person's own »); 'self' — the person through a link sent to their e-mail; 'keep' — the person in Mon profil (whoever chose the old one: a
  * password chosen there never becomes « their own » without the e-mail, the old one may be known by an admin).
  */
 export async function propagateProfilePassword(t: Tenancy, schema: string, profileId: number, by: 'admin' | 'self' | 'keep' = 'keep'): Promise<void> {
   const p = (await t.shop(schema).query('SELECT email, name, language, password_hash FROM profiles WHERE id = $1', [profileId]))[0];
   if (!p || NO_ACCOUNT.test(p.email) || isUnusableHash(p.password_hash)) return;
   const owner = by === 'admin' ? await ownerOfSchema(t, schema) : null;
-  // a store without a known owner: nothing to limit the password to
-  const who = by === 'admin' && owner === null ? 'keep' : by;
-  const { account, created } = await ensureAccount(t, { email: p.email, name: p.name, language: p.language, passwordHash: p.password_hash, passwordBy: who === 'keep' ? null : who, passwordOwner: owner });
+  const { account, created } = await ensureAccount(t, { email: p.email, name: p.name, language: p.language, passwordHash: p.password_hash, passwordBy: by === 'keep' ? null : by, passwordOwner: owner });
   if (created) return;
   await t.platform.query(
     `UPDATE platform.accounts SET password_hash = $2, token_version = token_version + 1,
        password_by = CASE $3::text WHEN 'keep' THEN password_by ELSE $3::text END, password_owner = CASE $3::text WHEN 'keep' THEN password_owner ELSE $4::int END WHERE id = $1`,
-    [account.id, p.password_hash, who, owner],
+    [account.id, p.password_hash, by, owner],
   );
   for (const s of await schemasOf(t, p.email)) {
     if (s === schema) continue;
     await t.shop(s).query('UPDATE profiles SET password_hash = $2, token_version = token_version + 1 WHERE email = $1 AND password_hash IS DISTINCT FROM $2', [p.email, p.password_hash]);
   }
+}
+
+/**
+ * A store that had no known owner has one now: the passwords its administrators chose for its team (kept without an
+ * owner) open the new owner's stores, as they opened this one — nobody of the team is locked out.
+ */
+export async function adoptPasswords(t: Tenancy, schema: string, ownerId: number): Promise<void> {
+  const team = (await t.shop(schema).query(`SELECT lower(email) AS e FROM profiles WHERE agency_id IS NULL AND email NOT LIKE '%@pilotix.invalid'`)).map((r: any) => String(r.e));
+  await t.platform.query(`UPDATE platform.accounts SET password_owner = $1 WHERE password_by = 'admin' AND password_owner IS NULL AND email = ANY($2::text[]) AND id <> $1`, [ownerId, team]);
 }
 
 /** The owner's profile in a store (null: no owner known, or the owner has no account in it any more). */
@@ -421,7 +437,11 @@ export async function backfillAccounts(t: Tenancy): Promise<void> {
       const email = s.primary_shop
         ? ((await db.query(`SELECT email FROM profiles WHERE active AND 'admin' = ANY(roles) AND email NOT LIKE '%@pilotix.invalid' AND email NOT LIKE '%@demo.pilotix.dz' ORDER BY id LIMIT 1`).catch(() => []))[0]?.email as string | undefined)
         : (s.owner_email as string | null);
-      if (email) await t.platform.query('UPDATE platform.shops SET owner_account_id = (SELECT id FROM platform.accounts WHERE email = lower($2)) WHERE id = $1', [s.id, email]);
+      if (email) {
+        const r = (await t.platform.query('UPDATE platform.shops SET owner_account_id = (SELECT id FROM platform.accounts WHERE email = lower($2)) WHERE id = $1 RETURNING owner_account_id', [s.id, email]))[0];
+        const owner = numOrNull(r?.owner_account_id);
+        if (owner !== null) await adoptPasswords(t, s.schema_name, owner);
+      }
     }
   }
 }

@@ -11,11 +11,13 @@ import {
   addStore,
   adminMaySetPassword,
   attachProfile,
+  backfillAccounts,
   checkAccountPassword,
   confirmSignup,
   loadShop,
   ownerProfileId,
   passwordFromLink,
+  ownPassword,
   passwordOpens,
   PLATFORM_MIGRATIONS,
   propagateProfilePassword,
@@ -237,6 +239,51 @@ test('the control room never reuses a password someone else may know: the owner 
   const acc = (await accountByEmail(t, 'boss@gmail.com'))!;
   assert.equal(acc.passwordBy, 'self');
   assert.equal(await passwordOpens(t, acc, made.id), true);
+});
+
+test('a store without a known owner: a password its admin chose is never « the person’s own », and nobody is locked out when it gets an owner', async () => {
+  const { t, p } = await server();
+  const sami = await selfSeller(t, 'sami@shop.dz', 'Sami Shop');
+  const karim = await selfSeller(t, 'karim@shop.dz', 'Karim Shop');
+  const s = (await loadShop(t, { id: sami.id }))!;
+  await t.platform.query('UPDATE platform.shops SET owner_account_id = NULL, owner_email = NULL WHERE id = $1', [sami.id]);
+  // a new agent, and one who had chosen their own password (a link sent to the e-mail)
+  const nari: any = await serverRpc(t, sami.ctx, 'users.create', { name: 'Nari', email: 'nari@gmail.com', phone: tph(), roles: ['confirmation'], password: 'Sami-Chose-123' });
+  const lyes: any = await serverRpc(t, sami.ctx, 'users.create', { name: 'Lyes', email: 'lyes@gmail.com', phone: tph(), roles: ['confirmation'], password: 'Sami-Chose-123' });
+  await setPasswordFromLink(t, (await accountByEmail(t, 'lyes@gmail.com'))!.id, 'Lyes-Own-123');
+  assert.equal(ownPassword((await accountByEmail(t, 'lyes@gmail.com'))!), true);
+  // the admin gives him a new one: before, it stayed « his own » (the admin could turn on the second login step with it)
+  await serverRpc(t, sami.ctx, 'users.update', { id: lyes.id, password: 'Sami-Again-123' });
+  for (const email of ['nari@gmail.com', 'lyes@gmail.com']) {
+    await t.platform.query('UPDATE platform.accounts SET email_verified_at = now() WHERE email = $1', [email]);
+    const a = (await accountByEmail(t, email))!;
+    assert.deepEqual([a.passwordBy, a.passwordOwner, ownPassword(a)], ['admin', null, false], email);
+    assert.equal(await passwordOpens(t, a, sami.id), true, 'the team’s usual way in');
+    assert.equal(await passwordOpens(t, a, karim.id), false);
+    // Google keeps it for someone who works there alone (26 Nov 2026)
+    assert.equal((await socialAccount(t, { email, name: 'X' })).account.hasPassword, true);
+  }
+  // the control room gives the store an owner: the team still enters
+  await p('p.shops.setOwner', { id: sami.id, email: 'boss@gmail.com', name: 'Boss' });
+  const boss = (await accountByEmail(t, 'boss@gmail.com'))!;
+  for (const email of ['nari@gmail.com', 'lyes@gmail.com']) {
+    const a = (await accountByEmail(t, email))!;
+    assert.deepEqual([a.passwordOwner, await passwordOpens(t, a, sami.id)], [boss.id, true], email);
+  }
+  // the same when a start of the server finds the owner by the store's e-mail
+  await t.platform.query('UPDATE platform.shops SET owner_account_id = NULL WHERE id = $1', [sami.id]);
+  await t.platform.query("UPDATE platform.accounts SET password_owner = NULL WHERE email = 'nari@gmail.com'");
+  await backfillAccounts(t);
+  const again = (await accountByEmail(t, 'nari@gmail.com'))!;
+  assert.deepEqual([again.passwordOwner, await passwordOpens(t, again, sami.id)], [boss.id, true]);
+  void [nari, s];
+});
+
+test('an account older than « who chose the password »: not surely the person’s own', async () => {
+  const { t } = await server();
+  const a = (await accountByEmail(t, OWNER.email))!;
+  assert.deepEqual([a.hasPassword, a.verified, a.passwordBy, ownPassword(a)], [true, true, null, false]);
+  assert.equal(ownPassword((await setPasswordFromLink(t, a.id, 'Owner-New-123'))!), true);
 });
 
 test('accounts made by a store’s admin before: marked so by the migration', async () => {

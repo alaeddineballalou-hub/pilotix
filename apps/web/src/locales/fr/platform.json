@@ -293,6 +293,12 @@
     "slugLocked": "Choisi à la création de la boutique : il ne change jamais."
   },
   "log": {
+    "twostep_on": "Connexion en deux étapes activée : {{email}}",
+    "twostep_off": "Connexion en deux étapes désactivée : {{email}}",
+    "twostep_codes": "Nouveaux codes de secours : {{email}}",
+    "twostep_reset": "Connexion en deux étapes retirée par un administrateur : {{email}}",
+    "twostep_wrong": "5 codes de connexion incorrects : {{email}}",
+    "twostep_staffReset": "Connexion en deux étapes retirée par Pilotix : {{email}} — {{reason}}",
     "shopCreate": "Boutique créée (formule {{plan}}, essai {{days}} j)",
     "shopUpdate": "Modifié : {{fields}}",
     "shopOwner": "Propriétaire changé : {{from}} → {{to}}",

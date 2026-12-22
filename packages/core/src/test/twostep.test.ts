@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { migrate, migrateAll, pgliteTenancy, seedBase } from '../index';
-import { accountByEmail, attachProfile, BACKUP_CODES, checkAccountPassword, hotp, twoStepCheck, twoStepConfirm, twoStepNewCodes, twoStepOff, twoStepReset, twoStepStart, twoStepState, unbase32 } from '../platform';
+import { migrate, migrateAll, type PCtx, pgliteTenancy, platformCall, seedBase, staffLogin } from '../index';
+import { accountByEmail, attachProfile, BACKUP_CODES, checkAccountPassword, hotp, twoStepCheck, twoStepConfirm, twoStepLog, twoStepNewCodes, twoStepOff, twoStepReset, twoStepStart, twoStepState, unbase32 } from '../platform';
 
 const OWNER = { email: 'owner@boutique.dz', password: 'Owner-Password-1', name: 'Amine' };
 
@@ -39,7 +39,12 @@ test('the second step: on with a first code, each code once, backup codes, off, 
   const wrong = right === '000000' ? '111111' : '000000';
   await assert.rejects(twoStepConfirm(t, acc.id, wrong, now), /Code incorrect/);
   assert.equal((await checkAccountPassword(t, OWNER.email, OWNER.password))?.twoStep, false);
+  const version = async () => Number((await t.shop('public').query('SELECT token_version FROM profiles WHERE id = $1', [profileId]))[0].token_version);
+  const [v0, av0] = [await version(), (await accountByEmail(t, OWNER.email))!.tokenVersion];
   const { codes } = await twoStepConfirm(t, acc.id, right, now);
+  // whoever was inside with the password alone is out: the store's sessions and a login under way
+  assert.equal(await version(), v0 + 1);
+  assert.equal((await accountByEmail(t, OWNER.email))!.tokenVersion, av0 + 1);
   assert.equal(codes.length, BACKUP_CODES);
   assert.equal(new Set(codes).size, BACKUP_CODES);
   for (const c of codes) assert.match(c, /^[A-Z2-7]{5}-[A-Z2-7]{5}$/);
@@ -94,11 +99,48 @@ test('the second step: on with a first code, each code once, backup codes, off, 
     assert.equal((await twoStepState(t, acc.id)).on, false);
     await twoStepConfirm(t, acc.id, await at(other.value.secret, now), now);
   } else assert.equal(on.status, 'fulfilled');
+  assert.equal(await tv(), tv0 + 1, 'turned on: the sessions before it end');
   assert.equal(await twoStepReset(t, acc.id), true);
   const after = (await accountByEmail(t, OWNER.email))!;
   assert.equal(after.twoStep, false);
-  assert.equal(await tv(), tv0 + 1);
-  assert.equal(after.tokenVersion, atv0 + 1);
+  assert.equal(await tv(), tv0 + 2);
+  assert.equal(after.tokenVersion, atv0 + 2);
+});
+
+test('the control room takes the second step off for an owner who lost everything: a manager only, with a reason, journal and e-mail', async () => {
+  const { t, acc } = await server();
+  const { staff } = await staffLogin(t, OWNER.email, OWNER.password);
+  const as = (role: PCtx['staff']['role']): PCtx => ({ t, staff: { ...staff, role }, now: () => Date.now() });
+  const shopId = Number((await t.platform.query("SELECT id FROM platform.shops WHERE schema_name = 'public'"))[0].id);
+  const input = { id: shopId, email: ` ${OWNER.email.toUpperCase()} `, reason: 'Rappelé au numéro du compte' };
+  await assert.rejects(platformCall('p.shops.twoStepReset', as('manager'), input), /pas active/);
+  const { secret } = await twoStepStart(t, acc.id);
+  await twoStepConfirm(t, acc.id, await hotp(unbase32(secret), Math.floor(Date.now() / 30_000)));
+  const before = (await accountByEmail(t, OWNER.email))!;
+  assert.equal(((await platformCall('p.shops.get', as('support'), { id: shopId })) as any).ownerAccount.twoStep, true);
+  await assert.rejects(platformCall('p.shops.twoStepReset', as('support'), input), (e: any) => e.code === 'forbidden');
+  await assert.rejects(platformCall('p.shops.twoStepReset', as('manager'), { ...input, reason: ' ' }));
+  // only someone of this shop: another account is never named by its e-mail alone
+  await t.platform.query("INSERT INTO platform.accounts (email, name, totp_on, totp_secret) VALUES ('else@where.dz', 'Else', true, 'x')");
+  await assert.rejects(platformCall('p.shops.twoStepReset', as('owner'), { ...input, email: 'else@where.dz' }), /pas de compte dans cette boutique/);
+  assert.equal((await accountByEmail(t, 'else@where.dz'))!.twoStep, true);
+  assert.equal((await accountByEmail(t, OWNER.email))!.twoStep, true, 'nothing taken off by the refused ones');
+
+  const out: any = await platformCall('p.shops.twoStepReset', as('manager'), input);
+  assert.deepEqual(out.mail, { kind: 'twostep', to: OWNER.email, name: before.name, language: before.language });
+  const after = (await accountByEmail(t, OWNER.email))!;
+  assert.deepEqual([after.twoStep, after.tokenVersion], [false, before.tokenVersion + 1]);
+  assert.ok(await checkAccountPassword(t, OWNER.email, OWNER.password), 'the password is still asked, and still theirs');
+  const line = (await t.platform.query("SELECT * FROM platform.audit WHERE action = 'twostep.staffReset'"))[0] as any;
+  assert.deepEqual([Number(line.shop_id), line.staff_name, line.details], [shopId, staff.name, { email: OWNER.email, reason: input.reason }]);
+
+  // the other changes: one line each, by the person or the administrator, never a code
+  await twoStepLog(t, after, 'on', shopId);
+  await twoStepLog(t, after, 'reset', shopId, 'Samia');
+  await twoStepLog(t, after, 'wrong', null);
+  const lines = (await t.platform.query("SELECT action, staff_id, staff_name, shop_id, details FROM platform.audit WHERE action LIKE 'twostep.%' AND staff_id IS NULL ORDER BY id")) as any[];
+  assert.deepEqual(lines.map((l) => [l.action, l.staff_name, l.shop_id === null]), [['twostep.on', after.name, false], ['twostep.reset', 'Samia', false], ['twostep.wrong', after.name, true]]);
+  for (const l of lines) assert.deepEqual(l.details, { email: OWNER.email });
 });
 
 test('the server: every proof of a person goes through the second step; only one’s own password turns it on', () => {
@@ -116,7 +158,9 @@ test('the server: every proof of a person goes through the second step; only one
   assert.equal((api.match(/this\.proceed\(/g) ?? []).length, 4, 'a new caller of proceed: does the second step come before it?');
   assert.equal((api.match(/this\.pickTicket\(/g) ?? []).length, 2, 'a new picker ticket: does the second step come before it?');
   assert.match(body('proven'), /if \(!acc\.twoStep\) return this\.proceed\(acc, shop\);/);
-  assert.match(body('twoStepStart'), /core\.foreignPassword\(acc\)/);
+  assert.match(body('twoStepStart'), /if \(!core\.ownPassword\(acc\)\) throw/);
+  // every change is told to the person and written in the journal
+  for (const [name, event] of [['twoStepConfirm', 'on'], ['twoStepCodes', 'codes'], ['twoStepOff', 'off'], ['twoStepReset', 'reset'], ['twoStepTry<T>', 'wrong']] as const) assert.match(body(name), new RegExp(`this\\.twoStepNews\\(acc, '${event}'`), name);
   const start = body('twoStepStart');
   assert.ok(start.indexOf('if (acc.twoStep) throw') > 0 && start.indexOf('if (acc.twoStep) throw') < start.indexOf('this.twoStepTry('), 'a right password would empty the count of wrong codes while it is on');
   const reset = body('twoStepReset');

@@ -240,6 +240,8 @@ export class PlatformController {
       delete out.mails;
       for (const m of mails) void this.send(m, ctx);
     }
+    // the wrong codes typed before the reset count no more (api.ts › twoStepTry)
+    if (name === 'p.shops.twoStepReset') clearLogin(`twostep-acc:${out.accountId}`);
     // a new password logs out the other sessions: this one gets a fresh token
     if (name === 'p.me.password') {
       const r = (await this.core.t.platform.query('SELECT token_version FROM platform.staff WHERE id = $1', [req.staff.id]))[0];

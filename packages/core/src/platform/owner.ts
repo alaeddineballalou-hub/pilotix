@@ -7,7 +7,7 @@ import { num } from '../db';
 import { bad } from '../rpc';
 import { syncAgency, syncStore } from '../modules/agencies';
 import { releaseWorkIn } from '../modules/users';
-import { accountByEmail, accountById, dropForeignPassword, ensureAccount, foreignPassword, NO_ACCOUNT, normEmail, ownedPartners, ownedStores, unusableHash } from './accounts';
+import { accountByEmail, accountById, adoptPasswords, dropForeignPassword, ensureAccount, foreignPassword, NO_ACCOUNT, normEmail, ownedPartners, ownedStores, unusableHash } from './accounts';
 import { keepSellerBilling, mainShopOf, type Shop } from './shops';
 import type { Tenancy } from './tenancy';
 
@@ -105,7 +105,7 @@ export async function moveOwner(t: Tenancy, s: Shop, n: NewOwner): Promise<Owner
     // the team's passwords the old owner's admins chose open the shop as before (they open the new owner's shops now)
     const team = (await db.query(`SELECT lower(email) AS e FROM profiles WHERE agency_id IS NULL AND email NOT LIKE '%@pilotix.invalid'`)).map((r: any) => String(r.e));
     await t.platform.query(`UPDATE platform.accounts SET password_owner = $2 WHERE password_by = 'admin' AND password_owner = $1 AND email = ANY($3::text[]) AND id <> $2`, [old.id, acc.id, team]);
-  }
+  } else await adoptPasswords(t, s.schema, acc.id);
   // the old owner's other boutiques: the next one takes the plan when this one held it
   if (s.kind === 'store') {
     await keepSellerBilling(t, s.ownerAccountId, mainBefore);

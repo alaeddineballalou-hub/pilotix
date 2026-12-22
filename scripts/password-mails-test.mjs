@@ -3,6 +3,7 @@
 //      read once after the answer; an e-mail only for a real account; a failing read never throws at the caller
 //   2. « Votre mot de passe a été changé »: the time, « ce n'était pas vous ? » with the « Mot de passe oublié » link,
 //      in fr / en / ar, never the password; no notice for no e-mail, a closed or a demo account
+//   3. the second login step (R-06b1): on, off, new codes, taken off, wrong codes — what happened, the time, what to do
 //   node scripts/password-mails-test.mjs
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -22,7 +23,7 @@ const step = (s) => console.log(`→ ${s}`);
 const tick = () => new Promise((r) => setImmediate(r));
 
 const P = require(join(ROOT, 'apps/server/dist/passwordMails.js'));
-const { passwordChangedMail } = require(join(ROOT, 'apps/server/dist/mails.js'));
+const { passwordChangedMail, twoStepMail, ownerMail } = require(join(ROOT, 'apps/server/dist/mails.js'));
 
 // ---------------------------------------------------------------- 1. forgot
 step('« Mot de passe oublié »: the answer first');
@@ -80,6 +81,26 @@ for (const [language, words] of [
   const t2 = { platform: { query: async () => [{ id: 1, email: 'amina@pilotix.test', name: 'Amina B', language: 'en', password_hash: 'x', token_version: 0, created_at: '2026-01-01T00:00:00Z' }] } };
   const m2 = await P.passwordChangedNotice(t2, { email: 'amina@pilotix.test', name: 'old' }, 'link', at);
   check(m2 && m2.subject.includes('password was changed') && m2.text.includes('Amina B'), "the account's own name and language", m2 && m2.subject);
+}
+
+// ---------------------------------------------------------------- 3. the second login step
+step('the second login step');
+{
+  const seen = new Set();
+  for (const [language, not, admin] of [
+    ['fr', 'n’était pas vous', 'Un administrateur'],
+    ['en', 'not you', 'An administrator'],
+    ['ar', 'لم تكن أنت', 'أحد مسؤولي'],
+  ])
+    for (const what of ['on', 'off', 'codes', 'reset', 'wrong', 'staffReset']) {
+      const m = twoStepMail({ email: 'amina@pilotix.test', name: 'Amina', language, what }, at);
+      seen.add(m.text);
+      const ok = m.to === 'amina@pilotix.test' && !!m.subject && !/undefined/.test(m.subject + m.text + m.html) && m.text.includes(not) && m.html.includes(`${SITE}/?forgot=1`);
+      check(ok && m.text.includes(admin) === (what === 'reset'), `${language}/${what}: what happened, « ce n'était pas vous ? », the link`, m.subject);
+    }
+  check(seen.size === 18, 'each one says its own thing', seen.size);
+  const m = ownerMail({ kind: 'twostep', to: 'amina@pilotix.test', name: 'Amina', language: 'fr' });
+  check(m && m.text.includes('équipe Pilotix a retiré'), 'the control room’s reset sends its own', m && m.subject);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

@@ -1,13 +1,15 @@
-// End-to-end check of the optional second step of a shop person's login (ledger R-06a, core platform/twostep.ts) on the
+// End-to-end check of the optional second step of a shop person's login (ledger R-06a, R-06b1, core platform/twostep.ts) on the
 // running demo server: a team member turns it on (password, then the app's first code), the login then gives no session
 // and no store before the code, each code and backup code once, wrong codes counted (429), off with a code, reset by an
-// administrator only (the person's sessions end), never in someone else's place.
+// administrator only (the person's sessions end), never in someone else's place; by the control room for the others; each
+// change in the journal, and by e-mail when the server sends them (SMTP_HOST + MAILS_DIR, scripts/mailbox.mjs).
 //   API=http://localhost:3000/api DATABASE_URL=… node scripts/twostep-test.mjs      (no waiting: a few seconds)
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mailCount, mailTo, staffLogin } from './mailbox.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { Client } = createRequire(join(ROOT, 'apps/server/package.json'))('pg');
@@ -57,6 +59,7 @@ function wrongCode(secret) {
 
 const pg = new Client({ connectionString: process.env.DATABASE_URL });
 await pg.connect();
+const mails0 = mailCount();
 let n = 0;
 const newPhone = () => `07${String(parseInt(run, 36) % 1000).padStart(3, '0')}${String(++n).padStart(5, '0')}`;
 const made = [];
@@ -84,6 +87,9 @@ try {
   const early = await post('/auth/twostep/start', { password: a.password }, a.token);
   assert.equal(early.status, 400);
   assert.match(early.data.message, /choisi par un administrateur/);
+  // an account from before « who chose it » was kept: not sure either
+  await pg.query('UPDATE platform.accounts SET password_by = NULL, password_owner = NULL, email_verified_at = now() WHERE email = $1', [a.email]);
+  assert.equal((await post('/auth/twostep/start', { password: a.password }, a.token)).status, 400);
   // as a link sent to the e-mail does (« Mot de passe oublié »)
   await pg.query("UPDATE platform.accounts SET password_by = 'self', password_owner = NULL, email_verified_at = now() WHERE email = ANY($1)", [[a.email, b.email]]);
   ok('refused while the password is one an administrator chose');
@@ -94,8 +100,13 @@ try {
   const { secret } = await must(post('/auth/twostep/start', { password: a.password }, a.token), 'start');
   assert.equal((await post('/auth/twostep/confirm', { code: wrongCode(secret) }, a.token)).status, 400);
   const first = stepNow() - 1;
-  const { codes } = await must(post('/auth/twostep/confirm', { code: codeAt(secret, first) }, a.token), 'confirm');
+  const other = await must(post('/auth/login', { email: a.email, password: a.password }), 'another phone');
+  const { codes, token: kept1 } = await must(post('/auth/twostep/confirm', { code: codeAt(secret, first) }, a.token), 'confirm');
   assert.equal(codes.length, 10);
+  assert.equal((await post('/rpc/me.get', {}, other.token)).status, 401, 'the other phone is logged out');
+  assert.equal((await post('/rpc/me.get', {}, a.token)).status, 401, 'so is the token before it');
+  a.token = kept1;
+  await must(post('/rpc/me.get', {}, a.token), 'this session goes on with its new token');
   const kept = (await pg.query('SELECT totp_secret, totp_backup FROM platform.accounts WHERE email = $1', [a.email])).rows[0];
   assert.ok(!JSON.stringify(kept.totp_backup).includes(codes[0].replace('-', '')), 'backup codes only hashed');
   if (process.env.DATA_KEY) assert.ok(kept.totp_secret.startsWith('enc:v1:'), 'the secret is sealed');
@@ -128,11 +139,11 @@ try {
   assert.equal((await post('/auth/twostep/reset', { id: a.id }, b.token)).status, 403, 'an agent resets nobody');
   assert.equal((await post('/auth/twostep/reset', { id: b.id }, admin)).status, 400, 'not on: nothing to reset');
   // someone who owns another boutique: no administrator of this one touches their login
-  const other = (await pg.query('SELECT id, owner_account_id FROM platform.shops WHERE id <> 1 ORDER BY id LIMIT 1')).rows[0];
-  if (other) {
-    await pg.query('UPDATE platform.shops SET owner_account_id = (SELECT id FROM platform.accounts WHERE email = $2) WHERE id = $1', [other.id, a.email]);
+  const otherShop = (await pg.query('SELECT id, owner_account_id FROM platform.shops WHERE id <> 1 ORDER BY id LIMIT 1')).rows[0];
+  if (otherShop) {
+    await pg.query('UPDATE platform.shops SET owner_account_id = (SELECT id FROM platform.accounts WHERE email = $2) WHERE id = $1', [otherShop.id, a.email]);
     const no = await post('/auth/twostep/reset', { id: a.id }, admin);
-    await pg.query('UPDATE platform.shops SET owner_account_id = $2 WHERE id = $1', [other.id, other.owner_account_id]);
+    await pg.query('UPDATE platform.shops SET owner_account_id = $2 WHERE id = $1', [otherShop.id, otherShop.owner_account_id]);
     assert.equal(no.status, 403, JSON.stringify(no.data));
     ok('never reset for someone who owns another boutique');
   } else console.log('   – no second boutique here: that refusal not checked');
@@ -146,7 +157,9 @@ try {
 
   // off by the person, with a code; new backup codes
   const s = await must(post('/auth/twostep/start', { password: a.password }, back.token), 'start');
-  const c1 = (await must(post('/auth/twostep/confirm', { code: codeAt(s.secret, stepNow()) }, back.token), 'confirm')).codes;
+  const on1 = await must(post('/auth/twostep/confirm', { code: codeAt(s.secret, stepNow()) }, back.token), 'confirm');
+  const c1 = on1.codes;
+  back.token = on1.token;
   const c2 = (await must(post('/auth/twostep/codes', { code: c1[0] }, back.token), 'codes')).codes;
   assert.equal((await post('/auth/twostep/off', { code: c1[1] }, back.token)).status, 400, 'the old backup codes stopped');
   await must(post('/auth/twostep/off', { code: c2[0] }, back.token), 'off');
@@ -155,7 +168,9 @@ try {
 
   // 5 wrong codes per account, the right one refused after them
   const t = await must(post('/auth/twostep/start', { password: b.password }, b.token), 'start');
-  const cb = (await must(post('/auth/twostep/confirm', { code: codeAt(t.secret, stepNow()) }, b.token), 'confirm')).codes;
+  const on2 = await must(post('/auth/twostep/confirm', { code: codeAt(t.secret, stepNow()) }, b.token), 'confirm');
+  const cb = on2.codes;
+  b.token = on2.token;
   const lb = await must(post('/auth/login', { email: b.email, password: b.password }), 'login');
   const tries = await Promise.all(Array.from({ length: 8 }, () => post('/auth/twostep', { ticket: lb.ticket, code: wrongCode(t.secret) })));
   assert.equal(tries.filter((r) => r.status === 401).length, 5, `8 at once: 5 looked at (${tries.map((r) => r.status)})`);
@@ -164,6 +179,37 @@ try {
   assert.equal((await post('/auth/twostep/start', { password: b.password }, b.token)).status, 400);
   assert.equal((await post('/auth/twostep/off', { code: cb[0] }, b.token)).status, 429, 'still counted after « start »');
   ok('5 wrong codes per account, even sent at the same moment, then 429');
+
+  // the control room: for the ones no administrator may touch; the wrong codes typed before count no more
+  const staff = (await must(staffLogin(API, 'admin@demo.pilotix.dz', 'demo-pilotix'), 'control room')).token;
+  const shopId = Number((await pg.query("SELECT id FROM platform.shops WHERE schema_name = 'public'")).rows[0].id);
+  const ask = { id: shopId, email: b.email, reason: 'Rappelé au numéro du compte' };
+  assert.equal((await post('/platform/rpc/p.shops.twoStepReset', ask, admin)).status, 401, 'never with a shop’s session');
+  assert.equal((await post('/platform/rpc/p.shops.twoStepReset', { ...ask, email: 'nobody@pilotix.test' }, staff)).status, 400);
+  const done = await must(post('/platform/rpc/p.shops.twoStepReset', ask, staff), 'p.shops.twoStepReset');
+  assert.equal(done.mail, undefined);
+  assert.equal((await post('/rpc/me.get', {}, b.token)).status, 401, 'every session ends');
+  const b2 = await must(post('/auth/login', { email: b.email, password: b.password }), 'login');
+  assert.ok(b2.token, 'the password alone again');
+  await must(post('/auth/twostep/start', { password: b.password }, b2.token), 'no longer blocked by the wrong codes');
+  ok('the control room takes it off: sessions ended, the password alone, the count of wrong codes empty');
+
+  // the journal: one line per change (written just after the answer)
+  const want = { [a.email]: ['codes', 'off', 'on', 'on', 'reset'], [b.email]: ['on', 'staffReset', 'wrong'] };
+  for (const [email, list] of Object.entries(want)) {
+    let got = [];
+    for (let i = 0; i < 20; i++) {
+      got = (await pg.query("SELECT action FROM platform.audit WHERE action LIKE 'twostep.%' AND details->>'email' = $1", [email])).rows.map((r) => r.action.slice(8)).sort();
+      if (got.length >= list.length) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepEqual(got, list, email);
+  }
+  ok('each change is one line of the control room’s journal, the 5 wrong codes too (once)');
+  if (process.env.SMTP_HOST) {
+    for (const [who, re] of [[a, /étapes activée/], [a, /Nouveaux codes/], [a, /étapes désactivée/], [a, /administrateur de votre boutique a retiré/], [b, /codes incorrects/], [b, /équipe Pilotix a retiré/]]) await mailTo(who.email, mails0, re);
+    ok('and an e-mail to the person for each');
+  } else console.log('   – no SMTP here: the e-mails are not checked');
   console.log('\nAll second step checks passed.');
 } catch (e) {
   console.log(`   ✗ FAILED: ${e.message}`);
