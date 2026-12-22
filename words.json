@@ -922,6 +922,26 @@
   "S-14c": {
    "hash": "b3d66f2a14d2",
    "words": "Same pause for Meta, TikTok, WhatsApp, SMS, Google Sheets and backups; nothing sent twice"
+  },
+  "R-06a": {
+   "hash": "a13c64381eea",
+   "words": "The server can ask the 6-digit code at login, with backup codes; still off for all"
+  },
+  "R-06b": {
+   "hash": "b58a60476343",
+   "words": "The login code's screens, and ways to get back in if a phone is lost"
+  },
+  "R-06b1": {
+   "hash": "8172a61f42cc",
+   "words": "Lost phone: the control room resets the code; an e-mail on each change or 5 wrong codes"
+  },
+  "R-06b2": {
+   "hash": "702b3da558bc",
+   "words": "Screens: turn it on in Mon profil, type the code at login, reset it in Utilisateurs"
+  },
+  "R-06c": {
+   "hash": "44856576e7d4",
+   "words": "The roles you choose must turn the code on, from your date (waits for your D45 answer)"
   }
  },
  "decisions": {
