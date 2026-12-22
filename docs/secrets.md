@@ -178,7 +178,7 @@ owner's GitHub account is the real key. Two-step login on it, and no unknown col
 
 | Secret | What it opens; if it leaks | How to replace it | Cut |
 |---|---|---|---|
-| `DEPLOY_SSH_KEY` | On the server: runs `deploy/update.sh` and nothing else (puts a version **of `main`** live, or changes the Firebase key). **And it is the phone app's signing key** while `ANDROID_TEST_KEYSTORE_BASE64` is empty: who has it can sign a false app that installs over the real one | §2.1 | No cut of the site. **It changes the phone app's signing key** (gap R-11c): read §2.1 first |
+| `DEPLOY_SSH_KEY` | On the server: runs `deploy/update.sh` and nothing else (puts a version **of `main`** live, or changes the Firebase key). **And it is the phone app's signing key** while `ANDROID_TEST_KEYSTORE_BASE64` is empty: who has it can sign a false app that installs over the real one | §2.1 | No cut of the site. **It changes the phone app's signing key** unless today's is saved first: read §2.1 |
 | `DEPLOY_HOST` | The server's address, not a key | Only when the server changes | — |
 | `DEPLOY_KNOWN_HOSTS` | The server's public SSH key: proves GitHub talks to the right server | Only when the server changes: the « Host key: » line of an update | — |
 | `FIREBASE_SERVICE_ACCOUNT` | The phone app's notifications (see §1) | Google Cloud → the service account → Keys: a second key (JSON), pasted in this secret; the next deploy sends it to the server; the test notification arrives; then the old key deleted | No cut: two keys at Google |
@@ -191,10 +191,43 @@ While `ANDROID_TEST_KEYSTORE_BASE64` is empty, the phone app's signing key is **
 (`mobile/scripts/app-key.mjs`): a new deploy key = a new app key. And `mobile.yml` publishes only an app signed with **today's**
 key (its certificate is written in the step « The app's key », then the new app must install over the published one).
 
-- **Planned change** (nothing leaked): R-11c first (today's app key saved on its own), then the steps below. No phone is
-  touched. Without R-11c, the site's deploys work but no new phone app can be published any more.
+- **Planned change** (nothing leaked): « Today's app key saved on its own » first, then the steps below. No
+  phone is touched. Without it, the site's deploys work but no new phone app can be published any more.
 - **It leaked**: the app's signing key leaked with it. Do the steps below at once (they protect the server), and **do not** save
-  today's app key (R-11c): the false-app risk would stay. The published app keeps the leaked key until « A new app key » is done.
+  today's app key: the false-app risk would stay. The published app keeps the leaked key until « A new app key » is done.
+
+**Today's app key saved on its own** (R-11c). Once, before a planned change, never after a leak. On the server as root,
+**before** step 1 below (step 1 already done: write `K=/root/.ssh/pilotix_github_deploy.old` instead):
+
+```bash
+(
+set -euo pipefail; umask 077
+cd /opt/pilotix
+K=/root/.ssh/pilotix_github_deploy
+D=$(mktemp -d /dev/shm/pilotix-appkey.XXXXXX); trap 'rm -rf "$D"' EXIT
+docker run --rm -i --network none -v "$PWD/mobile/scripts:/app:ro" -v "$D:/out" node:22-alpine sh -c 'SEED=$(cat) node /app/app-key.mjs /out' < "$K"
+openssl pkcs12 -export -inkey "$D/key.pem" -in "$D/cert.pem" -name androiddebugkey -passout pass:android -out "$D/keystore"
+base64 -w0 "$D/keystore" > "$D/text"
+WANT=$(grep -oE '\b[0-9a-f]{64}\b' .github/workflows/mobile.yml | head -1)
+GOT=$(base64 -d "$D/text" | openssl pkcs12 -passin pass:android -nokeys | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)
+if [ -n "$WANT" ] && [ "$GOT" = "$WANT" ]; then
+  echo "SAME KEY AS THE PUBLISHED APP. Copy the whole line below into the GitHub secret:"; echo; cat "$D/text"; echo; echo
+else echo "NOT THE APP'S KEY: nothing to paste, change nothing"; exit 1; fi
+)
+```
+
+1. It works in memory, sends the key nowhere, and shows the text only when its certificate is the one `mobile.yml` accepts
+   (the published app's). « NOT THE APP'S KEY » = the key in GitHub is not this file: do not change `DEPLOY_SSH_KEY`.
+2. GitHub › Settings › Secrets and variables › Actions › New repository secret, name `ANDROID_TEST_KEYSTORE_BASE64`, that
+   line. **Keep a copy of that line** with the backups' passphrase, away from the server: GitHub never shows a secret again, and
+   once the deploy key has changed it cannot be made again. Then `clear`, and close the window: that line signs the app.
+3. The proof, before `DEPLOY_SSH_KEY` is touched: Actions › « Pilotix app » › Run workflow, on **a branch that is not
+   `main`** (on `main` it publishes to the phones). Its log must say « app key: from ANDROID_TEST_KEYSTORE_BASE64 » and
+   « the app is signed by the certificate » followed by the certificate written in `mobile.yml`. Anything else: delete
+   the secret, all is as before.
+
+From then on the app no longer depends on `DEPLOY_SSH_KEY`. Back: delete the secret (only while `DEPLOY_SSH_KEY` is still
+the old one).
 
 **A new app key** (gap R-11f, not possible today without a code change). It needs: the new certificate written in `mobile.yml` and
 the install-over test skipped that once; if the key is a keystore of its own, PKCS12, alias `androiddebugkey`, password `android`,
@@ -296,7 +329,7 @@ Caddy's HTTPS certificates and their keys (volume `caddydata`) are made and rene
 
 | Row | Gap |
 |---|---|
-| R-11c | The phone app's signing key is made from `DEPLOY_SSH_KEY`: the same key must first be saved on its own in `ANDROID_TEST_KEYSTORE_BASE64` |
+| R-11c | The lines that save today's phone app key on its own are written and rehearsed (§2.1). **Not done yet on GitHub**: only the owner can put the secret (decision D46) |
 | R-11d | `push_keys.private_key` is saved readable in the database |
 | R-11e | No way in Pilotix to replace a Turnstile widget's secret or the Meta app's `verifyToken`, nor to reset the second step of a control-room person who lost the phone |
 | R-11f | A new phone app key cannot be published: `mobile.yml` accepts only today's certificate and tests the install over the published app. After a leak of `DEPLOY_SSH_KEY` or of the keystore, the phones stay on the leaked key |
@@ -317,5 +350,7 @@ Done on 22 Dec 2026 (23 s, PASSED; again the same day with the planned change, 3
 
 The server gave no answer for about 2 s at each restart. On the real server count more (Docker makes the box again, and
 PostgreSQL's too for its password). The lines of §1.1 and §1.2 were also run as
-written against `deploy/docker-compose.yml` (PostgreSQL's box alone). **Not rehearsed**: a restart of all the boxes, the providers' own pages, §2.1, and the AI assistants' links on a running server (their planned change is tested in `mcp.test.ts`; `apps/server/src/mcp.ts` signs them with
+written against `deploy/docker-compose.yml` (PostgreSQL's box alone). §2.1's « Today's app key saved on its own » and `mobile.yml`'s own step were run as written with
+made-up keys (`scripts/appkey-save-test.mjs`, in CI too): with the saved key and another deploy key, the same certificate and the
+same private key. **Not rehearsed**: a restart of all the boxes, the providers' own pages, the rest of §2.1, and the AI assistants' links on a running server (their planned change is tested in `mcp.test.ts`; `apps/server/src/mcp.ts` signs them with
 `JWT_SECRET`).

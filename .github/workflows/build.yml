@@ -35,6 +35,11 @@ jobs:
             caddy:2-alpine caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
           BASE=http://localhost:8080 MAPS_BASE=http://localhost:8079 CADDY_CONTAINER=caddytest node scripts/caddy-test.mjs ||{ docker logs caddytest 2>&1 | tail -40; exit 1; }
 
+      # the lines of the keys' page (§2.1) and mobile.yml's « App signing key » step, run as written with made-up keys (R-11c)
+      - name: The phone app's key saved on its own stays the same key (scripts/appkey-save-test.mjs)
+        # as root, like on the server: the lines read files that Docker writes as root
+        run: sudo env "PATH=$PATH" "JAVA_HOME=$JAVA_HOME" node scripts/appkey-save-test.mjs
+
   # the core tests in SHARES parts, each on its own runner at the same time (ledger P4-04c): one runner took 35 min.
   # scripts/core-shares.mjs gives every test file to exactly one share (the measured seconds in scripts/core-shares.json
   # keep the shares even); scripts/core-shares-test.mjs fails when a file is left out or run twice, or when this matrix
