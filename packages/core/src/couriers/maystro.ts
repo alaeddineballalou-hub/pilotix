@@ -17,7 +17,7 @@
 import { cacheKeyOf } from './types';
 import type { ChangeInput, CourierAdapter, CourierCompany, Helpers, Parcel, ParcelInfo, TrackItem, TrackResult } from './types';
 import { courierAway } from '../hookreplay';
-import { ASK_AGAIN_MS, baseUrl, bestMatch, CourierError, cut, http, HttpOpts, LIST_KEPT_MS, listClock, needKeys, query, sleep, timeUp } from './util';
+import { ASK_AGAIN_MS, baseUrl, bestMatch, CourierError, cut, http, HttpOpts, keepRead, LIST_KEPT_MS, listClock, needKeys, query, sleep, timeUp } from './util';
 
 const LABELS: Record<string, string> = {
   '4': 'Créé', '5': 'Ramassage demandé', '6': 'En traitement', '8': 'En attente de transit', '9': 'En transit pour expédition',
@@ -239,6 +239,7 @@ export const maystro: CourierAdapter = {
         const left = hist.some((x) => LEFT.has(x.key));
         out.push({ id: it.id, key: last.key, status: word(last.key) + (last.comment ? ` · ${last.comment}` : ''), at: last.at || null, mapped: last.key === '50' && left ? 'returning' : undefined });
       } catch (e: any) {
+        if (keepRead(e, out, items)) break;
         if (String(e?.message).includes('refuse les clés') || e?.status === 429) throw e;
         out.push({ id: it.id, status: '', error: String(e?.message ?? 'Erreur').slice(0, 200), ...(courierAway(e) ? { away: true } : {}) });
       }

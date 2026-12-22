@@ -91,6 +91,11 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   (`zrshare.ts`, `pilotix:zr:*`; ZR counts the server's address as one), alone in memory while Redis is away; the red
   alerts, sent by the worker, leave from the website once the worker is silent for 20 minutes (`watchers.ts ›
   startWorkerWatch`). Known limit: the « memory leak » warning measures the worker only. Unset = nothing of this runs.
+- A courier that is down (S-14a, `packages/core/src/breaker.ts`, asked by `couriers/util.ts › http`, by address, for every
+  shop): 5 calls in a row without an answer (a cut, a timeout, 502–504, Cloudflare's 52x) inside 2 min 30 → no call for
+  2 minutes (« ZR ne répond pas, nouvel essai à 14:32 »), then one test call decides. Any answer, a refusal or a 500
+  included, starts the count again. A call not made says status 429 (`notAsked`): syncs stop there and keep what they read,
+  a parcel sent again waits (never made twice). In each process's memory; a restart starts closed.
 - Meta's and TikTok's webhooks (S-11c, `hookqueue.ts`): checked, saved in Redis (`pilotix-hooks`, one job per shop and kind),
   answered 200, then worked where the jobs run, with 10 tries over about 17 minutes for a passing failure (only what
   failed; a refusal of the core is logged and left). Dellal's answer is its own job (`pilotix-answers`, 2 s after the

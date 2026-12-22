@@ -13,7 +13,7 @@
 // changed (only 1 « Nouveau »).
 import { cacheKeyOf } from './types';
 import type { ChangeInput, CourierAdapter, CourierCompany, Desk, Helpers, Parcel, ParcelInfo, TrackItem, TrackResult } from './types';
-import { ASK_AGAIN_MS, baseUrl, chunks, CourierError, cut, errText, http, HttpOpts, LIST_KEPT_MS, listClock, needKeys, query, sleep, splitName, timeUp, weighed } from './util';
+import { ASK_AGAIN_MS, baseUrl, chunks, CourierError, cut, errText, http, HttpOpts, keepRead, LIST_KEPT_MS, listClock, needKeys, query, sleep, splitName, timeUp, weighed } from './util';
 
 const LABELS: Record<string, string> = {
   '1': 'Nouveau', '2': 'Expédié', '3': 'Livré', '4': 'Retourné', '5': 'Annulé', '6': 'En cours de livraison', '7': 'Centre de tri', '8': 'Échoué',
@@ -248,6 +248,7 @@ export const zimou: CourierAdapter = {
         }
       }
     } catch (e: any) {
+      if (keepRead(e, out, items)) return out;
       if (refused(e)) throw e;
     }
     // parcels the status list did not answer: one by one
@@ -258,6 +259,7 @@ export const zimou: CourierAdapter = {
         const key = statusKey(p) || statusWord(p);
         if (key) out.push({ id: it.id, key, status: statusWord(p) || key, at: p.updated_at ?? null, ...weighed(p) });
       } catch (e: any) {
+        if (keepRead(e, out, items)) break;
         if (refused(e)) throw e;
         out.push({ id: it.id, status: '', error: String(e?.message ?? 'Erreur').slice(0, 200) });
       }

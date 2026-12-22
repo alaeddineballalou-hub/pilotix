@@ -958,10 +958,10 @@ export let lateWaitMs = 3000;
 export const setLateWait = (ms: number) => void (lateWaitMs = ms);
 
 /** The parcel ZR already has for this order (its externalId is the order's reference), or null. */
-async function parcelOfOrder(c: CourierCompany, ref: string) {
+async function parcelOfOrder(c: CourierCompany, ref: string, always = false) {
   let r: any;
   try {
-    r = await http(c.name, url(c, `/parcels/search/global?keyword=${encodeURIComponent(ref)}&top=10`), { headers: h(c) });
+    r = await http(c.name, url(c, `/parcels/search/global?keyword=${encodeURIComponent(ref)}&top=10`), { headers: h(c), always });
   } catch (e: any) {
     if (keysRefused(e)) throw e;
     return null;
@@ -1101,7 +1101,7 @@ async function swapReady(c: CourierCompany): Promise<string> {
   const verdict = (e: any, how: string) => {
     const m = String(e?.message ?? '');
     if (/erreur 404$|erreur 405$/.test(m)) return 'Swap par API : adresse inconnue chez ZR (faites les swaps dans l’espace ZR : Pilotix les voit tout seul).';
-    if (/trop de demandes|erreur 5\d\d$/.test(m)) return 'Swap par API : ZR ne répond pas maintenant, réessayez.';
+    if (/trop de demandes|ne répond pas|erreur 5\d\d$/.test(m)) return 'Swap par API : ZR ne répond pas maintenant, réessayez.';
     return `Swap par API : prêt${how}.`;
   };
   const e1 = await ask(h(c));
@@ -1160,7 +1160,7 @@ export const zr: CourierAdapter = {
       // no answer in time (or ZR's own server error): ZR may have made the parcel anyway — looked for at once, by itself
       if (!unsure(e)) throw e;
       await sleep(lateWaitMs);
-      const had = await parcelOfOrder(c, p.ref);
+      const had = await parcelOfOrder(c, p.ref, true);
       if (had) return had;
       throw e;
     }

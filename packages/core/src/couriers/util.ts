@@ -2,6 +2,8 @@
 import { communesFiledUnder } from '@pilotix/shared';
 import { AppError } from '../rpc';
 import { publicFetch } from '../publicfetch';
+import { awayStatus, breakerAsk, breakerWords } from '../breaker';
+import type { TrackItem, TrackResult } from './types';
 import { isZr, zrHeard, zrTurn } from './zrgate';
 
 export class CourierError extends AppError {
@@ -9,6 +11,9 @@ export class CourierError extends AppError {
   refused?: { status: number; words: string };
   /** the HTTP status of the company's answer when it said no (404: what was asked for is not there) */
   httpStatus?: number;
+  /** S-14a: the company was not asked at all (it is down, `breaker.ts`): nothing was done there. Its status is 429, « stop
+   *  here, the rest waits »: every loop over parcels already stops on it, and a parcel sent again is never made twice. */
+  notAsked?: boolean;
   constructor(message: string, public status = 400) {
     super('bad_request', message);
   }
@@ -98,6 +103,27 @@ export interface HttpOpts {
   /** a background read (a sync's parcel reads…): at ZR it leaves a reserve for the people working and gives up rather
    *  than wait long, and is not tried again after a 429 (zrgate.ts) */
   low?: boolean;
+  /** asked even while the company is known to be down: one look-up that must be tried (did ZR make the parcel?) */
+  always?: boolean;
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host.toLowerCase();
+  } catch {
+    return url;
+  }
+};
+
+/**
+ * The company is known to be down in the middle of a reading (S-14a): when some parcels were read, they are kept and the
+ * others wait for the next reading (true: stop here). Nothing read: false, the error is said as before.
+ */
+export function keepRead(e: unknown, out: TrackResult[], items: TrackItem[]): boolean {
+  if (!(e instanceof CourierError) || !e.notAsked || !out.some((x) => !x.error)) return false;
+  const seen = new Set(out.map((x) => x.id));
+  for (const it of items) if (!seen.has(it.id)) it.unread = true;
+  return true;
 }
 
 /**
@@ -111,7 +137,8 @@ export function watchAnswers(who: string, fn: (method: string, url: string, data
 }
 
 /** fetch with timeout, one retry on 429 (not for ZR's background reads), and French errors naming the courier.
- *  ZR: every call waits its turn under ZR's published limits (zrgate.ts). */
+ *  ZR: every call waits its turn under ZR's published limits (zrgate.ts).
+ *  A company that does not answer is not called for 2 minutes (breaker.ts), by its address, for every shop. */
 export async function http(who: string, url: string, o: HttpOpts = {}, retried = false): Promise<any> {
   const headers: Record<string, string> = { Accept: o.binary ? 'application/pdf, */*' : 'application/json', ...(o.headers ?? {}) };
   let body: string | undefined;
@@ -127,17 +154,32 @@ export async function http(who: string, url: string, o: HttpOpts = {}, retried =
   }
   const method = o.method ?? (body ? 'POST' : 'GET');
   const zr = isZr(url);
+  const pass = o.always ? null : breakerAsk(hostOf(url));
+  if (pass && 'stopped' in pass) throw Object.assign(new CourierError(breakerWords(who, pass), 429), { notAsked: true });
   // (`ourWait`: Pilotix itself stopped waiting for a turn; ZR was not asked and said nothing)
-  if (zr) await zrTurn(url, method, String(headers['X-Api-Key'] ?? ''), !!o.low, who, (m) => Object.assign(new CourierError(m, 429), { ourWait: true }));
+  if (zr)
+    try {
+      await zrTurn(url, method, String(headers['X-Api-Key'] ?? ''), !!o.low, who, (m) => Object.assign(new CourierError(m, 429), { ourWait: true }));
+    } catch (e) {
+      pass?.release();
+      throw e;
+    }
   let res: Response;
   try {
     // every courier address (a company's own, one a shop typed in its settings, an « API personnalisée »): public
     // internet only, checked on the IPs really connected to, redirects included
     res = await publicFetch(url, { method: o.method ?? (body ? 'POST' : 'GET'), headers, body: body ?? null, timeoutMs: o.timeout ?? 25_000, maxRedirects: o.publicOnly ? 0 : 5 }, who);
   } catch (e: any) {
-    if (e instanceof AppError) throw new CourierError(e.message, 400);
+    // (Pilotix's own refusal of the address, or an answer too big: does not say the company is down)
+    if (e instanceof AppError) {
+      pass?.release();
+      throw new CourierError(e.message, 400);
+    }
+    pass?.fail();
     throw new CourierError(`${who} ne répond pas (${e?.name === 'AbortError' || e?.name === 'TimeoutError' ? 'trop lent' : e?.message ?? 'erreur réseau'})`, 502);
   }
+  if (awayStatus(res.status)) pass?.fail();
+  else pass?.ok();
   if (zr) {
     zrHeard(res.status, res.headers);
     // ZR: the pause its Retry-After asked is kept by zrTurn for every caller; a person's action tries once more after it,
