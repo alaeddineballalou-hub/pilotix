@@ -79,10 +79,13 @@ const zrSays = (words: [number, string, string][], email: string = EMAILS.suivi)
     hashPassword: async (v: string) => v,
   } as any);
 const sync = async (words: [number, string, string][]) => call('delivery.sync', await zrSays(words), { companyId: zr });
-/** the webhook as the server passes it (its system session is the shop's admin): the parcel numbers picked from ZR's
- *  body (only a hint: ZR is read again) */
-const hook = async (words: [number, string, string][], trackings: string[]) =>
-  call('delivery.hook', await zrSays(words, EMAILS.admin), { companyId: zr, key: KEY, trackings, extIds: [], signed: null });
+/** the webhook as the server passes it (its system session is the shop's admin): its key checked, then the parcel numbers
+ *  picked from ZR's body (only a hint: ZR is read again) */
+const hook = async (words: [number, string, string][], trackings: string[]) => {
+  const ctx = await zrSays(words, EMAILS.admin);
+  await call('delivery.hookAuth', ctx, { companyId: zr, key: KEY, signed: null });
+  return call('delivery.hookWork', ctx, { companyId: zr, trackings, extIds: [] });
+};
 const trk = (id: number) => `ZR-RP-${id}`;
 
 /** every table's row count (anything a repeat writes shows here), and the orders' own lines */

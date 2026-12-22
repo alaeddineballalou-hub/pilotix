@@ -82,7 +82,7 @@ STB='{"object":"whatsapp_business_account","entry":[{"id":"1","changes":[{"field
 SIG2=$(printf '%s' "$STB" | openssl dgst -sha256 -hmac "$SECRET" | sed 's/^.*= //')
 curl -fsS -X POST "$API/hooks/meta" -H 'Content-Type: application/json' -H "x-hub-signature-256: sha256=$SIG2" --data-binary "$STB" | grep -q '"received":1'
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/hooks/sms?key=wrong" -H 'Content-Type: application/json' -d '{}')" = 401 ]
-curl -fsS -X POST "$API/hooks/sms?key=sms-demo-key" -H 'Content-Type: application/json' -d '{"event":"sms:delivered","payload":{"messageId":"none"}}' | grep -q '"ok":false'
+curl -fsS -X POST "$API/hooks/sms?key=sms-demo-key" -H 'Content-Type: application/json' -d '{"event":"sms:delivered","payload":{"messageId":"none"}}' | grep -qx '{"ok":true}'  # saved, then worked (S-11c2, scripts/hookqueue-test.mjs)
 echo "→ AI Spy: the demo competitors' ads, an ad from the extension, settings for admins only"
 SPYP=$(rpc "$ADMIN" spy.products | j '.find(p=>p.sku==="PX-POU").id')
 [ "$(rpc "$ADMIN" spy.view "{\"productId\":$SPYP}" | j '.ads.length')" -ge 5 ]

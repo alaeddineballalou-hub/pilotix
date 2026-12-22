@@ -1883,13 +1883,12 @@ export const deliveryProcs = {
     return { ok: true };
   }),
 
-  /** Server: the courier says a parcel's status changed (webhook). Its state is read again from the courier itself. */
+  /** Server: may this courier's call (webhook) be taken? Its key, and its signature when the company has one. Checked
+   *  before the call is saved and answered 200 (S-11c2); its work is `delivery.hookWork`. */
   // signed: the call's signature headers and its body as it came (P1-07f; the server passes them, null when absent)
-  'delivery.hook': proc([], z.object({
+  'delivery.hookAuth': proc([], z.object({
     companyId: id,
     key: z.string().max(200),
-    trackings: z.array(z.string().max(80)).max(200).default([]),
-    extIds: z.array(z.string().max(80)).max(200).default([]),
     signed: z.object({ id: z.string().max(200), timestamp: z.string().max(20), signature: z.string().max(2000), raw: z.string().max(1_100_000) }).nullish(),
   }), async (ctx, i) => {
     const row = (await ctx.db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [i.companyId]))[0];
@@ -1907,6 +1906,16 @@ export const deliveryProcs = {
       throw bad('Signature du webhook invalide');
     }
     await noteHook(ctx, i.companyId, 'ok');
+    return { ok: true };
+  }),
+
+  /** Server: the courier says a parcel's status changed (a call `delivery.hookAuth` took). Its state is read again from
+   *  the courier itself, so another try (the first one cut, or the courier away) does nothing twice. */
+  'delivery.hookWork': proc([], z.object({
+    companyId: id,
+    trackings: z.array(z.string().max(80)).max(200).default([]),
+    extIds: z.array(z.string().max(80)).max(200).default([]),
+  }), async (ctx, i) => {
     const c = await companyOr404(ctx.db, i.companyId);
     const ids = i.trackings.length || i.extIds.length
       ? (await ctx.db.query('SELECT id FROM orders WHERE company_id = $1 AND (upper(tracking) = ANY($2) OR ext_id = ANY($3))', [c.id, i.trackings.map((x) => x.toUpperCase()), i.extIds])).map((r: any) => num(r.id))

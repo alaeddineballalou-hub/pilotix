@@ -167,6 +167,12 @@ export interface ShopRef {
   hooks: ServerHooks | undefined;
 }
 
+/**
+ * Orders, landing pages and parcel statuses keep coming in while a shop is unpaid (locked): no customer order is lost,
+ * the shop sees them once it pays. Everything else of a locked shop stays closed.
+ */
+export const intake = (ref: ShopRef): ShopRef => (ref.status.state === 'expired' ? { ...ref, rules: { ...ref.rules, locked: false } } : ref);
+
 const SHOP_TTL = 15_000;
 
 // a team's board asked again within 20 s: the same answer (some thirty reads each time)

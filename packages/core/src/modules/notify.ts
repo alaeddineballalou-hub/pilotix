@@ -648,7 +648,9 @@ export async function onWhatsAppStatus(ctx: Ctx, ev: { id: string; status: strin
 export async function onSmsEvent(ctx: Ctx, ev: { event: string; id?: string | null; phone?: string | null; text?: string | null; reason?: string | null }) {
   if (ev.event === 'received') {
     const phone = ev.phone ? normalizePhone(ev.phone) : null;
-    const id = phone && ev.text ? await markReply(ctx.db, phone, ev.text, 'sms') : null;
+    // the answer and its line in the order's history together: a cut leaves neither, so another try writes both (S-11c2)
+    const text = ev.text;
+    const id = phone && text ? await ctx.db.tx((tx) => markReply(tx, phone, text, 'sms')) : null;
     if (id) ctx.emit({ type: 'chat', data: { notify: true } });
     return { ok: !!id };
   }
@@ -678,7 +680,9 @@ export async function markReply(db: Db, phone: string, text: string, via: 'whats
   const n = await lastSent(db, phone);
   if (!n) return null;
   if (n.replied_at) return num(n.id);
-  await db.query(`UPDATE notifications SET replied_at = now(), reply = $2 WHERE id = $1`, [n.id, text.slice(0, 1000)]);
+  // (the same answer twice at the same moment: only the one that writes it says it in the history)
+  const mine = await db.query(`UPDATE notifications SET replied_at = now(), reply = $2 WHERE id = $1 AND replied_at IS NULL RETURNING id`, [n.id, text.slice(0, 1000)]);
+  if (!mine.length) return num(n.id);
   await addHistory(db, num(n.order_id), via, 'reply', text);
   return num(n.id);
 }

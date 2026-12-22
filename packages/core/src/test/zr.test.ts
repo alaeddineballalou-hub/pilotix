@@ -297,8 +297,8 @@ test('live statuses (webhook): turned on at ZR with a key; a call with the key r
   // no call from ZR yet: said (9 Dec 2026, « Activés » while ZR's own page listed no Pilotix address)
   assert.equal(info.seen.lastAt, null);
   assert.equal(info.seen.today, 0);
-  await assert.rejects(call('delivery.hook', live, { companyId: zr, key: 'wrong', trackings: [tracking], extIds: [] }), /Clé du webhook invalide/);
-  const r: any = await call('delivery.hook', live, { companyId: zr, key, trackings: [String(tracking).toLowerCase()], extIds: [] });
+  await assert.rejects(courierCall(live, { companyId: zr, key: 'wrong', trackings: [tracking] }), /Clé du webhook invalide/);
+  const r: any = await courierCall(live, { companyId: zr, key, trackings: [String(tracking).toLowerCase()] });
   assert.equal(r.checked, 1);
   // each call of ZR is written down: its time and a count for the day
   const seen: any = (await call('delivery.zr', live, { companyId: zr })).seen;
@@ -312,6 +312,12 @@ test('live statuses (webhook): turned on at ZR with a key; a call with the key r
   await call('delivery.saveCompany', live, { id: zr, name: c.name, kind: 'zr', active: true, settings: { base_url: 'https://api.zrexpress.app' }, secret: {} });
   assert.equal(((await call('delivery.companies', live, {})) as any[]).find((x: any) => x.id === zr).settings.webhook_id, 'hook-1');
 });
+
+/** a courier's call as the server takes it (api.ts › courierHook): its key and signature checked, then worked (S-11c2) */
+const courierCall = async (ctx: Ctx, x: { companyId: number; key: string; trackings: string[]; signed?: unknown }) => {
+  await call('delivery.hookAuth', ctx, { companyId: x.companyId, key: x.key, signed: x.signed });
+  return call('delivery.hookWork', ctx, { companyId: x.companyId, trackings: x.trackings, extIds: [] });
+};
 
 test('live statuses (webhook), P1-07f: ZR gave its signing secret, so the right key with a wrong signature is refused', async () => {
   const zr = await companyId('zr');
@@ -337,7 +343,7 @@ test('live statuses (webhook), P1-07f: ZR gave its signing secret, so the right 
   assert.ok(!JSON.stringify(shown).includes(secret));
   const raw = JSON.stringify({ type: 'parcel.state.updated', data: { trackingNumber: tracking } });
   const ts = String(Math.floor(Date.now() / 1000));
-  const hook = (signed: unknown) => call('delivery.hook', live, { companyId: zr, key, trackings: [tracking], extIds: [], signed });
+  const hook = (signed: unknown) => courierCall(live, { companyId: zr, key, trackings: [tracking], signed });
   // the right key alone, a wrong signature, a body changed after signing, an old call: all refused
   await assert.rejects(hook(null), /Signature du webhook invalide/);
   await assert.rejects(hook({ id: 'msg_1', timestamp: ts, signature: 'v1,' + Buffer.from('wrong').toString('base64'), raw }), /Signature du webhook invalide/);
@@ -347,7 +353,7 @@ test('live statuses (webhook), P1-07f: ZR gave its signing secret, so the right 
   assert.equal(calls.filter((c) => c[0] === 'track').length, 0, 'nothing read from ZR for a refused call');
   // a wrong key is still refused first, even with a right signature
   const good = { id: 'msg_1', timestamp: ts, signature: await svixSign(secret, 'msg_1', ts, raw), raw };
-  await assert.rejects(call('delivery.hook', live, { companyId: zr, key: 'wrong', trackings: [tracking], extIds: [], signed: good }), /Clé du webhook invalide/);
+  await assert.rejects(courierCall(live, { companyId: zr, key: 'wrong', trackings: [tracking], signed: good }), /Clé du webhook invalide/);
   // the right key and the right signature: the parcel is read again from ZR
   const ok: any = await hook(good);
   assert.equal(ok.checked, 1);

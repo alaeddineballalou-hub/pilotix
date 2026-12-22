@@ -32,7 +32,7 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { brotliCompressSync, constants as zlibConst, gzipSync } from 'node:zlib';
 import { z } from 'zod';
 import { config } from './config';
-import { CoreService, ShopRef } from './core.service';
+import { CoreService, intake, ShopRef } from './core.service';
 import { checkLogin, clearLogin, failedLogin, settleLogin } from './limits';
 import { overLanding, overLandingPhone, overUser, TOO_MANY_ACTIONS } from './ratelimit';
 import { mailConfigured, sendMail } from './mail';
@@ -377,7 +377,7 @@ function optionalSocial(): any {
 }
 /**
  * A courier's Svix signature (ZR, P1-07f): its three headers (`svix-*`, or `webhook-*` in Svix's unbranded form) and
- * the body exactly as it came. Checked in `delivery.hook` against the company's sealed secret; null when absent.
+ * the body exactly as it came. Checked in `delivery.hookAuth` against the company's sealed secret; null when absent.
  */
 function signedCall(req: RawBodyRequest<any>): { id: string; timestamp: string; signature: string; raw: string } | null {
   const hd = (n: string) => String(req.headers?.[`svix-${n}`] ?? req.headers?.[`webhook-${n}`] ?? '');
@@ -429,12 +429,6 @@ const queryOf = (req: { url?: string }) => {
   const q = String(req.url ?? '').indexOf('?');
   return q >= 0 ? String(req.url).slice(q) : '';
 };
-
-/**
- * Orders, landing pages and parcel statuses keep coming in while a shop is unpaid (locked): no customer order is lost,
- * the shop sees them once it pays. Everything else of a locked shop stays closed.
- */
-const intake = (ref: ShopRef): ShopRef => (ref.status.state === 'expired' ? { ...ref, rules: { ...ref.rules, locked: false } } : ref);
 
 const LoginBody = z.object({ email: z.string().email().max(ACCOUNT_LIMITS.emailMax), password: z.string().min(1).max(ACCOUNT_LIMITS.passwordMax), shop: z.number().int().positive().optional(), turnstile: z.string().max(4000).optional() });
 const PickBody = z.object({ ticket: z.string().max(4000), shop: z.number().int().positive() });
@@ -2291,7 +2285,8 @@ class ApiController {
   /**
    * A courier says a parcel's status changed (ZR webhook, registered from Pilotix with its key in ?key= and the
    * X-Pilotix-Key header). The parcel numbers are picked from the body, whatever its shape; their state is then read
-   * again from the courier itself, so the body is only a hint.
+   * again from the courier itself, so the body is only a hint. The key (and the signature) checked, the call is saved,
+   * answered 200, then worked with retries (S-11c2, hookqueue.ts).
    */
   /** A courier checks the webhook address once (Yalidine: GET ?crc_token=… must be answered with the same token). */
   @Public()
@@ -2305,6 +2300,7 @@ class ApiController {
   async courierHook(@Param('shop') shop: string | undefined, @Param('companyId') companyId: string, @Query('key') qkey: string, @Headers('x-pilotix-key') hkey: string, @Req() req: RawBodyRequest<any>, @Body() body: unknown) {
     if (!/^\d+$/.test(companyId)) throw new core.AppError('not_found', 'Société inconnue');
     const ref = intake(await this.publicShop(shop));
+    await this.core.call(ref, 'delivery.hookAuth', await this.core.systemSession(ref), { companyId: Number(companyId), key: String(qkey || hkey || ''), signed: signedCall(req) });
     const trackings = new Set<string>();
     const extIds = new Set<string>();
     const walk = (v: unknown, depth: number) => {
@@ -2318,8 +2314,8 @@ class ApiController {
       }
     };
     walk(body, 0);
-    const session = await this.core.systemSession(ref);
-    return this.core.call(ref, 'delivery.hook', session, { companyId: Number(companyId), key: String(qkey || hkey || ''), trackings: [...trackings].slice(0, 200), extIds: [...extIds].slice(0, 200), signed: signedCall(req) });
+    await this.hooks.takeOrWork(hookJobs(ref, { courier: [{ companyId: Number(companyId), trackings: [...trackings].slice(0, 200), extIds: [...extIds].slice(0, 200) }] }, true));
+    return { ok: true };
   }
 
   // ---------------------------------------------------------------- Dellal (AI sales agent) webhooks
@@ -2511,7 +2507,7 @@ class ApiController {
   /**
    * Delivery AI agent: the SMS gateway's reports (sent, delivered, failed) and the customers' SMS answers. Key in ?key=
    * or header x-webhook-key; when the shop kept the gateway's signing key (P1-07g), its X-Signature over the raw body
-   * and X-Timestamp too (checked in `notify.hookAuth`).
+   * and X-Timestamp too (checked in `notify.hookAuth`). Then saved, answered 200 and worked with retries (S-11c2).
    */
   @Public()
   @Post(['hooks/sms', 's/:shop/hooks/sms'])
@@ -2523,7 +2519,8 @@ class ApiController {
     const m = optionalDellal();
     const ev = m?.parseSmsEvent ? m.parseSmsEvent(body) : null;
     if (!ev) return { ok: true, ignored: true };
-    return this.core.call(ref, 'notify.smsEvent', session, ev);
+    await this.hooks.takeOrWork(hookJobs(ref, { sms: [ev] }, true));
+    return { ok: true };
   }
 
   /** TikTok messages (from TikTok's business messaging or a bridge): { user_id, name?, text, message_id? }. Key = Dellal verify token, in ?key= or header x-webhook-key. */

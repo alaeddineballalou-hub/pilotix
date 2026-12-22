@@ -3,26 +3,30 @@ import * as core from '@pilotix/core';
 import { type Job, type JobsOptions, Queue, Worker } from 'bullmq';
 import IORedis, { type RedisOptions } from 'ioredis';
 import { config } from './config';
-import { CoreService, ShopRef } from './core.service';
+import { CoreService, intake, ShopRef } from './core.service';
 
 /**
- * S-11c: what Meta and TikTok send (messages, comments, lead forms, statuses…) is saved in Redis first, answered 200,
- * then worked from there, with retries. Before, it was worked in the request's background: a restart in the middle lost
+ * S-11c: what Meta, TikTok, the couriers and the SMS gateway send (messages, comments, lead forms, statuses…) is saved in
+ * Redis first, answered 200, then worked from there, with retries. Before, it was worked in the request's background: a restart in the middle lost
  * it (Meta had its 200 and never sent it again).
  *
  *  - `pilotix-hooks`: one job per shop and kind of a webhook. An item that failed for a passing reason (the database
  *    away…) is tried again, alone, HOOK_TRIES times over about 17 minutes; one the core refuses is logged and left, as
  *    before. A job cut by a restart is worked again whole: every action knows an id it has already seen (S-12c).
+ *  - `pilotix-couriers`: the couriers' « a parcel changed », apart: reading a parcel at the courier can take minutes, and
+ *    must never hold a customer's message. Every try reads the courier again, so none does anything twice (S-12b).
  *  - `pilotix-answers`: Dellal's answer to a message, 2 s after it (once the customer stops typing). Another try only when
  *    the cut one had not acted yet (core › answerActed): never two answers, never two orders.
  *
  * The jobs run where the background jobs run (PROCESS_ROLE all or worker, S-11a). Redis away or not configured: worked in
- * the request's background, once, as before.
+ * the request's background, once, as before; a courier's or SMS call is worked before its answer, so a failure makes the
+ * sender send it again, as before.
  */
 export const HOOK_QUEUE = 'pilotix-hooks';
+export const COURIER_QUEUE = 'pilotix-couriers';
 export const ANSWER_QUEUE = 'pilotix-answers';
 
-export type HookKind = 'incoming' | 'comments' | 'commentChanges' | 'statuses' | 'leads' | 'edits' | 'adIssues' | 'echoes';
+export type HookKind = 'incoming' | 'comments' | 'commentChanges' | 'statuses' | 'leads' | 'edits' | 'adIssues' | 'echoes' | 'sms' | 'courier';
 export interface HookJob {
   shop: number;
   kind: HookKind;
@@ -75,6 +79,7 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Webhooks');
   private conns: IORedis[] = [];
   private hooks?: Queue<HookJob>;
+  private couriers?: Queue<HookJob>;
   private answers?: Queue<AnswerJob>;
   private workers: Worker[] = [];
   /** Dellal: newest message per conversation and the answer running for it (per shop). */
@@ -102,23 +107,25 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
     // saving: said within SAVE_MS when Redis is away
     const save = open({ maxRetriesPerRequest: 1, enableOfflineQueue: false });
     this.hooks = new Queue<HookJob>(HOOK_QUEUE, { connection: save });
+    this.couriers = new Queue<HookJob>(COURIER_QUEUE, { connection: save });
     this.answers = new Queue<AnswerJob>(ANSWER_QUEUE, { connection: save });
-    for (const q of [this.hooks, this.answers]) q.on('error', (e) => this.away(e.message));
+    for (const q of [this.hooks, this.couriers, this.answers]) q.on('error', (e) => this.away(e.message));
     if (!works) return;
     const take = open({ maxRetriesPerRequest: null });
     this.workers = [
       new Worker<HookJob>(HOOK_QUEUE, (job) => this.hookJob(job), { connection: take, concurrency: 25, maxStalledCount: CUTS, stalledInterval: LOOK_MS }),
+      new Worker<HookJob>(COURIER_QUEUE, (job) => this.hookJob(job), { connection: take, concurrency: 25, maxStalledCount: CUTS, stalledInterval: LOOK_MS }),
       // an answer waits for the AI: many at once, so a slow one never holds another customer's
       new Worker<AnswerJob>(ANSWER_QUEUE, (job) => this.answerJob(job), { connection: take, concurrency: 30, maxStalledCount: CUTS, stalledInterval: LOOK_MS }),
     ];
     // Redis forgets the old given-up ones only when a new one comes: done at each start too
-    for (const q of [this.hooks, this.answers]) void q.clean(KEPT_S * 1000, 1000, 'failed').catch(() => null);
+    for (const q of [this.hooks, this.couriers, this.answers]) void q.clean(KEPT_S * 1000, 1000, 'failed').catch(() => null);
     for (const w of this.workers) {
       w.on('error', (e) => this.away(e.message));
       w.on('failed', (job, e) => {
         if (!job) return this.log.error(`${w.name}: ${e.message}`);
         const last = job.attemptsMade >= (job.opts.attempts ?? 1) || !!job.finishedOn;
-        const what = `[shop ${job.data.shop}] ${w.name === HOOK_QUEUE ? (job.data as HookJob).kind : `answer in conversation ${(job.data as AnswerJob).conv}`}`;
+        const what = `[shop ${job.data.shop}] ${w.name !== ANSWER_QUEUE ? (job.data as HookJob).kind : `answer in conversation ${(job.data as AnswerJob).conv}`}`;
         if (last) this.log.error(`${what} given up after ${job.attemptsMade} tries: ${e.message}`);
         else this.log.warn(`${what}: ${e.message} (try ${job.attemptsMade}, again soon)`);
       });
@@ -136,7 +143,7 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([Promise.all(this.workers.map((w) => w.close())), new Promise((r) => (timer = setTimeout(r, STOP_MS)))]).catch(() => null);
     clearTimeout(timer);
-    await Promise.all([this.hooks?.close(), this.answers?.close()]).catch(() => null);
+    await Promise.all([this.hooks?.close(), this.couriers?.close(), this.answers?.close()]).catch(() => null);
     for (const c of this.conns) c.disconnect();
   }
 
@@ -161,12 +168,27 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
   }
 
   // ---------------------------------------------------------------- taking a webhook
+  /** A webhook's jobs in their queue, all or none (one webhook is all couriers' or none of it is). */
+  private put(jobs: HookJob[]): Promise<boolean> {
+    const q = jobs[0].kind === 'courier' ? this.couriers : this.hooks;
+    return this.saved(q ? () => q.addBulk(jobs.map((data) => ({ name: data.kind, data, opts: { ...KEPT, attempts: HOOK_TRIES, backoff: { type: 'exponential', delay: 2000 }, delay: HOOK_WAIT_MS[data.kind] ?? 0 } }))) : null);
+  }
+
+  /**
+   * A courier's or the SMS gateway's call: saved, or (Redis away) worked now, before the answer. A passing failure is then
+   * thrown: the sender gets an error and sends it again, so nothing is lost.
+   */
+  async takeOrWork(jobs: HookJob[]): Promise<void> {
+    if (!jobs.length || (await this.put(jobs))) return;
+    for (const j of jobs) {
+      const left = await this.work(j, { again: false, last: true });
+      if (left.length) throw new Error(`[shop ${j.shop}] ${j.kind}: ${left[0].why}`);
+    }
+  }
+
   /** Saves a webhook's items; the caller answers 200 after it. */
   async take(jobs: HookJob[]): Promise<void> {
-    if (!jobs.length) return;
-    const q = this.hooks;
-    const ok = await this.saved(q ? () => q.addBulk(jobs.map((data) => ({ name: data.kind, data, opts: { ...KEPT, attempts: HOOK_TRIES, backoff: { type: 'exponential', delay: 2000 }, delay: HOOK_WAIT_MS[data.kind] ?? 0 } }))) : null);
-    if (ok) return;
+    if (!jobs.length || (await this.put(jobs))) return;
     for (const j of jobs) {
       const go = () =>
         void this.work(j, { again: false, last: true })
@@ -261,6 +283,12 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
       // Co-Pilot › Publicités: what Meta said about the boutique's ads (rejected, a problem, fine again)
       case 'adIssues':
         return void (await call('ads.issue', x));
+      // Delivery AI agent: what became of an SMS, or a customer's SMS answer
+      case 'sms':
+        return void (await call('notify.smsEvent', x));
+      // a courier says parcels changed: read again at the courier. An unpaid shop's parcels keep moving, as at the door
+      case 'courier':
+        return void (await this.core.call(intake(ref), 'delivery.hookWork', session, x));
       // the replies the shop wrote outside Pilotix (Meta Business Suite, the Messenger / Instagram app): each one shows in
       // its chat on every open screen and Dellal stops there, so nobody answers the customer twice (dellal › outsideReply)
       case 'echoes':

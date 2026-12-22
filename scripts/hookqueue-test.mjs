@@ -1,9 +1,10 @@
-// S-11c: Meta's and TikTok's webhooks saved in Redis first, answered 200, then worked with retries (hookqueue.ts).
+// S-11c: Meta's, TikTok's, the couriers' and the SMS gateway's webhooks saved in Redis first, answered 200, then worked with retries (hookqueue.ts).
 //   1. in-process (built server, a real Redis, a made-up core): only what failed is tried again, a refusal is not, a
 //      customer's messages keep their order, one answer for several messages, an answer cut in the middle is not run
-//      twice, a website that only saves, Redis away
+//      twice, a website that only saves, Redis away; a courier that is away tried again, a slow one holding nobody else
 //   2. real processes on the same database: a message taken with no worker running, the website killed, then worked once
-//      by the worker; the worker killed in the middle of a message, then the message there once; the same call again: once
+//      by the worker; the worker killed in the middle of a message, then the message there once; the same call again: once;
+//      a courier's call and an SMS report: a wrong key saves nothing, the right one is saved, then worked by the worker
 //   Redis databases of its own (10 and 11): never the queue of the server on port 3000.
 //   DATABASE_URL=… REDIS_URL=… JWT_SECRET=… node scripts/hookqueue-test.mjs [1|2]   (after npm run seed:demo; 1 or 2:
 //   that part only, the two can run side by side)
@@ -45,7 +46,8 @@ const redisDb = (n) => {
 };
 const IORedis = require('ioredis');
 const { AppError } = require('@pilotix/core');
-const { HookQueue, hookJobs, HOOK_QUEUE, ANSWER_QUEUE } = require(join(ROOT, 'apps/server/dist/hookqueue.js'));
+const { CourierError } = require('@pilotix/core/dist/couriers/util');
+const { HookQueue, hookJobs, HOOK_QUEUE, COURIER_QUEUE, ANSWER_QUEUE } = require(join(ROOT, 'apps/server/dist/hookqueue.js'));
 const { Queue } = require('bullmq');
 
 // ---------------------------------------------------------------- 1. in-process
@@ -186,6 +188,43 @@ step('a website that only saves; the worker works it later');
   await d.onModuleDestroy();
 }
 
+step('a courier’s call: tried again while the courier is away; a slow one holds no customer’s message');
+{
+  let away = 1;
+  let free;
+  const slow = new Promise((r) => (free = r));
+  const locks = [];
+  const c = fakeCore({
+    'delivery.hookWork': async (x) => {
+      if (x.companyId === 1 && away-- > 0) throw new CourierError('ZR ne répond pas', 502);
+      if (x.companyId === 2) throw new CourierError('ZR refuse les clés API');
+      if (x.companyId === 3) await slow;
+    },
+  });
+  // an unpaid shop's parcels keep moving
+  c.ref.status = { state: 'expired' };
+  c.ref.rules = { locked: true };
+  const real = c.call;
+  c.call = (ref, name, s, x) => (name === 'delivery.hookWork' && locks.push(ref.rules.locked), real(ref, name, s, x));
+  const d = desk(c);
+  const courier = (companyId) => d.takeOrWork(hookJobs(c.ref, { courier: [{ companyId, trackings: ['T'], extIds: [] }] }));
+  await courier(1);
+  await courier(2);
+  for (let i = 0; i < 25; i++) await courier(3);
+  const n = (id) => c.of('delivery.hookWork').filter((x) => x.companyId === id).length;
+  await until(() => n(3) >= 24);
+  await d.takeOrWork(hookJobs(c.ref, { sms: [{ event: 'delivered', id: 's1' }] }));
+  check(await until(() => c.of('notify.smsEvent').length === 1, 3000), 'an SMS report is worked while 25 courier calls wait on the courier', c.calls.length);
+  free();
+  await until(() => n(1) === 2 && n(3) === 25);
+  await sleep(2500);
+  check(n(1) === 2, 'the courier was away: done at the second try', n(1));
+  check(n(2) === 1, 'the keys refused: not tried again', n(2));
+  check(n(3) === 25, 'the slow ones once each', n(3));
+  check(locks.length > 0 && locks.every((x) => x === false), 'worked for an unpaid shop too', locks);
+  await d.onModuleDestroy();
+}
+
 step('Redis away: worked at once, as before');
 {
   const c = fakeCore({ 'dellal.receive': () => ({ conversationId: 9, messageId: 90 }) });
@@ -203,6 +242,17 @@ step('Redis away: worked at once, as before');
   await sleep(100);
   check(none.of('leads.receive').length === 1, 'no REDIS_URL: worked at once');
   await d2.onModuleDestroy();
+  // a courier's call without Redis: worked before its answer, so a failure is said and the courier sends it again
+  let down = true;
+  const k = fakeCore({ 'delivery.hookWork': () => { if (down) throw new CourierError('ZR ne répond pas', 502); } });
+  const d3 = desk(k, true, 'redis://127.0.0.1:1');
+  const one = () => d3.takeOrWork(hookJobs(k.ref, { courier: [{ companyId: 1, trackings: ['T'], extIds: [] }] })).then(() => 'taken', () => 'error');
+  const first = await one();
+  down = false;
+  const second = await one();
+  check(first === 'error' && second === 'taken' && k.of('delivery.hookWork').length === 2, 'a courier’s call that failed is an error for the courier, taken when it sends again', { first, second });
+  await sleep(1000); // (BullMQ's first refused connection said before the queues close)
+  await d3.onModuleDestroy();
 }
 await r1.flushdb();
 await r1.quit();
@@ -236,6 +286,8 @@ const SECRET = 'hookqueue-test-app-secret';
 const KEY = 'secret_dellal_meta_app_secret';
 let schema = '';
 let before = null;
+let company = null;
+let smsRow = null;
 try {
   schema = (await pool.query(`SELECT schema_name AS s FROM platform.shops ORDER BY id LIMIT 1`)).rows[0].s;
   const T = (t) => `"${schema}".${t}`;
@@ -260,9 +312,34 @@ try {
   check(a.status < 300 && a.data?.received === 1, 'Meta gets its 200', a);
   await sleep(700);
   check((await rows(`hq-m1-${run}`)) === 0, 'not worked yet: it waits in Redis');
+  // a courier's call and an SMS report, in the same moment without a worker
+  const post = async (path, body) => {
+    const res = await fetch(`${API}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, data: await res.json().catch(() => null) };
+  };
+  const c0 = (await pool.query(`SELECT id, credentials FROM ${T('delivery_companies')} WHERE kind = 'zr' ORDER BY id LIMIT 1`)).rows[0];
+  company = c0;
+  await pool.query(`UPDATE ${T('delivery_companies')} SET credentials = COALESCE(credentials, '{}'::jsonb) || '{"webhook_key":"hq-courier-key"}'::jsonb WHERE id = $1`, [c0.id]);
+  const smsKey = (await pool.query(`SELECT value->>'hookKey' AS k FROM ${T('settings')} WHERE key = 'notify'`)).rows[0].k;
+  smsRow = (await pool.query(`INSERT INTO ${T('notifications')} (shop_id, order_id, kind, status, channel, phone, body, sms_id, sent_at) SELECT shop_id, id, 'confirmed', 'sms', 'sms', '0555997799', 'Salam', $1, now() FROM ${T('orders')} ORDER BY id LIMIT 1 RETURNING id`, [`hq-sms-${run}`])).rows[0].id;
+  const smsStatus = async () => (await pool.query(`SELECT sms_status AS s FROM ${T('notifications')} WHERE id = $1`, [smsRow])).rows[0].s;
+  const report = { event: 'sms:delivered', payload: { messageId: `hq-sms-${run}` } };
+  const parcel = { data: { trackingNumber: `NOPE-${run}` } };
+  const cq = new Queue(COURIER_QUEUE, { connection: r2 });
+  const hq = new Queue(HOOK_QUEUE, { connection: r2 });
+  const had = await hq.getWaitingCount();
+  const bad = [await post(`/hooks/courier/${c0.id}?key=wrong`, parcel), await post('/hooks/sms?key=wrong', report)];
+  check(bad[0].status === 400 && bad[1].status === 401 && (await cq.getWaitingCount()) === 0 && (await hq.getWaitingCount()) === had, 'a wrong key: refused, nothing saved', bad);
+  const good = [await post(`/hooks/courier/${c0.id}?key=hq-courier-key`, parcel), await post(`/hooks/sms?key=${smsKey}`, report)];
+  check(good.every((x) => x.status < 300 && x.data?.ok === true), 'the right key: the courier and the SMS gateway get their 200', good);
+  check((await cq.getWaitingCount()) === 1 && (await hq.getWaitingCount()) === had + 1 && (await smsStatus()) !== 'delivered', 'both saved, not worked yet');
   await kill(web);
   web = start('web');
   let worker = start('worker');
+  check(await until(async () => (await smsStatus()) === 'delivered', 40_000), 'the worker writes the SMS report', logs.slice(-800));
+  check(await until(async () => Object.values(await cq.getJobCounts('waiting', 'active', 'delayed', 'failed')).every((x) => x === 0)), 'and works the courier’s call', await cq.getJobCounts());
+  await cq.close();
+  await hq.close();
   check(await until(async () => (await rows(`hq-m1-${run}`)) === 1, 40_000), 'the worker stores it', logs.slice(-800));
   check(await until(async () => (await answers(u1)) === 1), 'and Dellal answers', { answers: await answers(u1), logs: logs.slice(-600) });
   await health();
@@ -296,6 +373,8 @@ try {
   await aq.close();
 } finally {
   for (const p of [...procs]) await kill(p);
+  if (company) await pool.query(`UPDATE "${schema}".delivery_companies SET credentials = $2::jsonb WHERE id = $1`, [company.id, company.credentials === null ? null : JSON.stringify(company.credentials)]);
+  if (smsRow) await pool.query(`DELETE FROM "${schema}".notifications WHERE id = $1`, [smsRow]);
   if (before === false) await pool.query(`DELETE FROM "${schema}".settings WHERE key = $1`, [KEY]);
   else if (before) await pool.query(`UPDATE "${schema}".settings SET value = $2::jsonb WHERE key = $1`, [KEY, JSON.stringify(before.value)]);
   await pool.end();

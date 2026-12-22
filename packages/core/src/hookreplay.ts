@@ -1,4 +1,4 @@
-// S-11c: Meta's and TikTok's messages are saved in the queue, answered 200, then worked, with retries
+// S-11c: Meta's and TikTok's messages, the couriers' calls and the SMS gateway's events are saved in the queue, answered 200, then worked, with retries
 // (apps/server/src/hookqueue.ts). What a second try needs to know, so that one message is never answered twice and never
 // makes two orders.
 import type { Db } from './db';
@@ -10,10 +10,15 @@ const ACTING_TOOLS = ['create_order', 'update_order', 'callback', 'handoff', 'st
 
 /**
  * Trying again would change nothing: a refusal of the core (a right, a missing field, the shop's plan) or a value the
- * database cannot take (PostgreSQL classes 22 and 23). Everything else (the database away, a cut) is worth another try.
+ * database cannot take (PostgreSQL classes 22 and 23). Everything else (the database away, a cut) is worth another try,
+ * and so is a courier that does not answer, fails on its side (5xx) or asks to slow down (couriers/util › CourierError).
  */
 export function hookRefused(e: unknown): boolean {
-  if (e instanceof AppError) return true;
+  if (e instanceof AppError) {
+    const c = e as { status?: unknown; httpStatus?: unknown };
+    const status = Number(c.httpStatus ?? c.status ?? 0);
+    return !(status === 429 || status >= 500);
+  }
   const code = (e as { code?: unknown } | null)?.code;
   return typeof code === 'string' && /^2[23][0-9A-Z]{3}$/.test(code);
 }

@@ -1,4 +1,4 @@
-// S-11c — Meta's and TikTok's webhooks are saved in the queue, answered 200, then worked with retries
+// S-11c — Meta's, TikTok's, the couriers' and the SMS gateway's webhooks are saved in the queue, answered 200, then worked with retries
 // (apps/server/src/hookqueue.ts). Here: what a second try reads before it acts, a « Stop » cut in the middle, and the
 // doors that must save before they answer. The queue itself, with a real Redis and a killed process:
 // scripts/hookqueue-test.mjs.
@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { answerActed, AppError, call, Ctx, Db, hookRefused, ServerHooks, unansweredMessage } from '../index';
+import { CourierError } from '../couriers/util';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -23,6 +24,55 @@ test('tried again: a passing failure yes, a refusal or a value the database cann
   assert.equal(hookRefused(pg('22P05')), true);
   assert.equal(hookRefused(pg('23514')), true);
   for (const e of [pg('57P01'), pg('08006'), pg('40P01'), pg('ECONNREFUSED'), new Error('timeout'), null, 'x']) assert.equal(hookRefused(e), false, String((e as any)?.code ?? e));
+});
+
+test('tried again: a courier that is away, failing or asking to slow down yes, one that says no does not (S-11c2)', () => {
+  const said = (httpStatus: number) => Object.assign(new CourierError('ZR : erreur'), { httpStatus });
+  assert.equal(hookRefused(new CourierError('ZR ne répond pas', 502)), false, 'no answer');
+  assert.equal(hookRefused(new CourierError('ZR : trop de demandes', 429)), false, 'slow down');
+  assert.equal(hookRefused(said(503)), false, 'its own failure');
+  assert.equal(hookRefused(said(404)), true, 'not there');
+  assert.equal(hookRefused(new CourierError('ZR refuse les clés API')), true, 'the keys refused: the same answer each time');
+});
+
+test('an SMS answer: twice, or twice at the same moment, is one line; one cut in the middle is written whole by the next try (S-11c2)', async () => {
+  const sys = await as(EMAILS.admin);
+  const orders = await db.query(`SELECT id FROM orders ORDER BY id DESC LIMIT 3`);
+  const sent = async (i: number) => {
+    const phone = `055599770${i}`;
+    const id = Number((await db.query(`INSERT INTO notifications (order_id, kind, status, channel, phone, body, sms_id, sent_at) VALUES ($1, 'confirmed', 'sms', 'sms', $2, 'Salam', $3, now()) RETURNING id`, [orders[i].id, phone, `hq-sms-${i}`]))[0].id);
+    const input = { event: 'received' as const, phone: `+213${phone.slice(1)}`, text: `Oui ${i}` };
+    const state = async () => ({
+      reply: (await db.query(`SELECT reply FROM notifications WHERE id = $1`, [id]))[0].reply,
+      lines: Number((await db.query(`SELECT count(*)::int AS n FROM order_events WHERE order_id = $1 AND to_value = 'reply' AND note = $2`, [orders[i].id, input.text]))[0].n),
+    });
+    return { input, state };
+  };
+  const a = await sent(0);
+  await call('notify.smsEvent', sys, a.input);
+  await call('notify.smsEvent', sys, a.input);
+  assert.deepEqual(await a.state(), { reply: 'Oui 0', lines: 1 }, 'sent again');
+  const b = await sent(1);
+  await Promise.all([call('notify.smsEvent', sys, b.input), call('notify.smsEvent', sys, b.input)]);
+  assert.deepEqual(await b.state(), { reply: 'Oui 1', lines: 1 }, 'at the same moment');
+  // the database goes away between the answer and its line in the history
+  const c = await sent(2);
+  const broken = (d: Db): Db =>
+    new Proxy(d, {
+      get(t, k) {
+        if (k === 'query') return (sql: string, p?: any[]) => (/INSERT INTO order_events/.test(sql) ? Promise.reject(new Error('connection lost')) : t.query(sql, p));
+        if (k === 'tx') return (fn: (x: Db) => Promise<unknown>) => t.tx((x) => fn(broken(x)));
+        const v = (t as any)[k];
+        return typeof v === 'function' ? v.bind(t) : v;
+      },
+    });
+  await assert.rejects(call('notify.smsEvent', { ...sys, db: broken(sys.db) }, c.input), /connection lost/);
+  assert.deepEqual(await c.state(), { reply: null, lines: 0 }, 'nothing half written');
+  await call('notify.smsEvent', sys, c.input);
+  assert.deepEqual(await c.state(), { reply: 'Oui 2', lines: 1 }, 'the next try writes both');
+  // what became of an SMS, said twice
+  for (let i = 0; i < 2; i++) await call('notify.smsEvent', sys, { event: 'delivered', id: 'hq-sms-0' });
+  assert.equal((await db.query(`SELECT sms_status FROM notifications WHERE sms_id = 'hq-sms-0'`))[0].sms_status, 'delivered');
 });
 
 test('a message stored by a cut try is found again, until someone has written after it', async () => {
@@ -116,9 +166,16 @@ test('the doors: the caller is checked, everything is saved, then 200 — nothin
     assert.ok(i > 0, name);
     return api.slice(i, api.indexOf('\n  }\n', i));
   };
-  for (const [name, check] of [['metaHook', 'metaSigned('], ['metaAppHook', 'metaSigned('], ['tiktokHook', 'sameKey(']]) {
+  for (const [name, check, save] of [
+    ['metaHook', 'metaSigned(', 'take'],
+    ['metaAppHook', 'metaSigned(', 'take'],
+    ['tiktokHook', 'sameKey(', 'take'],
+    // (without Redis these two are worked before the answer: an error makes the sender send again)
+    ['courierHook', "'delivery.hookAuth'", 'takeOrWork'],
+    ['smsHook', "'notify.hookAuth'", 'takeOrWork'],
+  ]) {
     const b = body(name);
-    const take = b.indexOf('await this.hooks.take(');
+    const take = b.indexOf(`await this.hooks.${save}(`);
     assert.ok(b.indexOf(check) > 0 && take > b.indexOf(check), `${name}: checked before it is saved`);
     assert.ok(b.lastIndexOf('return { ok: true') > take, `${name}: saved before the 200`);
     assert.doesNotMatch(b, /void this\.|setTimeout/, name);

@@ -55,7 +55,7 @@ lint script.**
     profiles and a stale `token_version`. It caches its answer for 30 s.
   - `@Public()` skips that guard on **73 routes in `api.ts`, 9 in `mcp.ts` and 3 in `platform.ts`**. These routes
     rely on URL keys, tokens, tickets or random file names instead. Example: `hooks/courier` passes the key on to the
-    core action `delivery.hook`, and the key is checked in `modules/delivery.ts` ~L1613, not in the route.
+    core action `delivery.hookAuth`, and the key is checked in `modules/delivery.ts`, not in the route.
   - `PlatformGuard` (`platform.ts` ~L42) checks the staff JWT plus a TOTP or e-mail code. `PLATFORM_TWO_STEP=off` turns
     the second step off in an emergency.
 - **Live updates**: Socket.IO at `/live` (`live.ts`), which rechecks sockets every 60 s.
@@ -96,7 +96,12 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   Known limits: an answer cut between that mark and the send is
   not sent (the chat stays unanswered, as before); an edit or an « unsend » worked while its message still waits for
   another try is not applied; a « Stop » cut before its reply is done without the reply.
-  Couriers' and SMS webhooks are still worked before their answer (the sender sends again after an error): S-11c2.
+- Couriers' and SMS webhooks (S-11c2) the same way: key and signature checked (`delivery.hookAuth`, `notify.hookAuth`), saved,
+  200, then `delivery.hookWork` / `notify.smsEvent` with the same 10 tries. Couriers have their own queue
+  (`pilotix-couriers`): a slow courier never holds a customer's message. A courier away, failing (5xx) or asking to slow
+  down is tried again; one that says no (keys refused, 404) is left to the 30-minute sync. Redis away: worked before the
+  answer, so an error makes the sender send again. Stores' orders (`hooks/orders`) are still worked before their answer: it
+  carries the order's number.
   Tested with killed processes in `scripts/hookqueue-test.mjs`.
 - Shops are processed in parallel (`JOB_SHOPS_PARALLEL`).
 - Demo shops, sleeping shops (`JOB_SLEEP_DAYS`) and shops whose plan lacks the job's feature are skipped (the

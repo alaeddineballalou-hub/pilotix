@@ -402,7 +402,8 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `delivery.demoScenario` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `delivery.fees` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `delivery.feesInfo` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
-| `delivery.hook` |  |  |  |  |  |  |  |  |  | — |
+| `delivery.hookAuth` |  |  |  |  |  |  |  |  |  | — |
+| `delivery.hookWork` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.icons` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `delivery.importFees` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.importStopdesks` |  |  |  |  |  |  |  |  |  | — |
