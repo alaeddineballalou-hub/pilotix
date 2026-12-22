@@ -59,6 +59,8 @@ const KEPT_S = 7 * 86_400;
 const KEPT: JobsOptions = { removeOnComplete: true, removeOnFail: { age: KEPT_S, count: 1000 } };
 /** A job cut by this many restarts in a row is given up (BullMQ's own limit is 1: two updates close together). */
 const CUTS = 5;
+/** The work of a process that died is looked for this often (BullMQ: 30 s, so a customer could wait a minute). */
+const LOOK_MS = 10_000;
 
 /** The items of a webhook for one shop, as jobs (none for an empty list). */
 export function hookJobs(ref: ShopRef, lists: Partial<Record<HookKind, any[]>>, pub = false): HookJob[] {
@@ -105,9 +107,9 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
     if (!works) return;
     const take = open({ maxRetriesPerRequest: null });
     this.workers = [
-      new Worker<HookJob>(HOOK_QUEUE, (job) => this.hookJob(job), { connection: take, concurrency: 25, maxStalledCount: CUTS }),
+      new Worker<HookJob>(HOOK_QUEUE, (job) => this.hookJob(job), { connection: take, concurrency: 25, maxStalledCount: CUTS, stalledInterval: LOOK_MS }),
       // an answer waits for the AI: many at once, so a slow one never holds another customer's
-      new Worker<AnswerJob>(ANSWER_QUEUE, (job) => this.answerJob(job), { connection: take, concurrency: 30, maxStalledCount: CUTS }),
+      new Worker<AnswerJob>(ANSWER_QUEUE, (job) => this.answerJob(job), { connection: take, concurrency: 30, maxStalledCount: CUTS, stalledInterval: LOOK_MS }),
     ];
     // Redis forgets the old given-up ones only when a new one comes: done at each start too
     for (const q of [this.hooks, this.answers]) void q.clean(KEPT_S * 1000, 1000, 'failed').catch(() => null);

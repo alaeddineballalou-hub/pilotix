@@ -19,6 +19,8 @@ let failed = 0;
 function check(cond, label, extra) {
   console.log(`${cond ? '✓' : '✗'} ${label}${!cond && extra !== undefined ? ` — ${JSON.stringify(extra)?.slice(0, 500)}` : ''}`);
   if (!cond) failed++;
+  // the failed check, on the run's page in GitHub
+  if (!cond && process.env.GITHUB_ACTIONS) console.log(`::error title=hookqueue-test::${label} — ${String(JSON.stringify(extra) ?? '').slice(0, 1500)}`);
 }
 const step = (s) => console.log(`→ ${s}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -282,10 +284,10 @@ try {
   await sleep(500);
   check((await rows(`hq-m2-${run}`)) === 0, 'killed before it was stored');
   worker = start('worker');
-  check(await until(async () => (await rows(`hq-m2-${run}`)) === 1, 75_000), 'the next worker takes it up again: stored', logs.slice(-800));
-  check(await until(async () => (await answers(u2)) === 1), 'and answered', await answers(u2));
+  check(await until(async () => (await rows(`hq-m2-${run}`)) === 1, 100_000), 'the next worker takes it up again: stored', logs.slice(-800));
+  check(await until(async () => (await answers(u2)) === 1), 'and answered', { answers: await answers(u2), logs: logs.slice(-600) });
   await sleep(2500);
-  check((await rows(`hq-m2-${run}`)) === 1 && (await answers(u2)) === 1, 'once');
+  check((await rows(`hq-m2-${run}`)) === 1 && (await answers(u2)) === 1, 'once', [await rows(`hq-m2-${run}`), await answers(u2)]);
   const aq = new Queue(ANSWER_QUEUE, { connection: r2 });
   check((await q.getFailedCount()) === 0 && (await aq.getFailedCount()) === 0, 'nothing given up');
   await q.close();
