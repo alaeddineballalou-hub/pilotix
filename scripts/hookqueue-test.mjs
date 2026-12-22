@@ -22,6 +22,8 @@ function check(cond, label, extra) {
   // the failed check, on the run's page in GitHub
   if (!cond && process.env.GITHUB_ACTIONS) console.log(`::error title=hookqueue-test::${label} — ${String(JSON.stringify(extra) ?? '').slice(0, 1500)}`);
 }
+// a crash of this script, said there too
+process.on('uncaughtExceptionMonitor', (e) => process.env.GITHUB_ACTIONS && console.log(`::error title=hookqueue-test crashed::${String(e?.stack ?? e).slice(0, 1500).replace(/\n/g, '%0A')}`));
 const step = (s) => console.log(`→ ${s}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 15_000) => {
