@@ -40,9 +40,11 @@ interface StaffClaims {
   typ: 'staff';
 }
 
+/** The staff sessions looked up in the last 30 seconds (id → its token version and who). */
+const staffCache = new Map<number, { at: number; tv: number; staff: StaffSession }>();
+
 @Injectable()
 export class PlatformGuard implements CanActivate {
-  private cache = new Map<number, { at: number; tv: number; staff: StaffSession }>();
   constructor(
     private readonly jwt: JwtService,
     private readonly core: CoreService,
@@ -62,14 +64,14 @@ export class PlatformGuard implements CanActivate {
       throw new UnauthorizedException('Session expirée, reconnectez-vous');
     }
     if (c.typ !== 'staff' || !c.st) throw new UnauthorizedException('Session expirée, reconnectez-vous');
-    const hit = this.cache.get(c.st);
+    const hit = staffCache.get(Number(c.st));
     if (hit && Date.now() - hit.at < 30_000 && hit.tv === c.tv) {
       req.staff = hit.staff;
       return true;
     }
     const staff = await core.staffById(this.core.t, Number(c.st), Number(c.tv));
     if (!staff) throw new UnauthorizedException('Compte désactivé ou mot de passe changé : reconnectez-vous');
-    this.cache.set(c.st, { at: Date.now(), tv: Number(c.tv), staff });
+    staffCache.set(Number(c.st), { at: Date.now(), tv: Number(c.tv), staff });
     req.staff = staff;
     return true;
   }
@@ -243,7 +245,11 @@ export class PlatformController {
     }
     // the wrong codes typed before the reset count no more (api.ts › twoStepTry)
     if (name === 'p.shops.twoStepReset') clearLogin(`twostep-acc:${out.accountId}`);
-    if (name === 'p.staff.totpReset') clearLogin(`p-totp-st:${out.id}`);
+    if (name === 'p.staff.totpReset') {
+      clearLogin(`p-totp-st:${out.id}`);
+      // a lost phone may hold an open session: it ends now, not in 30 seconds
+      staffCache.delete(out.id);
+    }
     // a new password logs out the other sessions: this one gets a fresh token
     if (name === 'p.me.password') {
       const r = (await this.core.t.platform.query('SELECT token_version FROM platform.staff WHERE id = $1', [req.staff.id]))[0];

@@ -763,7 +763,7 @@
     "rotate": "Change the secret keys",
     "rotateAsk": "Change the widgets’ secret keys? The protection does not stop: Cloudflare still accepts the old ones for 2 hours.",
     "rotateOk": "Secret keys changed",
-    "rotatePart": "{{ok}} of {{total}} changed. {{error}}. Already changed less than 2 hours ago? Wait, then try again.",
+    "rotatePart": "{{ok}} of {{total}} changed. {{error}}. Try again right away. If Cloudflare says they were just changed, wait 2 hours.",
     "goSettings": "Connect in Settings"
   },
   "live": "Live · checked {{ago}} ago",

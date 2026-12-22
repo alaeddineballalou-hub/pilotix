@@ -763,7 +763,7 @@
     "rotate": "Changer les clés secrètes",
     "rotateAsk": "Changer les clés secrètes des widgets ? La protection ne s’arrête pas : Cloudflare accepte encore les anciennes pendant 2 heures.",
     "rotateOk": "Clés secrètes changées",
-    "rotatePart": "{{ok}} sur {{total}} changées. {{error}}. Déjà changées il y a moins de 2 heures ? Attendez, puis réessayez.",
+    "rotatePart": "{{ok}} sur {{total}} changées. {{error}}. Réessayez tout de suite. Si Cloudflare répond qu’elles viennent d’être changées, attendez 2 heures.",
     "goSettings": "Connecter dans Réglages"
   },
   "live": "En direct · vérifié il y a {{ago}}",

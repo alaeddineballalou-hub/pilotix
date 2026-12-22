@@ -9,7 +9,7 @@
 //     secret. The secrets and the token never leave the server.
 // Cloudflare unreachable, not set up, or full: nothing breaks, the check is simply off (no points for the order).
 import { Logger } from '@nestjs/common';
-import { rotateTurnstileSecrets, sealPlatformSetting, sealString } from '@pilotix/core';
+import { repairTurnstileSecrets, rotateTurnstileSecrets, sealPlatformSetting, sealString } from '@pilotix/core';
 import type { CoreService } from './core.service';
 import { config } from './config';
 
@@ -170,6 +170,10 @@ async function doSync(core: CoreService): Promise<TsStatus> {
       error = (e as Error).message;
     }
   }
+  // 4. a secret changed at Cloudflare that Pilotix does not have (the customers' checks would fail once the old one ends)
+  const fixed = await repairTurnstileSecrets(core.t, (method, path, body) => cf(c, method, path, body));
+  if (fixed.repaired.length) log.log(`Secret taken again from Cloudflare: ${fixed.repaired.join(', ')}`);
+  error ??= fixed.error;
   if (!error && waiting.length) error = `Limite gratuite atteinte (${TS_MAX_WIDGETS} widgets × ${TS_PER_WIDGET} domaines) : ${waiting.length} domaine(s) en attente`;
   if (error) log.warn(error);
   cache.clear();

@@ -19,6 +19,8 @@ const run = Date.now().toString(36).slice(-6);
 const ok = (m) => console.log(`   ✓ ${m}`);
 const STAFF = { email: `totp-${run}@pilotix.test`, password: 'Totp-Password-1' };
 
+const BOSS = { email: `totp-boss-${run}@pilotix.test`, password: 'Totp-Password-2' };
+
 async function post(path, body, token) {
   const r = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   return { status: r.status, data: await r.json().catch(() => null) };
@@ -51,6 +53,7 @@ const stepNow = () => Math.floor(Date.now() / 30_000);
 const pg = new Client({ connectionString: process.env.DATABASE_URL });
 await pg.connect();
 await pg.query(`INSERT INTO platform.staff (name, email, password_hash, role) VALUES ('Totp Test', $1, $2, 'support')`, [STAFF.email, await bcrypt.hash(STAFF.password, 10)]);
+await pg.query(`INSERT INTO platform.staff (name, email, password_hash, role) VALUES ('Totp Boss', $1, $2, 'owner')`, [BOSS.email, await bcrypt.hash(BOSS.password, 10)]);
 try {
   console.log('\n■ The control room’s authenticator app');
   // logged in with the e-mailed code
@@ -88,11 +91,30 @@ try {
   assert.equal((await post('/platform/rpc/p.me.totp.off', { code: codeAt(s.secret, first + 2) }, r4.data.token)).status, 201);
   assert.equal((await post('/platform/auth/login', STAFF)).data?.step, 'code');
   ok('removed only with a code it shows; the e-mailed code is asked again');
+  // a lost phone (R-11e): the owner takes it off; the open session ends at once, an e-mail says it, the e-mailed code is back
+  const support = (await post('/platform/auth/login', { ...STAFF, device })).data.token;
+  const s2 = (await post('/platform/rpc/p.me.totp.start', {}, support)).data;
+  assert.equal((await post('/platform/rpc/p.me.totp.confirm', { code: codeAt(s2.secret, stepNow()) }, support)).status, 201);
+  const n2 = mailCount();
+  const o1 = await post('/platform/auth/login', BOSS);
+  const boss = (await post('/platform/auth/code', { ticket: o1.data.ticket, code: codeIn(await mailTo(BOSS.email, n2)) })).data.token;
+  assert.ok(boss);
+  const id = (await pg.query('SELECT id FROM platform.staff WHERE email = $1', [STAFF.email])).rows[0].id;
+  const ask = { id: Number(id), reason: 'Appelé à son numéro' };
+  assert.equal((await post('/platform/rpc/p.staff.totpReset', ask, support)).status, 403);
+  assert.equal((await post('/platform/turnstile/rotate', {}, support)).status, 403);
+  assert.equal((await post('/platform/rpc/p.social.rotateVerifyToken', {}, support)).status, 403);
+  const n3 = mailCount();
+  assert.equal((await post('/platform/rpc/p.staff.totpReset', ask, boss)).status, 201);
+  assert.equal((await post('/platform/rpc/p.me', {}, support)).status, 401, 'the open session ends at once');
+  assert.ok(await mailTo(STAFF.email, n3), 'the person is told');
+  assert.equal((await post('/platform/auth/login', { ...STAFF, device })).data?.step, 'code', 'the remembered device too; the e-mailed code is back');
+  ok('a lost phone: only the owner takes the app off; sessions end at once, an e-mail tells the person');
   console.log('\nAll authenticator app checks passed.');
 } catch (e) {
   console.log(`   ✗ FAILED: ${e.message}`);
   process.exitCode = 1;
 } finally {
-  await pg.query('DELETE FROM platform.staff WHERE email = $1', [STAFF.email]).catch(() => null);
+  await pg.query('DELETE FROM platform.staff WHERE email = ANY($1)', [[STAFF.email, BOSS.email]]).catch(() => null);
   await pg.end();
 }

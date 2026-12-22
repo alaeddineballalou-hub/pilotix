@@ -1,8 +1,10 @@
 // New secrets for the Cloudflare Turnstile widgets (platform/turnstilekeys.ts, ledger R-11e), with a made-up Cloudflare that
 // keeps its rules: the old secret lives on, no second change within the 2 hours, a widget read shows its secret.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, test } from 'node:test';
-import { CloudflareCall, migrate, migrateAll, pgliteTenancy, rotateTurnstileSecrets, sealString, seedBase, Tenancy } from '../index';
+import { CloudflareCall, migrate, migrateAll, pgliteTenancy, repairTurnstileSecrets, rotateTurnstileSecrets, sealString, seedBase, Tenancy } from '../index';
 
 let t: Tenancy;
 let cloud: Record<string, { secret: string; grace: boolean }>;
@@ -62,4 +64,26 @@ test('changed at Cloudflare but not saved here (the database was away): pressed 
   assert.equal(r.changed, 1);
   assert.deepEqual(r.failed.map((f) => f.name), ['Pilotix a']);
   assert.deepEqual(await saved(), { a: 'one', b: 'two+' });
+});
+
+test('changed at Cloudflare, and even the reading failed: the next sync takes the new secret; nothing to repair changes nothing', async () => {
+  assert.deepEqual(await repairTurnstileSecrets(t, call), { repaired: [], error: null });
+  const gone: CloudflareCall = async (m, p, b) => {
+    await call(m, p, b);
+    throw new Error('Cloudflare : HTTP 502');
+  };
+  assert.equal((await rotateTurnstileSecrets(t, gone)).failed.length, 2);
+  assert.deepEqual([await saved(), cloud.a.secret], [{ a: 'one', b: 'two' }, 'one+'], 'behind Cloudflare');
+  assert.match(String((await repairTurnstileSecrets(t, gone)).error), /502/);
+  assert.deepEqual(await repairTurnstileSecrets(t, call), { repaired: ['Pilotix a', 'Pilotix b'], error: null });
+  assert.deepEqual(await saved(), { a: 'one+', b: 'two+' });
+});
+
+test('the server: only the owner changes the secrets, written in the journal; every sync repairs; saved sealed', () => {
+  const src = (f: string) => readFileSync(join(__dirname, '..', '..', '..', '..', f), 'utf8').replace(/\r\n/g, '\n');
+  const rotate = src('apps/server/src/platform.ts').split("if (action === 'rotate') {")[1].split('throw new core.AppError(\'not_found\'')[0];
+  assert.ok(rotate.indexOf("role !== 'owner'") > 0 && rotate.indexOf("role !== 'owner'") < rotate.indexOf('rotateTurnstile('));
+  assert.match(rotate, /'turnstile\.rotate'/);
+  assert.match(src('apps/server/src/turnstile.ts').split('async function doSync')[1].split('\n}\n')[0], /repairTurnstileSecrets\(/);
+  assert.match(src('packages/core/src/platform/turnstilekeys.ts'), /SET secret = \$2[^\n]*sealString\(secret\)/);
 });

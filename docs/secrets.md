@@ -300,7 +300,7 @@ Three kinds of secrets are not settings:
 | `platform.accounts.totp_secret` (a shop person's second step) | The person turns it off, then on; or an administrator resets it |
 | `platform.staff.totp_secret` (the control room's second step) | The person turns it off with a code of the app, then on. **Phone lost**: another owner, Équipe Pilotix › « Téléphone perdu », once sure who is asking (kept in the journal; the person's sessions end, an e-mail tells them). **The only owner lost the phone**: on the server, below |
 | `platform.social_links.token`, `platform.social_assets.token` | The shop links its Meta / TikTok account again |
-| `platform.turnstile_widgets.secret` | Réglages › « Cloudflare (robots) » › « Changer les clés secrètes » (owner): every widget at once, no cut, Cloudflare accepts the old ones 2 more hours and no second change meanwhile. Rotated in Cloudflare by hand: press it within the 2 hours, Pilotix takes the new one. A leak lets someone check anti-robot answers, not read data |
+| `platform.turnstile_widgets.secret` | Réglages › « Cloudflare (robots) » › « Changer les clés secrètes » (owner): every widget at once, no cut, Cloudflare accepts the old ones 2 more hours and no second change meanwhile. Rotated in Cloudflare by hand: Pilotix takes the new one by itself within 30 minutes (never « invalidate immediately » there: the forms would be refused meanwhile). A leak lets someone check anti-robot answers, not read data |
 
 **The only owner of the control room lost the phone.** Whoever opens the server as root can do it, nobody else. Type the owner's
 e-mail in the first line; « UPDATE 1 » = done (« UPDATE 0 »: not that e-mail, or the app was not on). Then the password, and the
