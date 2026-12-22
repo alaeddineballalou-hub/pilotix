@@ -2,6 +2,7 @@
 // the person, « Il a payé » with nothing marked is an alert), who was absent (another RDV, or « Perdu »), who is in
 // negotiation, who paid, who was lost and why (« Reprendre » sends a lost lead back to Qualifiés).
 import { useState } from 'react';
+import { isShopOwner } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { da, when } from '../../lib/format';
 import { useAction } from '../../lib/query';
@@ -30,7 +31,7 @@ function SimpleRow({ l, kind }: { l: Lead; kind: ListKind }) {
   const close = rightOn('act:pipeline.close');
   // « Il a payé » with nothing marked: the boutique's owners settle it (« Payé », or their answer), never « Perdu » before
   const { session } = useSession();
-  const settle = !(l.paySaid === 'paid' && !l.paidAt) || (!!session && (session.isAdmin || session.profile.roles.includes('vendeur')));
+  const settle = !(l.paySaid === 'paid' && !l.paidAt) || (!!session && isShopOwner(session));
   return (
     <li className={`ldf-srow k-${kind} ${l.paySaid === 'paid' ? 'gap' : ''}`}>
       <div className="ldf-sid">

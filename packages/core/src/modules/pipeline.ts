@@ -30,6 +30,7 @@ import {
   RDV_LIMITS,
   scoreLead,
   sellsService,
+  isShopOwner,
   SHOP_MANAGERS,
 } from '@pilotix/shared';
 import { z } from 'zod';
@@ -326,7 +327,7 @@ async function change(ctx: Ctx, id: number, ok: (r: any) => string | null, set: 
 
 const MOVED = 'Ce lead a déjà changé : la liste se met à jour';
 /** The boutique's owners (its admins, the seller): they settle a payment gap and see the money received. */
-const owner = (ctx: Ctx) => ctx.session.isAdmin || ctx.session.profile.roles.includes('vendeur');
+const owner = (ctx: Ctx) => isShopOwner(ctx.session);
 /** The person says they paid and nothing is marked: an open gap, only the owners close it (« Payé », or their own answer). */
 const GAP = 'La personne dit avoir payé : le propriétaire vérifie d’abord (« Payé » ou sa réponse)';
 const gapOpen = (r: any) => r.pay_said === 'paid' && !r.paid_at;
