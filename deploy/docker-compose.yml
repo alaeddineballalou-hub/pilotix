@@ -41,9 +41,10 @@ services:
     command: ["redis-server", "--appendonly", "yes"]
     volumes: [redisdata:/data]
 
+  # the website (the screens, the API, the webhooks' doors). The background jobs run in « worker » below (ledger S-11e2).
   server:
     <<: *logs
-    build:
+    build: &server-build
       context: ..
       dockerfile: apps/server/Dockerfile
       # S-15d: the version that goes live (its git sha, from deploy/install.sh), kept inside the image: a restart without a
@@ -51,8 +52,11 @@ services:
       args:
         APP_VERSION: ${APP_VERSION:-}
     restart: unless-stopped
-    environment:
+    environment: &server-env
       NODE_ENV: production
+      # what this box runs: the website only. Going back to one box without an update: SERVER_ROLE=all in deploy/.env, then
+      # « docker compose … up -d server worker » (the jobs run here again and the worker rests: never both)
+      PROCESS_ROLE: ${SERVER_ROLE:-web}
       PORT: "3000"
       DATABASE_URL: postgres://pilotix:${POSTGRES_PASSWORD}@postgres:5432/pilotix
       REDIS_URL: redis://redis:6379
@@ -107,6 +111,29 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
+
+  # the background jobs (courier sync, planned posts, reminders, the night's work, received messages: apps/server/src/jobs.ts,
+  # hookqueue.ts) in a box of their own: a heavy one never slows the agents' screens. The server's image and settings, no
+  # door open. The database steps are the server's alone: this box waits until the site answers (steps done), then starts.
+  # 30 s to finish the jobs under way when it stops (deploy/install.sh stops it first, while the site still runs).
+  worker:
+    <<: *logs
+    build: *server-build
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    command: ["node", "apps/server/dist/main.js"]
+    environment:
+      <<: *server-env
+      PROCESS_ROLE: worker
+      SERVER_ROLE: ${SERVER_ROLE:-web}
+      WORKER_WAITS_FOR: http://server:3000/api/health
+    # the same as the server's (the night copy sent off the server, the planned posts' videos, AI Spy's door)
+    volumes: ["/opt/pilotix-backups:/backups:ro", "media:/data/media", "spysock:/run/spy:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+      server: { condition: service_started }
 
   web:
     <<: *logs

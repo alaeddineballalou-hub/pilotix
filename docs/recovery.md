@@ -100,9 +100,9 @@ Who decides: the owner. Write down the time the problem started (the RPO is meas
 3. **The secrets key**: put the `DATA_KEY=…` line of `pilotix-keys` (and `DATA_KEY_OLD=…` when it is there: a change of the key was going on, [secrets.md](secrets.md) §1.5) into the new `deploy/.env`. Without it the couriers'
    keys, Meta tokens and other saved secrets in the copy cannot be read (they must then be typed again).
 4. **Restore** (the app stopped, the database empty):
-   `docker compose -f deploy/docker-compose.yml --env-file deploy/.env stop server`
+   `docker compose -f deploy/docker-compose.yml --env-file deploy/.env stop worker server`
    `gunzip -c pilotix-YYYY-MM-DD.sql.gz | docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T postgres psql -U pilotix -v ON_ERROR_STOP=1 pilotix`
-   then `… start server`: it runs the database steps added since the copy by itself (`migrate.js` at start).
+   then `… start server worker`: the server runs the database steps added since the copy by itself (`migrate.js` at start).
 5. **Point the site at it**: Cloudflare › DNS: `pilotix.online` (and `direct.`, `go.`) to the new address; GitHub ›
    Settings › Secrets: `DEPLOY_HOST`; the shops' own domains follow by themselves (Caddy asks for their certificates).
 6. **Check**: `https://pilotix.online/api/health`; log in; control room › Doctor all green; Doctor › Tâches shows the

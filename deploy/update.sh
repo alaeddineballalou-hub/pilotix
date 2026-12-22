@@ -60,7 +60,7 @@ if [ "$MODE" = secrets ]; then
   done
   if [ "$changed" = 1 ]; then
     echo "==> The server takes the new secret (it restarts, a few seconds)"
-    $C up -d --no-build server
+    $C up -d --no-build server worker
   fi
   exit 0
 fi
@@ -84,6 +84,16 @@ else
   git reset -q --hard origin/main
 fi
 git log -1 --format='    %h %s'
+# going back to a version of before the worker's box (ledger S-11e2): its server runs the jobs itself, and Docker would keep
+# the old box running beside it (the jobs twice, with two versions): taken away here (it holds no data)
+if ! grep -q '^  worker:' deploy/docker-compose.yml; then
+  OLD=$(docker ps -aq --filter label=com.docker.compose.project=pilotix --filter label=com.docker.compose.service=worker)
+  if [ -n "$OLD" ]; then
+    echo "    this version has no worker box: the old one is taken away"
+    # shellcheck disable=SC2086
+    docker rm -f $OLD >/dev/null
+  fi
+fi
 
 # the new version is built while the old one keeps running; the switch itself takes a few seconds. install.sh keeps
 # this version (it never pulls a later push)

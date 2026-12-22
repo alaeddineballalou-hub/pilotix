@@ -35,6 +35,7 @@ import { startSecretBox } from './secretbox';
 import { guardRequests, shieldGate, startShields } from './shields';
 import { guardTrap, journalWriter, trapAlarm } from './trap';
 import { startWorkerWatch, stopWorkerWatch } from './watchers';
+import { waitForSite } from './workerwait';
 import { keepZrShared, stopZrShared } from './zrshare';
 
 /**
@@ -73,6 +74,14 @@ class WorkerModule {}
 /** S-11a: PROCESS_ROLE=worker — the same code with the jobs only (the queue lives in Redis: REDIS_URL is needed). */
 async function bootstrapWorker() {
   if (!config.redisUrl) throw new Error('PROCESS_ROLE=worker needs REDIS_URL (the jobs are planned and taken from Redis)');
+  if (config.serverRole === 'all') {
+    // SERVER_ROLE=all: the server's box runs the jobs (one box again, no update needed); this one stays up and does nothing
+    new Logger('Pilotix').log('Worker at rest (SERVER_ROLE=all: the background jobs run in the server)');
+    setInterval(() => undefined, 3_600_000);
+    return;
+  }
+  // the database steps are the server's: no job before they are done
+  await waitForSite(config.workerWaitsFor, (m) => new Logger('Pilotix').log(m));
   startSecretBox(process.env.DATA_KEY, process.env.DATA_KEY_OLD);
   const logger = new DoctorLogger();
   logger.setLogLevels(['error', 'warn', 'log']);

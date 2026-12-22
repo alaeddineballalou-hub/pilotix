@@ -7,8 +7,8 @@
  *
  * The same code in both processes, one switch (ROADMAP Systems track, idea 11). Going back = `PROCESS_ROLE` unset.
  * S-11b (apps/server/src/liverelay.ts, doctor.ts › doctorView): a job's live updates (`CoreService.emitLive`) reach the
- * website's screens through Redis, and each process's Doctor judges from both (the jobs from the worker). Going live
- * with two processes also needs `deploy/docker-compose.yml` (the owner's yes).
+ * website's screens through Redis, and each process's Doctor judges from both (the jobs from the worker).
+ * S-11e2: `deploy/docker-compose.yml` runs both: `server` (web) and `worker`. Back to one: `SERVER_ROLE=all` in deploy/.env.
  */
 export type ProcessRole = 'all' | 'web' | 'worker';
 

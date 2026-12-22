@@ -145,8 +145,9 @@ echo "==> Building and starting (the first time takes 5-10 minutes)"
 # S-15d: the version that goes live (its git sha): the server tags each error with it (Doctor › 30 days)
 export APP_VERSION="$(git -C "$DIR" rev-parse --short=12 HEAD 2>/dev/null || true)"
 C="docker compose -f deploy/docker-compose.yml --env-file deploy/.env"
-# the server's own lines, safe for a public log: only what matters, cut short, no e-mails, no phone or long numbers
-safe_log() { $C logs --no-color --tail "${1:-300}" server 2>&1 | grep -av -E '^\s*$|RouterExplorer|RoutesResolver|InstanceLoader' | tail -n "${2:-25}" | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g; s/[0-9]{7,}/#######/g' | cut -c1-260 | sed 's/^/    | /' || true; }
+# a box's own lines (the server's, or the one named third), safe for a public log: only what matters, cut short, no e-mails,
+# no phone or long numbers
+safe_log() { $C logs --no-color --tail "${1:-300}" "${3:-server}" 2>&1 | grep -av -E '^\s*$|RouterExplorer|RoutesResolver|InstanceLoader' | tail -n "${2:-25}" | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g; s/[0-9]{7,}/#######/g' | cut -c1-260 | sed 's/^/    | /' || true; }
 # what the database is doing right now (a long move of the shops' data shows here), without any data in it
 db_now() { $C exec -T postgres psql -U pilotix -d pilotix -tAc "SELECT coalesce(string_agg(round(extract(epoch FROM now() - query_start))::text || ' s: ' || left(regexp_replace(query, '[0-9]{4,}|''[^'']*''', '…', 'g'), 90), ' / '), 'idle') FROM pg_stat_activity WHERE datname = 'pilotix' AND state = 'active' AND pid <> pg_backend_pid()" 2>/dev/null | cut -c1-400 || true; }
 echo "    before the switch: server $($C ps --format '{{.State}} {{.Status}}' server 2>/dev/null | head -1)"
@@ -157,9 +158,14 @@ RUNNING=$($C exec -T postgres psql -U pilotix -d pilotix -tAc "SELECT count(*) F
 if [ "${RUNNING:-0}" -gt 0 ]; then
   echo "    a migration is running: the new images are built, the server is not restarted until it ends"
   $C build
-  $C up -d --no-recreate
+  # (never the worker: beside a server of before S-11e2, which runs the jobs itself, they would run twice)
+  $C up -d --no-recreate postgres redis server web
 else
-  $C up -d --build
+  $C build
+  # the background jobs stop first, while the site still runs: they end what they do (30 s at most) and none works during
+  # the database steps; the new worker waits for the new site by itself
+  $C stop worker >/dev/null 2>&1 || true
+  $C up -d
 fi
 # asked with node to 127.0.0.1 (busybox wget to « localhost » may try IPv6, where the server does not listen: it never
 # answered, so this waited the full 3 minutes on every update)
@@ -184,6 +190,20 @@ else
   echo "Server: NOT ANSWERING on the server itself (see: $C logs --tail 80 server)"
   safe_log 2000 40
 fi
+
+# the background jobs' box, in one line the Deploy button reads too
+WORKER=no
+for i in $(seq 1 20); do
+  WLOG=$($C logs --no-color --tail 300 worker 2>/dev/null || true)
+  case "$WLOG" in *"Worker ready"*) WORKER=yes ;; *"Worker at rest"*) WORKER=rest ;; esac
+  [ "$WORKER" = no ] || break
+  sleep 3
+done
+case "$WORKER" in
+  yes) echo "Worker: OK (the background jobs run in their own box)" ;;
+  rest) echo "Worker: OFF (SERVER_ROLE=all in deploy/.env: the background jobs run in the server)" ;;
+  *) echo "Worker: NOT STARTED: no background job runs (see: $C logs --tail 80 worker)"; safe_log 300 30 worker ;;
+esac
 
 # AI Spy's browser box, its spy reader and its spy guard: started only once the site runs, so their first download
 # (about 1.2 GB, once) or a failure never stops an update; kept only on a sealed network (deploy/spybox-start.sh: one

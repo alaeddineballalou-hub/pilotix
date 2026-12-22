@@ -204,6 +204,9 @@ jobs:
         run: |
           grep -h '^Server:' "$RUNNER_TEMP/update.log" || echo "No « Server: » line in the update (an older install.sh)"
           grep -q '^Server: OK' "$RUNNER_TEMP/update.log"
+          # the background jobs' own box (S-11e2): not started = no courier sync, no reminder: red
+          grep -h '^Worker:' "$RUNNER_TEMP/update.log" || echo "No « Worker: » line in the update (an older install.sh)"
+          ! grep -q '^Worker: NOT STARTED' "$RUNNER_TEMP/update.log"
 
       # AI Spy's browser box (started after the site: it never stops an update): its line as a note, a warning when it
       # did not start (AI Spy then reads pages without it)

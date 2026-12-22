@@ -75,8 +75,8 @@ lint script.**
 All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
 
 - Without `REDIS_URL` the jobs are off, and `POST /api/hooks/cron?key=` triggers them from outside.
-- `PROCESS_ROLE` (S-11a, `@pilotix/core › processrole.ts`): unset = `all`, the website and the jobs in one process (the
-  live server today); `web` = the website only (its Doctor still reads the backlog); `worker` = the jobs only, no HTTP
+- `PROCESS_ROLE` (S-11a, `@pilotix/core › processrole.ts`): unset = `all`, the website and the jobs in one process (local,
+  CI, and the live server until S-11e2 is deployed); `web` = the website only (its Doctor still reads the backlog); `worker` = the jobs only, no HTTP
   port (`main.ts › bootstrapWorker`, Doctor key `pilotix:doctor:worker`). Any other word stops the start.
 - The two processes as one (S-11b, `liverelay.ts`, `doctor.ts › doctorView`): the worker publishes every live update on
   Redis `pilotix:live` and the website gives it to its screens (Socket.IO); each Doctor reads the other's copy (the
@@ -85,8 +85,13 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   The worker's copy also carries its last watch (robot, outside and data checks), shown by the website's Doctor; the
   screens' errors and the early warnings are judged from both. Known limits: a « Résolu » while the worker is stopped
   waits 2 s and its old lines show again until it is back; a Redis cut on the website hides the worker's job lines
-  (« Redis » is red then). Tested with two processes in `scripts/split-test.mjs`. Live with two processes only after `deploy/docker-compose.yml`
-  runs a worker (the owner's yes).
+  (« Redis » is red then). Tested with two processes in `scripts/split-test.mjs`. Live: `deploy/docker-compose.yml`
+  › `server` and `worker` (S-11e2).
+- The two boxes (S-11e2): `worker` has the server's image and settings and no port; it waits for `/api/health` (the
+  database steps are the server's, `workerwait.ts`). An update stops it first; « Worker: OK / OFF / NOT STARTED » in the
+  update's log. Back to one box without an update: `SERVER_ROLE=all` in `deploy/.env`, then `docker compose … up -d server
+  worker` (the worker rests). Going back to an older version: `update.sh` takes the worker's box away. Tested with real
+  containers in `scripts/workerbox-test.sh`.
 - ZR's limits and a silent worker (S-11e1): with two processes, both take their ZR turns from the same buckets in Redis
   (`zrshare.ts`, `pilotix:zr:*`; ZR counts the server's address as one), alone in memory while Redis is away; the red
   alerts, sent by the worker, leave from the website once the worker is silent for 20 minutes (`watchers.ts ›

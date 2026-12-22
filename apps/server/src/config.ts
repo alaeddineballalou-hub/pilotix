@@ -65,6 +65,13 @@ export const config = {
    * as before), `web` (the website only) or `worker` (the background jobs only, no HTTP port; needs REDIS_URL).
    */
   processRole: processRole(process.env.PROCESS_ROLE),
+  /**
+   * S-11e2, read by the worker only: what the server's box runs (SERVER_ROLE, deploy/docker-compose.yml). `all`: it runs the
+   * jobs itself, so the worker rests (never the jobs twice).
+   */
+  serverRole: processRole(process.env.SERVER_ROLE || 'web'),
+  /** S-11e2: the worker starts once this address answers: the server has then done the database steps (empty: at once) */
+  workerWaitsFor: (process.env.WORKER_WAITS_FOR || '').trim(),
   jwtSecret: (() => {
     const s = need('JWT_SECRET', 'dev-only-secret-change-me-0123456789abcdef');
     if (prod && s.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');
