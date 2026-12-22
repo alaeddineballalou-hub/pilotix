@@ -898,6 +898,10 @@
   "S-11c2": {
    "hash": "0de8fde7556c",
    "words": "Courier and SMS updates are saved first too, then handled, tried again if they fail"
+  },
+  "P2-07b": {
+   "hash": "16e031c13f39",
+   "words": "One test that follows an exchange: new piece out, old piece back, ticket closed"
   }
  },
  "decisions": {
@@ -1068,6 +1072,10 @@
   "D42": {
    "hash": "0bc959b40885",
    "words": "The plan had stopped: every task left waited for Phase 1. You chose A: you answer D38 and D39 and say « push P1-01b » and « push P1-07c2b » in a Claude chat on your PC; Phase 2 starts after."
+  },
+  "D43": {
+   "hash": "ae394eda6ccc",
+   "words": "When a customer asks Dellal « ch7al tawsil ? », Dellal gives the shop's general delivery price for the wilaya, but the order it then makes uses the product's real price, which can be higher (a heavy product, or one with its own price grid). Customers would hear a different, sometimes higher, price than today, so only you can choose. A: once the product is known, Dellal says the same price as the order (before that, « à partir de … »), so no surprise at the door; B: keep it as it is. Task P2-04 waits for this answer."
   }
  }
 }
