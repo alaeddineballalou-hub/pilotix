@@ -216,7 +216,7 @@ test('an order one of the agency’s agents has open: its chief and its chefs d�
 });
 
 // « + Montage » was missing in the agency's Confirmation (22 Dec 2026): « catalog.montage » was refused there
-test('an agency agent puts the montage on an order given to him, one seller or all of them, and never changes the shop’s montage', async () => {
+test('an agency agent puts the montage on an order given to him, and never changes the shop’s montage', async () => {
   const { t, p } = await server();
   const shop = await store(t, p, 'Boutique Montage', 'karim@montage.dz');
   const other = await store(t, p, 'Boutique Autre', 'karim@autre.dz');
@@ -253,6 +253,10 @@ test('an agency agent puts the montage on an order given to him, one seller or a
   const items = [...cur.items.map((i: any) => ({ productId: i.productId, variantId: i.variantId, qty: i.qty, unitPrice: i.unitPrice })), { productId: m.productId, variantId: m.variantId, qty: 1, unitPrice: 1000, forProductId: shop.products.VELO }];
   const saved: any = await call('orders.update', raniaC, { id: o.id, items });
   assert.equal(saved.subtotal, 10000);
+  // the order form's delivery price with the montage in the cart; another product stays refused
+  const quote = (list: any[]) => call('orders.quote', raniaC, { wilayaId: 31, items: list.map((i) => ({ productId: i.productId, variantId: i.variantId, qty: 1 })) });
+  await quote(items);
+  await assert.rejects(quote([...items, { productId: shop.products.POUS, variantId: null }]), /pas confié/);
   // a montage line opens no other product: neither what it mounts nor what it is
   const pous = { productId: shop.products.POUS, variantId: null, qty: 1 };
   await assert.rejects(call('orders.update', raniaC, { id: o.id, items: [...items.slice(0, 1), { ...pous, forProductId: shop.products.VELO }] }), /doit être le service/);

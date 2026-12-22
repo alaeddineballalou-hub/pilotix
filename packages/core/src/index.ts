@@ -7,6 +7,7 @@ import { tellAgency } from './modules/agencybell';
 import { sellerCall } from './modules/agencywork';
 import { boutiqueCall } from './modules/boutiquework';
 import { stopAgentPlan } from './modules/planledger';
+import { MONTAGE_SKU } from './modules/montage';
 import { requireAssignedProducts, seesPurchaseCosts, withoutPurchaseCosts } from './modules/productscope';
 import { can, rightsGate } from './modules/rights';
 import { READY_TOUCH, syncReadiness } from './modules/readiness';
@@ -84,9 +85,14 @@ const run = async (ctx: Ctx, name: string, input: unknown) => {
     await agencyGate(n, c, i);
     // Utilisateurs › Rôles: the pages, tabs and buttons the person's role was left (or given)
     await rightsGate(n, c, i);
-    if (['orders.quote', 'orders.create', 'orders.update'].includes(n) && i.items?.length)
+    if (['orders.create', 'orders.update'].includes(n) && i.items?.length)
       // a « Montage » line counts as the product it mounts (priceItems refuses anything but the Montage service there)
       await requireAssignedProducts(c, i.items.map((l: any) => l.forProductId ?? l.productId));
+    // the order form's price check has only products (no « for »): its Montage line, the shop's one service, is nobody's product
+    if (n === 'orders.quote' && i.items?.length) {
+      const service = (await c.db.query('SELECT id FROM products WHERE is_service AND sku = $1', [MONTAGE_SKU])).map((r: any) => Number(r.id));
+      await requireAssignedProducts(c, i.items.map((l: any) => l.productId).filter((p: number) => !service.includes(p)));
+    }
   });
   // Produits › « Prêt »: a change that can make a product ready (or not) puts every product back where it belongs
   if (READY_TOUCH.has(name)) await syncReadiness(ctx);
