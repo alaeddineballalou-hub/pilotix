@@ -1,6 +1,6 @@
 // Control room › Doctor: the health of the Pilotix server — machine, database, background jobs, errors in the code,
 // shops that went silent, settings. Looks again every 15 seconds and when you come back to the page (no button). In the preview (no server) it shows an example.
-import type { DbWeek, DoctorCut, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
+import type { DbWeek, DoctorCut, DoctorFailedJob, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
 import { doctorScore, doctorSort, errorForClaude, roadTone } from '@pilotix/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -178,7 +178,24 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
               ))}
             </tbody>
           </table>
+          {!!r.queues?.length && (
+            <>
+              <h4 className="dr-sub">{t('doctor.queues.title')}</h4>
+              <ul className="dr-queues">
+                {r.queues.map((q) => (
+                  <li key={q.name}>
+                    <b>{t(`doctor.queues.${q.name}`)}</b>
+                    <small className="muted">
+                      {t('doctor.queues.line', { waiting: n(q.waiting), active: n(q.active), delayed: n(q.delayed) })}
+                      {!!q.oldestWaitMs && q.oldestWaitMs >= 60_000 && ` · ${t('doctor.queues.oldest', { time: dur(q.oldestWaitMs) })}`}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </Card>
+        {r.failedJobs && <FailedJobs list={r.failedJobs} />}
         <Card title={t('doctor.errs.title')} badge={r.errors.length ? <span className="pp-count bad">{r.errors.length}</span> : undefined}>
           {r.errors.length ? (
             <ul className="dr-errs">
@@ -255,6 +272,43 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
         )}
       </div>
     </div>
+  );
+}
+
+/** S-11d: the background jobs that failed in the last 7 days: which job, which shop, why, how many tries. */
+function FailedJobs({ list }: { list: DoctorFailedJob[] }) {
+  const { t } = useTranslation();
+  // still failing: not worked again since (a received message given up never does)
+  const open = list.filter((f) => !f.okAt).length;
+  return (
+    <Card title={t('doctor.failed.title')} badge={open ? <span className="pp-count bad">{open}</span> : undefined}>
+      {list.length ? (
+        <ul className="dr-errs">
+          {list.map((f, i) => (
+            <li key={i}>
+              <span className={`dr-x ${f.okAt ? 'dr-warn' : ''}`}>× {n(f.count)}</span>
+              <div>
+                <div className="dr-src">
+                  {t(`doctor.job.${f.name}`, { defaultValue: f.name })} · {f.shop ?? t('doctor.failed.whole')}
+                </div>
+                <code>{f.why || '—'}</code>
+                <div className="muted small">
+                  {t(f.name.startsWith('hook-') ? 'doctor.failed.tries' : 'doctor.failed.inRow', { n: n(f.tries) })}
+                  {f.count > 1 && ` · ${t('doctor.failed.first')} ${shortWhen(f.firstAt)}`}
+                  {f.okAt && ` · ${t('doctor.failed.okSince', { when: shortWhen(f.okAt) })}`}
+                </div>
+              </div>
+              <small className="muted">{shortWhen(f.lastAt)}</small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">
+          <Icon name="checkcircle" /> {t('doctor.failed.none')}
+        </p>
+      )}
+      <p className="muted small">{t('doctor.failed.help')}</p>
+    </Card>
   );
 }
 
@@ -570,6 +624,18 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
       job('spy-scan', 60 * 60_000, 'ok', 31),
       job('meta-sync', 86_400_000, 'ok', 600),
       job('turnstile-sync', 30 * 60_000, 'ok', 12),
+    ],
+    // S-11d: the failed jobs kept 7 days, and the queues (an example)
+    failedJobs: [
+      { name: 'courier-sync', shop: 'boutique-amine', why: 'Connection timeout (api.zrexpress.app)', tries: 4, count: 28, firstAt: ago(26 * 60), lastAt: ago(3), okAt: null },
+      { name: 'hook-incoming', shop: 'maison-sara', why: '1 not done: connect ECONNREFUSED 127.0.0.1:5432', tries: 10, count: 1, firstAt: ago(5 * 60), lastAt: ago(5 * 60), okAt: null },
+      { name: 'sheets-sync', shop: 'maison-sara', why: 'Google Sheets: 503 Service Unavailable', tries: 2, count: 2, firstAt: ago(31 * 60), lastAt: ago(30 * 60), okAt: ago(30 * 60 - 2) },
+    ],
+    queues: [
+      { name: 'jobs', waiting: 2, active: 3, delayed: 31, oldestWaitMs: 4000 },
+      { name: 'hooks', waiting: 0, active: 1, delayed: 0, oldestWaitMs: null },
+      { name: 'couriers', waiting: 0, active: 0, delayed: 1, oldestWaitMs: null },
+      { name: 'answers', waiting: 0, active: 2, delayed: 1, oldestWaitMs: null },
     ],
     robot: {
       at: ago(4),

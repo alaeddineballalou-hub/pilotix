@@ -4,6 +4,8 @@ import { type Job, type JobsOptions, Queue, Worker } from 'bullmq';
 import IORedis, { type RedisOptions } from 'ioredis';
 import { config } from './config';
 import { CoreService, intake, ShopRef } from './core.service';
+import { doctorState, setHookProbe } from './doctor';
+import { oldestWait } from './queuewait';
 
 /**
  * S-11c: what Meta, TikTok, the couriers and the SMS gateway send (messages, comments, lead forms, statuses…) is saved in
@@ -110,6 +112,20 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
     this.couriers = new Queue<HookJob>(COURIER_QUEUE, { connection: save });
     this.answers = new Queue<AnswerJob>(ANSWER_QUEUE, { connection: save });
     for (const q of [this.hooks, this.couriers, this.answers]) q.on('error', (e) => this.away(e.message));
+    // S-11d: the Doctor shows each queue's backlog (in the website too: it reads the same queues)
+    const read = [
+      ['hooks', this.hooks],
+      ['couriers', this.couriers],
+      ['answers', this.answers],
+    ] as const;
+    setHookProbe(() =>
+      Promise.all(
+        read.map(async ([name, q]) => {
+          const c = await q.getJobCounts('waiting', 'active', 'delayed');
+          return { name, waiting: c.waiting ?? 0, active: c.active ?? 0, delayed: c.delayed ?? 0, oldestWaitMs: c.waiting ? await oldestWait(q, doctorState.startedAt) : null };
+        }),
+      ),
+    );
     if (!works) return;
     const take = open({ maxRetriesPerRequest: null });
     this.workers = [
@@ -123,13 +139,24 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
     for (const w of this.workers) {
       w.on('error', (e) => this.away(e.message));
       w.on('failed', (job, e) => {
-        if (!job) return this.log.error(`${w.name}: ${e.message}`);
+        if (!job) {
+          doctorState.hookFailed(w.name === ANSWER_QUEUE ? 'answer' : w.name === COURIER_QUEUE ? 'courier' : 'message', null, e.message, 1);
+          return this.log.error(`${w.name}: ${e.message}`);
+        }
         const last = job.attemptsMade >= (job.opts.attempts ?? 1) || !!job.finishedOn;
         const what = `[shop ${job.data.shop}] ${w.name !== ANSWER_QUEUE ? (job.data as HookJob).kind : `answer in conversation ${(job.data as AnswerJob).conv}`}`;
+        if (last) void this.givenUp(w.name === ANSWER_QUEUE ? 'answer' : (job.data as HookJob).kind, job.data.shop, e.message, job.attemptsMade);
         if (last) this.log.error(`${what} given up after ${job.attemptsMade} tries: ${e.message}`);
         else this.log.warn(`${what}: ${e.message} (try ${job.attemptsMade}, again soon)`);
       });
     }
+  }
+
+  /** S-11d: kept in the Doctor with its shop, its reason and its tries. */
+  private async givenUp(kind: HookKind | 'answer', shop: number, why: string, tries: number) {
+    // the number is enough when the shop cannot be read (the database away)
+    const slug = await this.core.shop({ id: shop }).then((r) => r?.shop.slug, () => null);
+    doctorState.hookFailed(kind, slug ?? `shop-${shop}`, why, tries);
   }
 
   /** One line a minute while Redis is away. */
@@ -140,6 +167,7 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    setHookProbe(null);
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([Promise.all(this.workers.map((w) => w.close())), new Promise((r) => (timer = setTimeout(r, STOP_MS)))]).catch(() => null);
     clearTimeout(timer);
@@ -192,7 +220,12 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
     for (const j of jobs) {
       const go = () =>
         void this.work(j, { again: false, last: true })
-          .then((left) => left.forEach((x) => this.log.warn(`[shop ${j.shop}] ${j.kind} lost: ${x.why}`)))
+          .then((left) =>
+            left.forEach((x) => {
+              this.log.warn(`[shop ${j.shop}] ${j.kind} lost: ${x.why}`);
+              void this.givenUp(j.kind, j.shop, x.why, 1);
+            }),
+          )
           .catch((e: any) => this.log.warn(`[shop ${j.shop}] ${j.kind}: ${e?.message ?? e}`));
       const wait = HOOK_WAIT_MS[j.kind];
       if (wait) setTimeout(go, wait);

@@ -100,6 +100,30 @@ step('only what failed is tried again; a refusal is not');
   await d.onModuleDestroy();
 }
 
+step('a message given up is kept in the Doctor: its shop, why, its tries (S-11d)');
+{
+  const doc = require(join(ROOT, 'apps/server/dist/doctor.js'));
+  const c = fakeCore({ 'ads.issue': () => { throw new Error('database away for 0661234567'); } });
+  const d = desk(c);
+  const q = new Queue(HOOK_QUEUE, { connection: r1 });
+  await q.add('adIssues', { shop: 7, kind: 'adIssues', list: [{ objectId: 'z' }] }, { attempts: 3, backoff: { type: 'exponential', delay: 100 }, removeOnFail: true });
+  const mine = () => doc.doctorState.failedList().find((f) => f.name === 'hook-ad-issues');
+  await until(mine);
+  const f = mine();
+  check(f?.shop === 'fake' && f.tries === 3 && f.count === 1 && f.why.includes('database away'), 'once, after its last try, with its shop, reason and tries', f);
+  check(!JSON.stringify(f).includes('0661234567'), 'without the phone number', f);
+  await d.onModuleDestroy();
+  // a website that only saves reads the backlog too
+  const w = desk(c, false);
+  await w.take(hookJobs(c.ref, { statuses: [{ id: 'later' }] }));
+  const { hooks } = await doc.readQueues();
+  check(hooks.map((x) => x.name).join() === 'hooks,couriers,answers' && hooks[0].waiting === 1 && hooks[0].oldestWaitMs >= 0 && hooks[1].waiting === 0 && hooks[1].oldestWaitMs === null, 'each queue’s backlog, read by the website', hooks);
+  await q.drain();
+  await w.onModuleDestroy();
+  check((await doc.readQueues()).hooks.length === 0, 'stopped: no queue read any more');
+  await q.close();
+}
+
 step('a customer’s messages keep their order; one answer for the newest');
 {
   let away = 1;

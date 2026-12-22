@@ -164,7 +164,7 @@ jobs:
         run: node scripts/password-mails-test.mjs
       - name: The security exam's score in Doctor — read from GitHub at most every 30 min, red only for 2 nights in a row (P1-03f)
         run: node scripts/security-score-test.mjs
-      - name: The Doctor's job backlog, failed jobs per day and courier sync delay (S-15c)
+      - name: The Doctor's job backlog, failed jobs (per day, and each one kept with its reason) and courier sync delay (S-15c, S-11d)
         run: node scripts/jobhealth-test.mjs
       - name: The Doctor's 30-day error history, the version live, new and come-back errors (S-15d)
         run: node scripts/errorhistory-test.mjs

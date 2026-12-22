@@ -69,6 +69,34 @@ export interface DoctorJob {
   fails: number;
 }
 
+/** S-11d: a background job that failed, kept 7 days: which job, which shop, why, how many tries. */
+export interface DoctorFailedJob {
+  /** a timer job (`courier-sync`…) or a received message's work (`hook-incoming`…, given up after its tries) */
+  name: string;
+  /** null: the whole job, not one shop's part of it */
+  shop: string | null;
+  /** the error, without phones or e-mails */
+  why: string;
+  /** a timer job: failures in a row at the last one; a received message: the tries made before it was given up */
+  tries: number;
+  /** how many times this same failure was seen */
+  count: number;
+  firstAt: string;
+  lastAt: string;
+  /** the same job worked again (for this shop) since; null: not yet. A received message given up is never tried again */
+  okAt: string | null;
+}
+
+/** S-11d: one queue's jobs right now. */
+export interface DoctorQueue {
+  name: 'jobs' | 'hooks' | 'couriers' | 'answers';
+  waiting: number;
+  active: number;
+  delayed: number;
+  /** how long the oldest waiting job has waited (ms; null: none waiting) */
+  oldestWaitMs: number | null;
+}
+
 export interface DoctorError {
   /** last time seen */
   at: string;
@@ -333,6 +361,10 @@ export interface ServerDoctorReport {
     dbWeek?: DbWeek;
   };
   jobs: DoctorJob[];
+  /** S-11d: the failed jobs of the last 7 days, the newest first (at most 100) */
+  failedJobs?: DoctorFailedJob[];
+  /** S-11d: each queue's backlog (absent: no Redis) */
+  queues?: DoctorQueue[];
   errors: DoctorError[];
   /** S-15d: the error groups of the last 30 days, the new and come-back ones first (at most 100) */
   history?: DoctorErrorGroup[];

@@ -9,7 +9,7 @@
 // What it keeps lives in memory and is written to Redis every minute and when the server stops (keepDoctor below), so
 // an update or a restart keeps the last 24 h of errors and the jobs' last runs (ledger S-15a).
 import { ConsoleLogger } from '@nestjs/common';
-import { billDoctorItem, browserSampleOk, dbWeek, DoctorAction, DoctorError, DoctorErrorGroup, DoctorErrorSample, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
+import { billDoctorItem, browserSampleOk, dbWeek, DoctorAction, DoctorError, DoctorErrorGroup, DoctorErrorSample, DoctorFailedJob, DoctorQueue, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
 import IORedis from 'ioredis';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -83,6 +83,19 @@ export interface CourierSeen {
   lastError: string | null;
 }
 
+/** S-11d: a background job that failed, kept KEEP_FAILED days (`job|shop|error`: the same failure is one line). */
+export interface FailedSeen {
+  name: string;
+  shop: string | null;
+  why: string;
+  tries: number;
+  count: number;
+  firstAt: number;
+  lastAt: number;
+  /** its next good run (a timer job only) */
+  okAt: number | null;
+}
+
 /** What is written to Redis: the error groups with their times, and each job's last runs. */
 export interface DoctorSnapshot {
   v: 1;
@@ -95,6 +108,8 @@ export interface DoctorSnapshot {
   streaks?: [string, number][];
   /** S-15c: each shop's delivery companies (`shop|company`) */
   couriers?: [string, CourierSeen][];
+  /** S-11d (absent in a copy written before): the failed jobs of the last 7 days */
+  failed?: FailedSeen[];
   /** S-15d (absent in a copy written before): the error groups of the last 30 days */
   history?: [string, Hist][];
   /** S-15d: each version the server ran, and when it first started it */
@@ -164,10 +179,15 @@ const histKeyOf = (level: string, source: string, message: string) => `${level}|
 const FAIL_DAYS = 8;
 const MAX_STREAKS = 2000;
 const MAX_COURIERS = 3000;
+/** S-11d: failed jobs kept this long (like the webhooks' own failed jobs in Redis), this many lines at most */
+const KEEP_FAILED = 7 * D;
+const MAX_FAILED = 300;
 
 const MAX_GROUPS = 400;
 const MAX_TIMES = 500;
 const keyOf = (s: Pick<Seen, 'level' | 'source' | 'shop' | 'message'>) => `${s.level}|${s.source}|${s.shop ?? ''}|${s.message.replace(/\d+/g, '#').slice(0, 160)}`;
+/** S-11d: the same job, the same shop, the same error (its numbers left out) = one line. */
+const failedKey = (f: Pick<FailedSeen, 'name' | 'shop' | 'why'>) => `${f.name}|${f.shop ?? ''}|${f.why.replace(/\d+/g, '#').slice(0, 160)}`;
 const numOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const isJobName = (s: string) => /^[a-z][a-z0-9-]{0,39}$/.test(s);
 /** A shop's slug as the jobs write it (`[slug]`); anything else is not kept. */
@@ -191,6 +211,9 @@ export const JOB_HEALTH = {
   courierBad: 60 * MIN,
 } as const;
 
+/** S-11d: a received message's work, given up (hookqueue.ts): `incoming` → `hook-incoming`, `adIssues` → `hook-ad-issues`. */
+export const hookJobName = (kind: string) => `hook-${kind.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+
 /** The queue's numbers the Doctor reads (jobs.ts gives them; null: no Redis or not read). */
 export interface JobBacklog {
   waiting: number;
@@ -199,10 +222,21 @@ export interface JobBacklog {
   /** how long the oldest waiting job has waited (ms; null: none waiting) */
   oldestWaitMs: number | null;
 }
+/** S-11d: the queues of the received messages (hookqueue.ts gives them; null: no Redis). */
+let hookProbe: (() => Promise<DoctorQueue[]>) | null = null;
+export function setHookProbe(fn: (() => Promise<DoctorQueue[]>) | null) {
+  hookProbe = fn;
+}
 let backlogProbe: (() => Promise<JobBacklog>) | null = null;
 /** jobs.ts: how the Doctor reads the queue (null: no queue). */
 export function setBacklogProbe(fn: (() => Promise<JobBacklog>) | null) {
   backlogProbe = fn;
+}
+
+/** Every queue's numbers now (backlog null: no Redis, or not read). */
+export async function readQueues(): Promise<{ backlog: JobBacklog | null; hooks: DoctorQueue[] }> {
+  const [backlog, hooks] = await Promise.all([backlogProbe ? backlogProbe().catch(() => null) : null, hookProbe ? hookProbe().catch(() => []) : []]);
+  return { backlog, hooks };
 }
 
 export class DoctorState {
@@ -215,6 +249,8 @@ export class DoctorState {
   private streaks = new Map<string, number>();
   /** S-15c: each shop's delivery companies, `shop|company` */
   private couriers = new Map<string, CourierSeen>();
+  /** S-11d: the failed jobs of the last 7 days */
+  private failedJobs = new Map<string, FailedSeen>();
   /** Goes up with every change: the keeper writes only when it moved. */
   changes = 0;
   /** S-11b: in the website's combined view, the worker's last watch (robot, outside, data checks) as its copy says */
@@ -387,6 +423,7 @@ export class DoctorState {
       fails: [...this.failDays.entries()].map(([d, m]) => [d, [...m.entries()]]),
       streaks: [...this.streaks.entries()],
       couriers: [...this.couriers.entries()].map(([k, c]) => [k, { ...c }]),
+      failed: this.failedList(now).map((f) => ({ ...f })),
       history: [...this.history.entries()].map(([k, h]) => [k, { ...h, shops: [...h.shops], people: [...h.people], ...(h.sample ? { sample: { ...h.sample, steps: [...h.sample.steps] } } : {}) }]),
       versions: [...this.versions.entries()],
       startedAt: this.startedAt,
@@ -469,6 +506,25 @@ export class DoctorState {
       if (firstSeenAt === null || lastSeenAt === null || now - lastSeenAt >= D) continue;
       this.couriers.set(e[0].slice(0, 200), { firstSeenAt, lastSeenAt, lastOkAt: numOrNull(o.lastOkAt), lastError: typeof o.lastError === 'string' ? o.lastError.slice(0, 200) : null });
     }
+    // S-11d: the same failure on both sides is one line: its times add up, the newest one speaks
+    for (const e of Array.isArray(s.failed) ? s.failed : []) {
+      if (!e || typeof e !== 'object' || typeof e.name !== 'string' || !isJobName(e.name) || typeof e.why !== 'string') continue;
+      const shop = typeof e.shop === 'string' && shopOk(e.shop) ? e.shop : null;
+      const firstAt = numOrNull(e.firstAt);
+      const lastAt = numOrNull(e.lastAt);
+      if (firstAt === null || lastAt === null || lastAt > now || now - lastAt >= KEEP_FAILED) continue;
+      const old: FailedSeen = { name: e.name, shop, why: maskPersonal(e.why).slice(0, 300), tries: Math.max(1, Math.floor(numOrNull(e.tries) ?? 1)), count: Math.max(1, Math.floor(numOrNull(e.count) ?? 1)), firstAt: Math.min(firstAt, lastAt), lastAt, okAt: numOrNull(e.okAt) };
+      const key = failedKey(old);
+      const cur = this.failedJobs.get(key);
+      if (!cur) {
+        this.failedJobs.set(key, old);
+        continue;
+      }
+      const last = cur.lastAt >= old.lastAt ? cur : old;
+      const okAt = Math.max(cur.okAt ?? 0, old.okAt ?? 0);
+      this.failedJobs.set(key, { ...last, count: cur.count + old.count, firstAt: Math.min(cur.firstAt, old.firstAt), okAt: okAt > last.lastAt ? okAt : null });
+    }
+    this.pruneFailed(now);
     // S-15d: the versions run before (the oldest start of each wins), then the 30-day error groups
     for (const e of Array.isArray(s.versions) ? s.versions : []) {
       if (!Array.isArray(e) || typeof e[0] !== 'string' || !e[0] || e[0].length > 40) continue;
@@ -584,14 +640,55 @@ export class DoctorState {
       j.lastError = (error ?? '').slice(0, 300);
     }
     this.jobs.set(name, j);
-    if (isJobName(name)) this.streak(name, ok, now);
+    if (isJobName(name)) {
+      this.streak(name, ok, now);
+      this.kept(name, null, ok, error, now);
+    }
     this.changes++;
   }
 
+  /** S-11d: the work of a received message given up after its tries: nothing works it again by itself. */
+  hookFailed(kind: string, shop: string | null, error: string, tries: number, now = Date.now()) {
+    const name = hookJobName(kind);
+    if (!isJobName(name)) return;
+    this.countFail(name, now);
+    this.keepFailed(name, shop && shopOk(shop) ? shop : null, error, tries, now);
+    this.changes++;
+  }
+
+  /** S-11d: a timer job's run (for a shop, or whole): a failure is kept with its reason, a good run says the earlier ones are over. */
+  private kept(name: string, shop: string | null, ok: boolean, error: string | undefined, now: number) {
+    if (!ok) return this.keepFailed(name, shop, error ?? '', this.streaks.get(shop ? `${name}|${shop}` : name) ?? 1, now);
+    for (const f of this.failedJobs.values()) if (f.name === name && f.shop === shop && f.okAt === null) f.okAt = now;
+  }
+
+  private keepFailed(name: string, shop: string | null, error: string, tries: number, now: number) {
+    const f: FailedSeen = { name, shop, why: maskPersonal(error).slice(0, 300), tries: Math.max(1, tries), count: 1, firstAt: now, lastAt: now, okAt: null };
+    const key = failedKey(f);
+    const cur = this.failedJobs.get(key);
+    this.failedJobs.set(key, cur ? { ...f, count: cur.count + 1, firstAt: cur.firstAt } : f);
+    if (this.failedJobs.size > MAX_FAILED) this.pruneFailed(now);
+  }
+
+  /** Too old: forgotten; too many: the ones not seen for the longest time go first. */
+  private pruneFailed(now: number) {
+    for (const [k, f] of this.failedJobs) if (now - f.lastAt >= KEEP_FAILED) this.failedJobs.delete(k);
+    if (this.failedJobs.size <= MAX_FAILED) return;
+    const byAge = [...this.failedJobs.entries()].sort((a, b) => a[1].lastAt - b[1].lastAt);
+    for (const [k] of byAge.slice(0, this.failedJobs.size - MAX_FAILED)) this.failedJobs.delete(k);
+  }
+
+  /** S-11d: the failed jobs of the last 7 days, the newest first. */
+  failedList(now = Date.now()): FailedSeen[] {
+    this.pruneFailed(now);
+    return [...this.failedJobs.values()].sort((a, b) => b.lastAt - a.lastAt || a.name.localeCompare(b.name));
+  }
+
   /** S-15c: one shop's run inside a job (jobs.ts: the job goes on for the other shops when one fails). */
-  jobShop(name: string, shop: string, ok: boolean, now = Date.now()) {
+  jobShop(name: string, shop: string, ok: boolean, now = Date.now(), error?: string) {
     if (!isJobName(name) || !shopOk(shop)) return;
     this.streak(`${name}|${shop}`, ok, now);
+    this.kept(name, shop, ok, error, now);
     this.changes++;
   }
 
@@ -601,8 +698,12 @@ export class DoctorState {
       return;
     }
     if (this.streaks.has(key) || this.streaks.size < MAX_STREAKS) this.streaks.set(key, (this.streaks.get(key) ?? 0) + 1);
+    this.countFail(key.split('|')[0], now);
+  }
+
+  /** One more failure in the Algiers day. */
+  private countFail(job: string, now: number) {
     const day = apiDayOf(now);
-    const job = key.split('|')[0];
     const m = this.failDays.get(day) ?? new Map<string, number>();
     m.set(job, (m.get(job) ?? 0) + 1);
     this.failDays.set(day, m);
@@ -685,13 +786,15 @@ export class DoctorState {
   }
 
   /** S-15c: the three checks (queue backlog, failed jobs per day, courier sync delay). */
-  healthItems(backlog: JobBacklog | null, now = Date.now()): DoctorItem[] {
+  healthItems(backlog: JobBacklog | null, now = Date.now(), hooks: DoctorQueue[] = []): DoctorItem[] {
     const items: DoctorItem[] = [];
     const T = JOB_HEALTH;
     if (backlog) {
-      const wait = backlog.oldestWaitMs ?? 0;
+      // S-11d: the received messages' queues count by their oldest wait only (many at once is an ad that works, not a delay)
+      const sum = (k: 'waiting' | 'active' | 'delayed') => backlog[k] + hooks.reduce((s, q) => s + q[k], 0);
+      const wait = Math.max(backlog.oldestWaitMs ?? 0, ...hooks.map((q) => q.oldestWaitMs ?? 0));
       const level: DoctorItem['level'] = backlog.waiting >= T.backlogBad || wait >= T.waitBad ? 'bad' : backlog.waiting >= T.backlogWarn || wait >= T.waitWarn ? 'warn' : 'ok';
-      items.push({ id: 'jobBacklog', level, area: 'jobs', params: { waiting: backlog.waiting, active: backlog.active, delayed: backlog.delayed, min: Math.round(wait / MIN) } });
+      items.push({ id: 'jobBacklog', level, area: 'jobs', params: { waiting: sum('waiting'), active: sum('active'), delayed: sum('delayed'), min: Math.round(wait / MIN) } });
     }
     const today = apiDayOf(now);
     const fails = this.failsOf(today);
@@ -898,10 +1001,11 @@ export const DOCTOR_CMD_CHANNEL = 'pilotix:doctor:cmd';
 /** The other process's key: the website reads the worker's, the worker reads the website's. */
 const peerKey = (role: ProcessRole) => (role === 'web' ? WORKER_DOCTOR_KEY : DOCTOR_KEY);
 
-/** A copy without the jobs' lines (runs, failed runs, streaks, courier sync): only the process that runs the jobs has them. */
+/** A copy without the jobs' lines (runs, failed runs, streaks, courier sync): only the process that runs the jobs has them.
+ *  S-11d: a received message this process had to work itself (Redis away) and lost stays: it is its own. */
 function withoutJobs(snap: unknown): unknown {
   if (!snap || typeof snap !== 'object') return snap;
-  return { ...(snap as DoctorSnapshot), jobs: [], fails: [], streaks: [], couriers: [] };
+  return { ...(snap as DoctorSnapshot), jobs: [], fails: [], streaks: [], couriers: [], failed: ((snap as DoctorSnapshot).failed ?? []).filter((f) => String(f?.name).startsWith('hook-')) };
 }
 
 const timeOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
@@ -1134,6 +1238,8 @@ const lv = (v: number | null, warn: number, bad: number): DoctorItem['level'] =>
 const pct = (x: number) => Math.round(x * 1000) / 10;
 
 /** The whole check (a few hundred milliseconds: one small query per shop). */
+const failedOut = (f: FailedSeen): DoctorFailedJob => ({ ...f, firstAt: new Date(f.firstAt).toISOString(), lastAt: new Date(f.lastAt).toISOString(), okAt: f.okAt ? new Date(f.okAt).toISOString() : null });
+
 export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = {}): Promise<ServerDoctorReport> {
   const now = Date.now();
   // S-11b: this process's Doctor lines, and with PROCESS_ROLE=web / worker the other process's too (the jobs from the worker)
@@ -1211,9 +1317,11 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
         : { id: 'jobs', level: jobs.some((j) => j.state === 'waiting') ? 'info' : 'ok', area: 'jobs' },
     );
   // S-15c: the queue's backlog, the failed runs of the day, each shop's courier sync delay
+  let queues: DoctorQueue[] | undefined;
   if (config.redisUrl) {
-    const backlog = backlogProbe ? await backlogProbe().catch(() => null) : null;
-    items.push(...view.healthItems(backlog, now));
+    const { backlog, hooks } = await readQueues();
+    items.push(...view.healthItems(backlog, now, hooks));
+    if (backlog) queues = [{ name: 'jobs', ...backlog }, ...hooks];
   }
 
   // ------------------------------------------------------------ the code (errors the server wrote)
@@ -1334,6 +1442,8 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
       dbWeek: dbWeek(samples, now),
     },
     jobs,
+    failedJobs: view.failedList(now).slice(0, 100).map(failedOut),
+    ...(queues ? { queues } : {}),
     errors: errors.slice(0, 40),
     // S-15d: the error groups of the last 30 days, with their versions, people and shops
     history: view.history30(now).slice(0, 100),

@@ -4,6 +4,7 @@
 //   2. courier sync delay: per shop and company, red above 60 min (D17), forgotten when no longer synced
 //   3. backlog: waiting jobs and the oldest wait, with their thresholds
 //   4. kept across a restart (the Redis copy of S-15a), old copies still read, no personal data
+//   5. S-11d: each failed job kept 7 days with its shop, its reason and its tries; the received messages' queues
 //   node scripts/jobhealth-test.mjs
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -185,6 +186,79 @@ step('kept across a restart');
   const bad = new doc.DoctorState();
   bad.restore({ v: 1, at: now, seen: [], jobs: [], fails: [['2020-01-01', [['notify-run', 99]]], ['nope', 3], [new Date(now + H).toISOString().slice(0, 10), [['Bad Name', 5], ['notify-run', -4], ['notify-run', 'x']]]], streaks: [['x', 'y'], 7, ['Bad|x', 9]], couriers: [['no-bar', {}], ['s|c', { firstSeenAt: 'x' }], ['s|old', { firstSeenAt: now - 2 * D, lastSeenAt: now - 2 * D, lastOkAt: null }]] }, now);
   check(item(bad, 'jobFails', null, now).params.count === 0 && bad.streakList().length === 0 && bad.courierDelays(now).length === 0, 'malformed, too old or made-up entries are left out');
+}
+
+// ---------------------------------------------------------------- 5. failed jobs kept (S-11d)
+step('failed jobs kept: which job, which shop, why, how many tries');
+{
+  const { readyAt, oldestWait } = require(join(ROOT, 'apps/server/dist/queuewait.js'));
+  const s = new doc.DoctorState();
+  s.jobShop('courier-sync', 'boutique-a', false, noon, 'ZR 401 pour 0661234567 (colis 12)');
+  s.jobShop('courier-sync', 'boutique-a', false, noon + 5 * MIN, 'ZR 401 pour 0661234567 (colis 13)');
+  s.jobShop('courier-sync', 'boutique-b', false, noon + 6 * MIN, 'timeout');
+  s.job('partitions', false, 'disk full', noon + 7 * MIN);
+  let l = s.failedList(noon + 8 * MIN);
+  const of = (x, name, shop) => x.find((f) => f.name === name && f.shop === shop);
+  check(l.length === 3 && l[0].name === 'partitions' && l[0].shop === null && l[0].why === 'disk full', 'the newest first; a whole job has no shop', l);
+  const a = of(l, 'courier-sync', 'boutique-a');
+  check(a.count === 2 && a.tries === 2 && a.firstAt === noon && a.lastAt === noon + 5 * MIN && a.okAt === null, 'the same failure (another number in it) is one line: 2 times, 2 in a row', a);
+  check(a.why.startsWith('ZR 401') && !JSON.stringify(l).includes('0661234567'), 'its reason, without the phone number', a);
+  s.jobShop('courier-sync', 'boutique-a', true, noon + 10 * MIN);
+  l = s.failedList(noon + 11 * MIN);
+  check(of(l, 'courier-sync', 'boutique-a').okAt === noon + 10 * MIN && of(l, 'courier-sync', 'boutique-b').okAt === null && of(l, 'partitions', null).okAt === null, 'a good run says it works again, for that job and that shop only', l);
+  s.jobShop('courier-sync', 'boutique-a', false, noon + 15 * MIN, 'ZR 401 pour 0661234567 (colis 14)');
+  const back = of(s.failedList(noon + 16 * MIN), 'courier-sync', 'boutique-a');
+  check(back.okAt === null && back.count === 3 && back.tries === 1, 'failing again: open again, a new row of tries', back);
+
+  // a received message given up: counted in the day, never « in a row »
+  const h = new doc.DoctorState();
+  h.hookFailed('adIssues', 'boutique-a', 'database away', 10, noon);
+  h.hookFailed('incoming', null, 'cut 5 times', 1, noon);
+  check(of(h.failedList(noon), 'hook-ad-issues', 'boutique-a')?.tries === 10 && of(h.failedList(noon), 'hook-incoming', null), 'a received message given up: its kind, its shop, its tries', h.failedList(noon));
+  check(item(h, 'jobFails', null, noon).params.count === 2 && item(h, 'jobFails', null, noon).params.streak === 0, 'counted in the day’s failures');
+
+  // kept 7 days, 300 lines
+  check(s.failedList(noon + 6 * D).length === 3 && s.failedList(noon + 8 * D).length === 0, 'kept 7 days, then forgotten');
+  const m = new doc.DoctorState();
+  for (let i = 0; i < 350; i++) m.jobShop('notify-run', `shop-${i}`, false, noon + i * 1000, 'x');
+  const kept = m.failedList(noon + 400_000);
+  check(kept.length === 300 && kept.at(-1).shop === 'shop-50', '300 lines at most: the oldest go first', [kept.length, kept.at(-1)]);
+
+  // across a restart
+  const now = Date.now();
+  const before = new doc.DoctorState();
+  before.jobShop('sheets-sync', 'boutique-a', false, now - 3 * MIN, 'quota');
+  before.hookFailed('incoming', 'boutique-a', 'away', 10, now - 2 * MIN);
+  const snap = JSON.parse(JSON.stringify(before.snapshot(now)));
+  const after = new doc.DoctorState();
+  after.jobShop('sheets-sync', 'boutique-a', false, now, 'quota');
+  after.restore(snap, now);
+  const r = of(after.failedList(now), 'sheets-sync', 'boutique-a');
+  check(r.count === 2 && r.firstAt === now - 3 * MIN && r.lastAt === now && after.failedList(now).length === 2, 'they come back after a restart, the same failure still one line', after.failedList(now));
+  const junk = new doc.DoctorState();
+  junk.restore({ v: 1, at: now, seen: [], jobs: [], failed: [null, 3, { name: 'Bad Name', why: 'x', firstAt: now, lastAt: now }, { name: 'notify-run', why: 'x', firstAt: now - 8 * D, lastAt: now - 8 * D }, { name: 'notify-run', why: 'x', firstAt: now, lastAt: now + H }, { name: 'notify-run', firstAt: now, lastAt: now }] }, now);
+  check(junk.failedList(now).length === 0, 'malformed, too old or future lines are left out', junk.failedList(now));
+
+  // the website shows the worker's, and only its own received messages (never its old timer lines)
+  const web = new doc.DoctorState();
+  web.jobShop('auto-run', 'old-line', false, now - MIN, 'before the switch');
+  web.hookFailed('leads', 'boutique-w', 'Redis away', 1, now - MIN);
+  const both = doc.combinedDoctor(web, snap, 'web', now).failedList(now).map((f) => f.name).sort().join();
+  check(both === 'hook-incoming,hook-leads,sheets-sync', 'the website and the worker as one', both);
+
+  // the received messages' queues in the backlog alert: judged on the oldest wait, not on how many
+  const q = (waiting, min) => [{ name: 'hooks', waiting, active: 1, delayed: 2, oldestWaitMs: min === null ? null : min * MIN }];
+  const none = { waiting: 0, active: 0, delayed: 5, oldestWaitMs: null };
+  const bl = (hooks) => s.healthItems(none, noon, hooks).find((i) => i.id === 'jobBacklog');
+  check(bl(q(400, 0)).level === 'ok' && bl(q(400, 0)).params.waiting === 400 && bl(q(400, 0)).params.delayed === 7, '400 messages at once, none waiting: ok', bl(q(400, 0)));
+  check(bl(q(1, 5)).level === 'warn' && bl(q(1, 15)).level === 'bad' && bl(q(1, 15)).params.min === 15, 'a message waiting 5 min: warn; 15 min: red');
+
+  // since when a job waits
+  const t = noon;
+  check(readyAt({ timestamp: t, opts: { delay: 4000 }, attemptsMade: 0 }) === t + 4000, 'a job waits from the time it was due');
+  check(readyAt({ timestamp: t, opts: { backoff: { type: 'exponential', delay: 2000 } }, attemptsMade: 3, processedOn: t + 60_000 }) === t + 68_000, 'one tried again: from the end of its pause, not from its first try');
+  const w = await oldestWait({ getJobs: async () => [undefined, { timestamp: t - 60 * MIN, opts: {}, attemptsMade: 0 }] }, t - 10 * MIN, t);
+  check(w === 10 * MIN, 'a wait from before the start counts from the start', w);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall passed');

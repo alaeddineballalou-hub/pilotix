@@ -8,6 +8,7 @@ import { CoreService, ShopRef } from './core.service';
 import { watchNow } from './courierWatch';
 import { doctorState, setBacklogProbe } from './doctor';
 import { HookModule } from './hookqueue';
+import { oldestWait } from './queuewait';
 import { mailConfigured, sendMail } from './mail';
 import { pilotCoachMail, qualityAlertMail, reminderMail } from './mails';
 import { syncTurnstile } from './turnstile';
@@ -197,17 +198,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     setBacklogProbe(async () => {
       const c = await queue.getJobCounts('waiting', 'active', 'delayed', 'prioritized');
       const waiting = (c.waiting ?? 0) + (c.prioritized ?? 0);
-      // the 200 first are enough: above the red line anyway
-      const ready = waiting ? await queue.getJobs(['waiting', 'prioritized'], 0, 199) : [];
-      const now = Date.now();
-      let oldest: number | null = null;
-      for (const j of ready) {
-        // a repeat job waits from the time it was due, not from the time it was planned
-        const due = Math.max(doctorState.startedAt, (j?.timestamp ?? now) + Math.max(0, Number(j?.opts?.delay ?? 0)));
-        // a job due before the server started is counted from the start: a long stop is not a backlog (S-15a)
-        oldest = Math.max(oldest ?? 0, now - due);
-      }
-      return { waiting, active: c.active ?? 0, delayed: c.delayed ?? 0, oldestWaitMs: oldest };
+      return { waiting, active: c.active ?? 0, delayed: c.delayed ?? 0, oldestWaitMs: waiting ? await oldestWait(queue, doctorState.startedAt) : null };
     });
     // S-11a: a website-only process (PROCESS_ROLE=web) reads the backlog above for its Doctor, and runs no job and plans
     // no timer: the worker process does both
@@ -297,7 +288,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
             } catch (e) {
               failed++;
               // the Doctor's failed jobs per day and in a row, per shop (S-15c)
-              doctorState.jobShop(job.name, ref.shop.slug, false);
+              doctorState.jobShop(job.name, ref.shop.slug, false, undefined, (e as Error)?.message ?? String(e));
               this.log.error(`[${ref.shop.slug}] ${job.name} failed: ${(e as Error).message}`);
             }
           });

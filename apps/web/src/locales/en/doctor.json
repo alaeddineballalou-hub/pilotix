@@ -582,7 +582,38 @@
       "off": "Off (no Redis)"
     }
   },
+  "failed": {
+    "title": "Failed tasks over 7 days",
+    "none": "No failed task for 7 days.",
+    "help": "Kept 7 days: the task, the shop, the reason and the number of tries. A received message that was given up is not tried again by itself.",
+    "whole": "the whole task",
+    "inRow": "{{n}} in a row",
+    "tries": "given up after {{n}} tries",
+    "first": "first",
+    "okSince": "works again since {{when}}"
+  },
+  "queues": {
+    "title": "Queues",
+    "line": "{{waiting}} waiting · {{active}} running · {{delayed}} planned",
+    "oldest": "the oldest for {{time}}",
+    "jobs": "Automatic tasks",
+    "hooks": "Received messages",
+    "couriers": "Couriers’ calls",
+    "answers": "Dellal’s answers"
+  },
   "job": {
+    "hook-incoming": "Customer message received",
+    "hook-comments": "Comment received",
+    "hook-comment-changes": "Comment hidden or deleted on Facebook",
+    "hook-statuses": "WhatsApp message status",
+    "hook-leads": "Ad lead form received",
+    "hook-edits": "Message edited or taken back",
+    "hook-ad-issues": "Ad problem (Meta)",
+    "hook-echoes": "Reply written outside Pilotix",
+    "hook-sms": "SMS: status or answer",
+    "hook-courier": "Courier’s call (parcel changed)",
+    "hook-answer": "Dellal’s answer",
+    "hook-message": "Message received",
     "courier-sync": "Parcel tracking",
     "sheets-sync": "Google Sheets",
     "notify-run": "Customer messages",

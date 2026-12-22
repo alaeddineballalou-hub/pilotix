@@ -582,7 +582,38 @@
       "off": "Arrêtée (pas de Redis)"
     }
   },
+  "failed": {
+    "title": "Tâches en échec sur 7 jours",
+    "none": "Aucune tâche en échec depuis 7 jours.",
+    "help": "Gardées 7 jours : la tâche, la boutique, la raison et le nombre d’essais. Un message reçu abandonné n’est plus réessayé tout seul.",
+    "whole": "toute la tâche",
+    "inRow": "{{n}} à la suite",
+    "tries": "abandonné après {{n}} essai(s)",
+    "first": "1re fois",
+    "okSince": "remarche depuis {{when}}"
+  },
+  "queues": {
+    "title": "Files d’attente",
+    "line": "{{waiting}} en attente · {{active}} en cours · {{delayed}} prévues",
+    "oldest": "la plus ancienne depuis {{time}}",
+    "jobs": "Tâches automatiques",
+    "hooks": "Messages reçus",
+    "couriers": "Appels des livreurs",
+    "answers": "Réponses de Dellal"
+  },
   "job": {
+    "hook-incoming": "Message reçu d’un client",
+    "hook-comments": "Commentaire reçu",
+    "hook-comment-changes": "Commentaire masqué ou supprimé sur Facebook",
+    "hook-statuses": "Statut d’un message WhatsApp",
+    "hook-leads": "Formulaire de pub reçu",
+    "hook-edits": "Message modifié ou retiré",
+    "hook-ad-issues": "Problème d’une publicité (Meta)",
+    "hook-echoes": "Réponse écrite hors de Pilotix",
+    "hook-sms": "SMS : statut ou réponse",
+    "hook-courier": "Appel d’un livreur (colis changé)",
+    "hook-answer": "Réponse de Dellal",
+    "hook-message": "Message reçu",
     "courier-sync": "Suivi des colis",
     "sheets-sync": "Google Sheets",
     "notify-run": "Messages aux clients",
