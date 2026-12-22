@@ -634,7 +634,7 @@ The next run applies it.
   Dellal said. Customers would hear a different (sometimes higher) price than today, so it is your choice.
 - Options: A) once the product is known, Dellal says the product's real delivery price (the same as the order); before
   that, the general price « à partir de … » (recommended: no surprise at the door)  B) keep it as it is
-- Answer:
+- Answer: A — once the product is known, Dellal says the product's real delivery price (the same as the order); before that, the general price « à partir de … »; no surprise at the door. 22 Dec 2026 13:41 (the owner on the Development Pilotix page)
 
 ### D44 — The background work in its own box on the live server (S-11e2): may it go on `main`?
 - Status: open
