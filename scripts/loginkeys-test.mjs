@@ -76,7 +76,8 @@ await assert.rejects(new PlatformGuard(jwt, fake, reflector).canActivate(ctx(sta
 // config.ts in production: a wrong pair of lines never stops the server, and never opens
 const conf = (env) => {
   const r = spawnSync(process.execPath, ['-e', `const{config}=require(${JSON.stringify(join(DIST, 'config.js'))});console.log(JSON.stringify([!!config.oldLoginKey.key,config.oldLoginKey.why]))`], {
-    env: { ...process.env, NODE_ENV: 'production', DATABASE_URL: 'postgres://x', ...env },
+    // (CI's own DATA_KEY is public: production refuses it, which is not what is checked here)
+    env: { ...process.env, NODE_ENV: 'production', DATABASE_URL: 'postgres://x', DATA_KEY: '', ...env },
     encoding: 'utf8',
   });
   assert.equal(r.status, 0, r.stderr);
