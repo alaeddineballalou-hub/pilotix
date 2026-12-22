@@ -117,6 +117,8 @@ test('the server: every proof of a person goes through the second step; only one
   assert.equal((api.match(/this\.pickTicket\(/g) ?? []).length, 2, 'a new picker ticket: does the second step come before it?');
   assert.match(body('proven'), /if \(!acc\.twoStep\) return this\.proceed\(acc, shop\);/);
   assert.match(body('twoStepStart'), /core\.foreignPassword\(acc\)/);
+  const start = body('twoStepStart');
+  assert.ok(start.indexOf('if (acc.twoStep) throw') > 0 && start.indexOf('if (acc.twoStep) throw') < start.indexOf('this.twoStepTry('), 'a right password would empty the count of wrong codes while it is on');
   const reset = body('twoStepReset');
   for (const guard of [/mayUseRoute\(req\.session, 'auth\.twostep\.reset'\)/, /shop\.demo/, /ownerProfileId/, /adminMaySetPassword/]) assert.match(reset, guard);
   assert.match(body('twoStepAccount'), /shop\.demo/);

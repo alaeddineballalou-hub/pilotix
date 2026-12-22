@@ -160,6 +160,9 @@ try {
   const tries = await Promise.all(Array.from({ length: 8 }, () => post('/auth/twostep', { ticket: lb.ticket, code: wrongCode(t.secret) })));
   assert.equal(tries.filter((r) => r.status === 401).length, 5, `8 at once: 5 looked at (${tries.map((r) => r.status)})`);
   assert.equal((await post('/auth/twostep', { ticket: lb.ticket, code: cb[0] })).status, 429, 'then 15 minutes');
+  // the password (known) never gives new tries: « start » while it is on empties no count
+  assert.equal((await post('/auth/twostep/start', { password: b.password }, b.token)).status, 400);
+  assert.equal((await post('/auth/twostep/off', { code: cb[0] }, b.token)).status, 429, 'still counted after « start »');
   ok('5 wrong codes per account, even sent at the same moment, then 429');
   console.log('\nAll second step checks passed.');
 } catch (e) {

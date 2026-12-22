@@ -895,6 +895,8 @@ class ApiController {
   @Post('auth/twostep/start')
   async twoStepStart(@Body() body: any, @Req() req: ShopRequest) {
     const acc = await this.twoStepAccount(req);
+    // before the password is looked at: a right one empties the count of wrong codes, which must stand while it is on
+    if (acc.twoStep) throw new core.AppError('bad_request', 'La connexion en deux étapes est déjà active : désactivez-la d’abord pour changer de téléphone.');
     if (!acc.hasPassword) throw new core.AppError('bad_request', 'Choisissez d’abord un mot de passe avec « Mot de passe oublié » (un lien arrive par e-mail), puis activez la connexion en deux étapes.');
     // a password someone else may know (an administrator chose it, or the e-mail was never proven): that person could turn
     // it on with their own phone and lock this one out of every store. A link sent to the e-mail makes it the person's own.
