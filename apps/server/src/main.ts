@@ -25,6 +25,7 @@ import { DoctorLogger, keepDoctor, stopKeepingDoctor, watchProcess, WORKER_DOCTO
 import * as core from '@pilotix/core';
 import { CoreModule, CoreService } from './core.service';
 import { JobsModule } from './jobs';
+import { LiveRelayModule } from './liverelay';
 import { keepLimits, stopKeepingLimits } from './limits';
 import { guardPublicDoors, keepRateLimits, stopRateLimits } from './ratelimit';
 import { LiveModule } from './live';
@@ -48,7 +49,7 @@ class LimitsKeeper implements OnApplicationShutdown {
   }
 }
 
-@Module({ imports: [CoreModule, LiveModule, ApiModule, McpModule, JobsModule], providers: [LimitsKeeper] })
+@Module({ imports: [CoreModule, LiveModule, LiveRelayModule, ApiModule, McpModule, JobsModule], providers: [LimitsKeeper] })
 class AppModule {}
 
 /** S-11a: the worker's Doctor lines, written down when it stops (its own key: never over the website's). */
@@ -60,7 +61,7 @@ class WorkerKeeper implements OnApplicationShutdown {
 }
 
 /** S-11a: the worker process (PROCESS_ROLE=worker): the shops' core and the background jobs, no HTTP, no screens. */
-@Module({ imports: [CoreModule, JobsModule], providers: [WorkerKeeper] })
+@Module({ imports: [CoreModule, LiveRelayModule, JobsModule], providers: [WorkerKeeper] })
 class WorkerModule {}
 
 /** S-11a: PROCESS_ROLE=worker — the same code with the jobs only (the queue lives in Redis: REDIS_URL is needed). */
@@ -70,7 +71,8 @@ async function bootstrapWorker() {
   const logger = new DoctorLogger();
   logger.setLogLevels(['error', 'warn', 'log']);
   watchProcess();
-  await keepDoctor(config.redisUrl, undefined, WORKER_DOCTOR_KEY);
+  // every 10 s (when something changed): the website's Doctor reads the jobs from this copy (S-11b)
+  await keepDoctor(config.redisUrl, undefined, WORKER_DOCTOR_KEY, 10_000);
   const app = await NestFactory.createApplicationContext(WorkerModule, { logger });
   app.enableShutdownHooks();
   new Logger('Pilotix').log('Worker ready (PROCESS_ROLE=worker: background jobs only, no HTTP port)');

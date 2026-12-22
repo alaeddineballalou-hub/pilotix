@@ -77,8 +77,13 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
 - Without `REDIS_URL` the jobs are off, and `POST /api/hooks/cron?key=` triggers them from outside.
 - `PROCESS_ROLE` (S-11a, `@pilotix/core › processrole.ts`): unset = `all`, the website and the jobs in one process (the
   live server today); `web` = the website only (its Doctor still reads the backlog); `worker` = the jobs only, no HTTP
-  port (`main.ts › bootstrapWorker`, Doctor key `pilotix:doctor:worker`). Any other word stops the start. Not used live
-  before S-11b: a job's live updates and Doctor lines stay in the process that ran it.
+  port (`main.ts › bootstrapWorker`, Doctor key `pilotix:doctor:worker`). Any other word stops the start.
+- The two processes as one (S-11b, `liverelay.ts`, `doctor.ts › doctorView`): the worker publishes every live update on
+  Redis `pilotix:live` and the website gives it to its screens (Socket.IO); each Doctor reads the other's copy (the
+  worker writes its own every 10 s) and judges from both: the jobs, failed runs and courier sync from the worker, the
+  errors of both; « Résolu » goes to the other process on `pilotix:doctor:cmd`. Unset = nothing of this runs.
+  Tested with two processes in `scripts/split-test.mjs`. Live with two processes only after `deploy/docker-compose.yml`
+  runs a worker (the owner's yes).
 - Shops are processed in parallel (`JOB_SHOPS_PARALLEL`).
 - Demo shops, sleeping shops (`JOB_SLEEP_DAYS`) and shops whose plan lacks the job's feature are skipped (the
   `FEATURE` map in `jobs.ts`).

@@ -1,0 +1,255 @@
+// S-11b: the website and the worker (PROCESS_ROLE=web / worker, S-11a) as one for the screens and the Doctor.
+//   1. in-process (built server, no Redis): the Doctor judged from both processes (combinedDoctor), the live relay with a
+//      bus of its own (a worker's update reaches the website's listeners, nothing with PROCESS_ROLE unset, junk dropped)
+//   2. two processes on the same database and Redis (a database of its own in Redis: never the server on port 3000's
+//      queue): a worker and a website on port 3060. The website runs no job and its Doctor shows the worker's job runs
+//      (none « late »); an update published by a worker reaches a screen of the website over Socket.IO; « Résolu » on
+//      the jobs in the website's Doctor starts the worker's jobs again from now.
+//   DATABASE_URL=… REDIS_URL=… JWT_SECRET=… MAILS_DIR=… node scripts/split-test.mjs   (after npm run seed:demo, with
+//   scripts/smtp-sink.cjs running: the control room's login asks for a code by e-mail)
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { staffLogin } from './mailbox.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(join(ROOT, 'apps/server/package.json'));
+let failed = 0;
+function check(cond, label, extra) {
+  console.log(`${cond ? '✓' : '✗'} ${label}${!cond && extra !== undefined ? ` — ${JSON.stringify(extra).slice(0, 400)}` : ''}`);
+  if (!cond) failed++;
+}
+const step = (s) => console.log(`→ ${s}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MIN = 60_000;
+
+const doc = require(join(ROOT, 'apps/server/dist/doctor.js'));
+const relay = require(join(ROOT, 'apps/server/dist/liverelay.js'));
+
+// ---------------------------------------------------------------- 1. in-process
+step('the Doctor judged from both processes');
+{
+  // a second ahead: the lines recorded below (at the real time) are before it
+  const now = Date.now() + 1000;
+  // the worker started 40 min ago; one job ran 2 min ago, one failed, one never ran
+  const worker = new doc.DoctorState('v1', { startedAt: now - 40 * MIN });
+  worker.job('notify-run', true, undefined, now - 2 * MIN);
+  worker.job('auto-run', false, 'boom', now - MIN);
+  worker.record('error', 'Courier sync', '[shop-w] worker error');
+  // the website: no job runs there, but it read back old job lines from before the switch (a run 3 h ago)
+  const web = new doc.DoctorState('v1');
+  web.job('notify-run', true, undefined, now - 180 * MIN);
+  web.job('sheets-sync', true, undefined, now - 180 * MIN);
+  web.record('error', 'API', 'web error');
+  const wSnap = worker.snapshot(now);
+  check(wSnap.startedAt === now - 40 * MIN && typeof wSnap.jobsSince === 'number', 'a copy says when its process started and its last « Résolu » on the jobs', wSnap.startedAt);
+
+  const v = doc.combinedDoctor(web, wSnap, 'web', now);
+  const job = (s, n) => s.jobList(now).find((j) => j.name === n);
+  check(job(v, 'notify-run').state === 'ok' && job(v, 'notify-run').runs === 1, 'website: the worker’s run counts (ok, 1 run; not the website’s old one)', job(v, 'notify-run'));
+  check(job(v, 'auto-run').state === 'failing', 'website: the worker’s failed job is failing', job(v, 'auto-run'));
+  check(job(v, 'sheets-sync').runs === 0, 'website: its own old job lines are left out', job(v, 'sheets-sync'));
+  check(v.startedAt === now - 40 * MIN, 'website: the jobs’ clock is the worker’s (a job that never ran is late from the worker’s start)', v.startedAt);
+  check(job(v, 'courier-sync').state === 'waiting' && job(v, 'doctor-watch').state === 'late', 'website: 40 min after the worker’s start, a 10-min job never run is late, a 30-min one still waiting', [job(v, 'doctor-watch'), job(v, 'courier-sync')]);
+  const msgs = v.errors(now).map((e) => e.message);
+  check(msgs.includes('worker error') && msgs.includes('web error'), 'website: the errors of both', msgs);
+  check(v.inLast(60 * MIN, 'error', now) === 2, 'website: counted once each', v.inLast(60 * MIN, 'error', now));
+
+  // the worker's own Doctor watch: its own jobs, the website's errors too
+  const w = doc.combinedDoctor(worker, web.snapshot(now), 'worker', now);
+  check(job(w, 'notify-run').runs === 1 && job(w, 'sheets-sync').runs === 0, 'worker: its own jobs only (never the website’s old lines)', [job(w, 'notify-run'), job(w, 'sheets-sync')]);
+  check(w.errors(now).length === 2, 'worker: judges the website’s errors too', w.errors(now));
+
+  // no copy from the worker yet: its jobs wait, then turn late from the website's own start (a worker that never came)
+  const none = doc.combinedDoctor(web, null, 'web', now);
+  check(none.jobList(now).every((j) => j.runs === 0) && none.errors(now).length === 1, 'website, no worker copy yet: no job run, its own errors', none.jobList(now).filter((j) => j.runs));
+  check(doc.combinedDoctor(web, { v: 2, junk: true }, 'web', now).jobList(now).every((j) => j.runs === 0), 'an unreadable copy is left out');
+
+  // PROCESS_ROLE unset: the process's own state, the same object (as before)
+  check(doc.combinedDoctor(web, wSnap, 'all', now) === web, 'PROCESS_ROLE unset: its own Doctor, unchanged');
+
+  // « Résolu » on the jobs in the worker: the website's view counts again from then
+  worker.resetJobs();
+  const after = doc.combinedDoctor(web, worker.snapshot(), 'web');
+  check(after.jobList().every((j) => j.runs === 0 && j.state !== 'late'), '« Résolu » on the jobs reaches the website’s view through the copy', after.jobList().filter((j) => j.runs || j.state === 'late'));
+  check(doc.resolveLines(new doc.DoctorState(), 'cpu') === false && doc.resolveLines(new doc.DoctorState(), 'jobs') === true, '« Résolu » forgets lines only for the alerts that have them');
+}
+
+step('the live relay (a bus of its own)');
+{
+  class FakeBus {
+    constructor(hub) {
+      this.hub = hub;
+      this.ev = new EventEmitter();
+      this.channels = new Set();
+      hub.add(this);
+    }
+    async publish(ch, msg) {
+      for (const b of this.hub) if (b.channels.has(ch)) b.ev.emit('message', ch, msg);
+      return 1;
+    }
+    async subscribe(...chs) {
+      for (const c of chs) this.channels.add(c);
+    }
+    on(e, fn) {
+      this.ev.on(e, fn);
+    }
+  }
+  const fakeCore = () => {
+    const ls = new Set();
+    const got = [];
+    return {
+      got,
+      onLive(fn) {
+        ls.add(fn);
+        return () => ls.delete(fn);
+      },
+      emitLive(shop, e) {
+        for (const l of ls) l(shop, e);
+      },
+      listen() {
+        ls.add((shop, e) => got.push([shop, e]));
+      },
+    };
+  };
+  const hub = new Set();
+  const workerCore = fakeCore();
+  const webCore = fakeCore();
+  webCore.listen();
+  const resolved = { web: [], worker: [] };
+  const offW = await relay.wireRelay(workerCore, 'worker', new FakeBus(hub), new FakeBus(hub), (m) => resolved.worker.push(m));
+  await relay.wireRelay(webCore, 'web', new FakeBus(hub), new FakeBus(hub), (m) => resolved.web.push(m));
+  workerCore.emitLive(7, { type: 'orders' });
+  workerCore.emitLive(8, { type: 'inbox', privateInbox: true, data: { to: [3], quiet: [] } });
+  await sleep(20);
+  check(webCore.got.length === 2 && webCore.got[0][0] === 7 && webCore.got[0][1].type === 'orders', 'a worker’s update reaches the website’s listeners, with its shop', webCore.got);
+  check(webCore.got[1][1].privateInbox === true && webCore.got[1][1].data.to[0] === 3, 'a private bell line keeps who it is for', webCore.got[1]);
+  // the website's own updates are not sent back (no loop), junk is dropped
+  webCore.emitLive(9, { type: 'orders' });
+  const bus = new FakeBus(hub);
+  for (const junk of ['{', JSON.stringify({ shop: 0, e: { type: 'orders' } }), JSON.stringify({ shop: 1.5, e: { type: 'orders' } }), JSON.stringify({ shop: 3, e: { type: 'hack' } }), JSON.stringify({ shop: 3 })]) await bus.publish(relay.LIVE_CHANNEL, junk);
+  await sleep(20);
+  check(webCore.got.length === 3 && webCore.got[2][0] === 9, 'the website’s own update stays local (once), junk is dropped', webCore.got);
+  await bus.publish(doc.DOCTOR_CMD_CHANNEL, JSON.stringify({ id: 'jobs', from: 'web' }));
+  await sleep(20);
+  check(resolved.worker.length === 1 && resolved.web.length === 1, '« Résolu » is heard by both processes (each one leaves its own aside)', resolved);
+  offW();
+  workerCore.emitLive(7, { type: 'orders' });
+  await sleep(20);
+  check(webCore.got.length === 3, 'stopped: no more updates sent');
+  // PROCESS_ROLE unset: nothing is wired
+  const allCore = fakeCore();
+  const allBus = new FakeBus(hub);
+  await relay.wireRelay(allCore, 'all', allBus, allBus);
+  check(allBus.channels.size === 0, 'PROCESS_ROLE unset: no relay');
+  check(relay.decodeLive(relay.encodeLive(5, { type: 'stock', id: 2 }))?.e.id === 2, 'an update read back as written');
+}
+
+// ---------------------------------------------------------------- 2. two processes
+if (!process.env.REDIS_URL || !process.env.DATABASE_URL) {
+  console.log('(no REDIS_URL / DATABASE_URL: the two-process part is skipped)');
+} else {
+  // a Redis database of its own: the server on port 3000 (PROCESS_ROLE unset) never takes these jobs
+  const u = new URL(process.env.REDIS_URL);
+  u.pathname = '/9';
+  const REDIS = u.toString();
+  const IORedis = require('ioredis');
+  const r = new IORedis(REDIS, { maxRetriesPerRequest: 1 });
+  await r.flushdb();
+  const PORT = 3060;
+  const API = `http://localhost:${PORT}/api`;
+  const procs = [];
+  let logs = '';
+  const start = (role, env = {}) => {
+    const p = spawn(process.execPath, [join(ROOT, 'apps/server/dist/main.js')], { env: { ...process.env, REDIS_URL: REDIS, PROCESS_ROLE: role, PORT: String(PORT), PUBLIC_URL: `http://localhost:${PORT}`, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    p.stdout.on('data', (d) => (logs += `[${role}] ${d}`));
+    p.stderr.on('data', (d) => (logs += `[${role}] ${d}`));
+    procs.push(p);
+    return p;
+  };
+  try {
+    step('two processes: a worker and a website (port 3060)');
+    start('worker');
+    start('web');
+    let up = false;
+    for (let i = 0; i < 80 && !up; i++) {
+      up = !!(await fetch(`${API}/health`).catch(() => null))?.ok;
+      if (!up) await sleep(500);
+    }
+    check(up, 'the website answers');
+    // the worker's Doctor copy (every 10 s) with its first runs
+    let wk = null;
+    for (let i = 0; i < 90; i++) {
+      const raw = await r.get(doc.WORKER_DOCTOR_KEY);
+      wk = raw ? JSON.parse(raw) : null;
+      if (wk?.jobs?.some(([n, j]) => j.runs > 0 && doc.JOB_EVERY[n])) break;
+      await sleep(1000);
+    }
+    // the Doctor watches the jobs of JOB_EVERY (the others run but are not listed there, as with one process)
+    const ran = (wk?.jobs ?? []).filter(([n, j]) => j.runs > 0 && doc.JOB_EVERY[n]).map(([n]) => n);
+    check(ran.length > 0, 'the worker ran jobs and wrote them in its own Doctor copy', ran);
+    check(/PROCESS_ROLE=web: no job runs here/.test(logs) && /Worker ready/.test(logs), 'the website runs no job, the worker does', logs.slice(-600));
+
+    // the control room's Doctor on the website: the worker's runs, none late
+    const { Pool } = require('pg');
+    const bcrypt = require(createRequire(join(ROOT, 'packages/core/package.json')).resolve('bcryptjs'));
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    const run = Date.now().toString(36);
+    const OWNER = { email: `split-${run}@pilotix.test`, password: 'Owner-Password-1' };
+    await pool.query(`INSERT INTO platform.staff (name, email, password_hash, role) VALUES ('Split Test', $1, $2, 'owner')`, [OWNER.email, await bcrypt.hash(OWNER.password, 10)]);
+    await pool.end();
+    const staff = (await staffLogin(API, OWNER.email, OWNER.password)).data?.token;
+    check(!!staff, 'control room login on the website');
+    const post = async (path, body = {}, token = staff) => {
+      const res = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+      return { status: res.status, data: await res.json().catch(() => null) };
+    };
+    const rep = (await post('/platform/doctor')).data;
+    const jobs = rep?.jobs ?? [];
+    const seen = jobs.filter((j) => j.runs > 0).map((j) => j.name);
+    check(ran.every((n) => seen.includes(n)), 'the website’s Doctor shows the worker’s job runs', { ran, seen });
+    check(!jobs.some((j) => j.state === 'late'), 'no job « late » on the website (it runs none, the worker does)', jobs.filter((j) => j.state === 'late'));
+    // « Résolu » on the jobs, pressed on the website: the worker counts again from now
+    const t = Date.now();
+    const d = await post('/platform/doctor/dismiss', { id: 'jobs', kind: 'solve' });
+    check(d.status < 300, '« Résolu » on the jobs answered', d);
+    const after = JSON.parse((await r.get(doc.WORKER_DOCTOR_KEY)) || '{}');
+    check(after.jobsSince >= t && after.at >= t, 'the worker started its jobs again from the « Résolu » (its copy written at once)', { jobsSince: after.jobsSince, t });
+
+    step('a worker’s live update reaches a screen of the website');
+    const login = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@demo.pilotix.dz', password: 'demo-pilotix' }) }).then((x) => x.json());
+    check(!!login?.token, 'a shop admin logs in on the website');
+    const shopId = JSON.parse(Buffer.from(String(login.token).split('.')[1], 'base64url').toString()).shop ?? 1;
+    const { io } = require(createRequire(join(ROOT, 'apps/web/package.json')).resolve('socket.io-client'));
+    const sock = io(`http://localhost:${PORT}`, { path: '/live', auth: { token: login.token }, transports: ['websocket'] });
+    const events = [];
+    sock.on('event', (e) => events.push(e));
+    await new Promise((ok) => {
+      sock.on('connect', ok);
+      setTimeout(ok, 5000);
+    });
+    check(sock.connected, 'the screen is connected');
+    await sleep(300);
+    // what the worker's relay sends (liverelay.ts › encodeLive), on the same channel
+    await r.publish(relay.LIVE_CHANNEL, relay.encodeLive(Number(shopId), { type: 'orders', id: 4242 }));
+    for (let i = 0; i < 30 && !events.some((e) => e.id === 4242); i++) await sleep(100);
+    const got = events.find((e) => e.id === 4242);
+    check(got?.type === 'orders' && got?.shop === Number(shopId), 'the update reaches the shop’s screen, with its shop', events);
+    await r.publish(relay.LIVE_CHANNEL, relay.encodeLive(Number(shopId) + 100000, { type: 'orders', id: 4343 }));
+    await sleep(500);
+    check(!events.some((e) => e.id === 4343), 'another shop’s update does not reach it');
+    sock.close();
+  } catch (e) {
+    check(false, `two processes: ${e.message}`);
+  } finally {
+    for (const p of procs) p.kill();
+    await r.flushdb().catch(() => null);
+    r.disconnect();
+    if (failed) console.log(logs.slice(-3000));
+  }
+}
+
+console.log(failed ? `\n✗ ${failed} check(s) failed` : '\n✓ S-11b: the website and the worker as one');
+process.exit(failed ? 1 : 0);

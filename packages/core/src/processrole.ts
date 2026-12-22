@@ -6,8 +6,9 @@
  *  - `worker`: the background jobs only (the BullMQ worker and the jobs' timers), no HTTP port.
  *
  * The same code in both processes, one switch (ROADMAP Systems track, idea 11). Going back = `PROCESS_ROLE` unset.
- * Not for the live server before S-11b: a job's live updates (`CoreService.emitLive`) and its Doctor lines stay in the
- * process that ran it, so the website's screens and Doctor would not see what the worker did.
+ * S-11b (apps/server/src/liverelay.ts, doctor.ts › doctorView): a job's live updates (`CoreService.emitLive`) reach the
+ * website's screens through Redis, and each process's Doctor judges from both (the jobs from the worker). Going live
+ * with two processes also needs `deploy/docker-compose.yml` (the owner's yes).
  */
 export type ProcessRole = 'all' | 'web' | 'worker';
 

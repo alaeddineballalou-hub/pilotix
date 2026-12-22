@@ -46,9 +46,29 @@ test('processrole: the server reads the switch where it matters', () => {
   assert.ok(start.length > 0);
   assert.doesNotMatch(start, /listen\(/);
   assert.match(start, /createApplicationContext\(WorkerModule/);
-  assert.match(start, /keepDoctor\(config\.redisUrl, undefined, WORKER_DOCTOR_KEY\)/);
+  assert.match(start, /keepDoctor\(config\.redisUrl, undefined, WORKER_DOCTOR_KEY, 10_000\)/);
   assert.match(start, /if \(!config\.redisUrl\) throw/);
   assert.match(main, /if \(config\.processRole === 'worker'\) return bootstrapWorker\(\);/);
-  assert.match(main, /@Module\(\{ imports: \[CoreModule, JobsModule\], providers: \[WorkerKeeper\] \}\)/);
+  assert.match(main, /@Module\(\{ imports: \[CoreModule, LiveRelayModule, JobsModule\], providers: \[WorkerKeeper\] \}\)/);
   assert.notEqual(read('apps/server/src/doctor.ts').match(/WORKER_DOCTOR_KEY = '([^']+)'/)?.[1], read('apps/server/src/doctor.ts').match(/ DOCTOR_KEY = '([^']+)'/)?.[1]);
+});
+
+test('processrole: S-11b — the website and the worker as one (live updates, the Doctor) wired in both processes', () => {
+  const main = read('apps/server/src/main.ts');
+  // the relay is in the website's module and in the worker's
+  assert.match(main, /@Module\(\{ imports: \[CoreModule, LiveModule, LiveRelayModule, ApiModule, McpModule, JobsModule\], providers: \[LimitsKeeper\] \}\)/);
+  const relay = read('apps/server/src/liverelay.ts');
+  // unset = nothing runs; the worker publishes; only the website gives the updates to its screens
+  assert.match(relay, /if \(role === 'all'\) return \(\) => \{\};/);
+  assert.match(relay, /if \(role === 'all' \|\| !config\.redisUrl\) return;/);
+  assert.match(relay, /if \(role === 'worker'\) \{\s+const gone = core\.onLive/);
+  assert.match(relay, /if \(channel === LIVE_CHANNEL && role === 'web'\)/);
+  const doctor = read('apps/server/src/doctor.ts');
+  const report = doctor.slice(doctor.indexOf('export async function serverDoctor'));
+  // the report judges from the combined view: never this process's own jobs or errors alone
+  assert.match(report, /const view = await doctorView\(now\);/);
+  for (const own of ['doctorState.jobList', 'doctorState.healthItems', 'doctorState.errors(', 'doctorState.inLast', 'doctorState.newErrorsItem', 'doctorState.history30', 'doctorState.startedAt']) assert.ok(!report.includes(own), `serverDoctor reads ${own}`);
+  // unset: the view is this process's own state, exactly as before
+  assert.match(doctor, /if \(role === 'all'\) return doctorState;/);
+  assert.match(doctor, /if \(role === 'all'\) return own;/);
 });
