@@ -210,7 +210,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       'pilotix',
       async (job) => {
         if (job.name === 'partitions') {
-          for (const ref of await this.core.jobShops(true)) {
+          const all = await this.core.jobShops(true);
+          for (const ref of all) {
             let why: string | undefined;
             for (let i = 0; i <= 3; i++)
               await ref.db.query(`SELECT ensure_events_partition((date_trunc('month', now()) + make_interval(months => $1))::date)`, [i]).catch((e) => {
@@ -219,6 +220,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
               });
             doctorState.jobShop('partitions', ref.shop.slug, why === undefined, undefined, why);
           }
+          doctorState.jobRunDone('partitions', all.map((ref) => ref.shop.slug));
           return null;
         }
         if (job.name === 'platform-reminders') {
@@ -436,9 +438,11 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       const pdb = t.platform;
       const now = new Date();
       let shops = 0;
+      const looked: string[] = [];
       for (const ref of await this.core.jobShops()) {
         // only the shops chosen in the control room (super admin) teach Dellal
         if (ref.shop.demo || !conf.shops.includes(ref.shop.id) || !featureOn(ref.rules.features, JOB_FEATURES['pilot-ai-night'])) continue;
+        looked.push(ref.shop.slug);
         try {
           const since = await core.pilotLearn.pilotSince(pdb, ref.shop.id);
           const cases = await core.pilotLearn.collectCases(ref.db, { shopId: ref.shop.id, since, now, limit: 2000 });
@@ -451,6 +455,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           log.warn(`[${ref.shop.slug}] ${(e as Error).message}`);
         }
       }
+      // a shop that no longer teaches Dellal does not stay « failing »
+      doctorState.jobRunDone('pilot-ai-night', looked);
       const key = await core.pilotKey(t);
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const batch = key ? require('@pilotix/core/dist/dellal-server').pilotBatch(key) : null;
