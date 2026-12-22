@@ -870,6 +870,26 @@
   "S-12g": {
    "hash": "92695686b67b",
    "words": "Last step: a list of every way in with its « sent twice » test; Idempotency done"
+  },
+  "S-11a": {
+   "hash": "da789645053e",
+   "words": "A switch to run background jobs in their own program; not turned on live yet"
+  },
+  "S-11b": {
+   "hash": "94d7cfc2019d",
+   "words": "With jobs in their own program, screens still update live and the Doctor sees them"
+  },
+  "S-11c": {
+   "hash": "90bc2b791088",
+   "words": "Messages from Meta, TikTok, couriers and SMS are saved first: a restart loses none"
+  },
+  "S-11d": {
+   "hash": "f4c914c9c531",
+   "words": "The Doctor shows each failed job: which job, which shop, why, and how many tries"
+  },
+  "S-11e": {
+   "hash": "2c7f8b1020e4",
+   "words": "Last step: jobs run in their own program on the live server, only with your yes"
   }
  },
  "decisions": {
