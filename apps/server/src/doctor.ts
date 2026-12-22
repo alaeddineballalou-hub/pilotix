@@ -1172,6 +1172,8 @@ export async function readPeerDoctor(role: ProcessRole = config.processRole): Pr
 export const WORKER_SILENT_MS = 20 * MIN;
 /** when the website last heard the worker (from its own start, so an update gives the worker the time to start) */
 let workerHeard = Date.now();
+/** Redis was away at the last look */
+let workerAway = false;
 
 /**
  * S-11e1: how long the website has not heard the worker (ms; its last written copy). `away`: Redis does not answer (then
@@ -1180,7 +1182,11 @@ let workerHeard = Date.now();
 export async function workerSilence(now = Date.now()): Promise<{ ms: number; away: boolean }> {
   const at = (await readPeerDoctor('web'))?.at;
   if (typeof at === 'number') workerHeard = Math.max(workerHeard, Math.min(at, now));
-  return { ms: Math.max(0, now - workerHeard), away: docKeeper?.status !== 'ready' };
+  const away = docKeeper?.status !== 'ready';
+  // Redis just back: the worker could not be heard meanwhile, it gets the time to write its copy again
+  if (workerAway && !away) workerHeard = now;
+  workerAway = away;
+  return { ms: Math.max(0, now - workerHeard), away };
 }
 
 /** S-11e1: the red alert « the worker is stopped » (null: heard lately, or Redis away). */

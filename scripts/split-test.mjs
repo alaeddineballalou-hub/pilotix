@@ -424,6 +424,11 @@ if (process.env.REDIS_URL) {
         await watchers.alertStaff(c, true);
         await sleep(300);
         check(mails() === n1, 'never twice in 6 hours', { n1, now: mails() });
+        // Redis away, then back: the worker gets the time to write its copy again (no false alert)
+        await doc.stopKeepingDoctor(new doc.DoctorState('v1'));
+        check(!(await ids()).includes('workerDown'), 'Redis away: « Redis arrêté » says it, not the worker');
+        await doc.keepDoctor(REDIS, new doc.DoctorState('v1'), 'pilotix:doctor:test-web', 60_000);
+        check(!(await ids()).includes('workerDown'), 'Redis just back: no false « stopped »', await ids());
         config.processRole = 'worker';
         check(!(await ids()).includes('workerDown'), 'the worker never says it of itself');
       } finally {
