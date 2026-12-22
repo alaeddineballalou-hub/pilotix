@@ -338,6 +338,8 @@ export interface PayRow {
   plan: string;
   /** a correction: when it had been delivered (the delivery paid then, taken back) */
   was?: string;
+  /** an order given to someone else after its pay (`at`: that day): the minus of who had it, the plus of who has it */
+  moved?: boolean;
   /** an agency's row: the seller's store the order is in (its ids are that store's own) */
   store?: string | null;
 }
@@ -508,7 +510,7 @@ export async function payRows(db: Db, personId: number, terms: PayTerm[], from: 
         const had = his(was, day);
         if (had === his(now, day)) continue;
         const when = new Date(m.at).toISOString();
-        for (const r of of(had ? was : now)) if (r.amount > 0) rows.push(had ? minus(r, when, r.at) : { ...r, at: when, was: r.at });
+        for (const r of of(had ? was : now)) if (r.amount > 0) rows.push(had ? { ...minus(r, when, r.at), moved: true } : { ...r, at: when, was: r.at, moved: true });
       }
     };
     const moved = [...moves.keys()];

@@ -188,6 +188,10 @@ core.boardCache.ttlMs = Number(process.env.BOARD_CACHE_MS ?? 20_000);
 function openPool(max = config.dbPoolMax, waitMs = 0): Pool {
   const pool = new Pool({
     connectionString: config.databaseUrl,
+    // PostgreSQL's own compiler (jit) off: with a history cut by month and the shops' filter it compiled thousands of
+    // small pieces for one request, for nothing — 50 s for a request that then ran in 0.4 s. The agency's Paie page never
+    // came (22 Dec 2026, measured on a made-up agency of 12 000 orders: 355 s → 4 s, the same answers)
+    options: '-c jit=off',
     max,
     maxUses: config.dbConnMaxUses,
     maxLifetimeSeconds: config.dbConnMaxSeconds,

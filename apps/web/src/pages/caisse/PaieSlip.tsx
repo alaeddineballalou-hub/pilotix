@@ -144,7 +144,7 @@ function groupsOf(rows: Row[], selfId: number, t: T, mine: boolean): Group[] {
     }
     for (const r of rs.filter((x) => x.kind === 'correction')) {
       const who = whoOf(r, selfId);
-      lines.push({ label: `${String(t('paie.slip.back', { ref: r.ref ?? '' }))}${who.key && who.key !== 'self' ? ` · ${nameOf(who)}` : ''}`, amount: r.amount, tone: 'back' });
+      lines.push({ label: `${String(t(r.moved ? 'paie.slip.backMoved' : 'paie.slip.back', { ref: r.ref ?? '' }))}${who.key && who.key !== 'self' ? ` · ${nameOf(who)}` : ''}`, amount: r.amount, tone: 'back' });
     }
     out.push({
       key: task,
@@ -344,7 +344,7 @@ function SlipView({ d, mine = false, onClose, onCaisse, inSheet = false, loading
                   <small>
                     {r.kind === 'correction' ? (
                       <>
-                        <em className="pp-down">{t('paie.orders.backTag')}</em> · {t('paie.orders.back', { d: when(r.at), was: when(r.was ?? r.at) })}
+                        <em className="pp-down">{t('paie.orders.backTag')}</em> · {t(r.moved ? 'paie.orders.backMoved' : 'paie.orders.back', { d: when(r.at), was: when(r.was ?? r.at) })}
                       </>
                     ) : (
                       <>
@@ -352,7 +352,7 @@ function SlipView({ d, mine = false, onClose, onCaisse, inSheet = false, loading
                           {da(r.price)}
                           {r.qty > 1 ? ` ×${r.qty}` : ''}
                         </span>{' '}
-                        · {t(`paie.orders.event.${r.event}`, { d: when(r.at) })} · {taskTitle(t, r.task, mine)}
+                        · {r.moved ? t('paie.orders.gotMoved', { d: when(r.at), was: when(r.was ?? r.at) }) : t(`paie.orders.event.${r.event}`, { d: when(r.at) })} · {taskTitle(t, r.task, mine)}
                       </>
                     )}
                     {who.key && who.key !== 'self' ? ` · ${t('paie.orders.team', { name: who.key === 'unknown' ? t('paie.team.unknown') : (who.name ?? '') })}` : ''}

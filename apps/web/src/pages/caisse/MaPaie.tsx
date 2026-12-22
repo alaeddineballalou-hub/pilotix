@@ -355,7 +355,7 @@ export function Orders({ d }: { d: PayMine }) {
                   {/* a delivery already paid that stopped being « Livrée »: taken back from this pay */}
                   {r.kind === 'correction' && (
                     <>
-                      <em className="pp-down">{t('paie.orders.backTag')}</em> · {t('paie.orders.back', { d: when(r.at), was: when(r.was) })}
+                      <em className="pp-down">{t('paie.orders.backTag')}</em> · {t(r.moved ? 'paie.orders.backMoved' : 'paie.orders.back', { d: when(r.at), was: when(r.was) })}
                       {r.agent ? ` · ${t('paie.orders.team', { name: r.agent })}` : ''}
                     </>
                   )}
@@ -365,7 +365,7 @@ export function Orders({ d }: { d: PayMine }) {
                         {da(r.price)}
                         {r.qty > 1 ? ` ×${r.qty}` : ''}
                       </span>{' '}
-                      · {t(`paie.orders.event.${r.event}`, { d: when(r.at) })}
+                      · {r.moved ? t('paie.orders.gotMoved', { d: when(r.at), was: when(r.was) }) : t(`paie.orders.event.${r.event}`, { d: when(r.at) })}
                       {r.agent ? ` · ${t('paie.orders.team', { name: r.agent })}` : ''}
                       {r.upsell > 0 && <em className="pp-up"> · {t('paie.orders.upsell', { count: r.extra })}</em>}
                     </>
