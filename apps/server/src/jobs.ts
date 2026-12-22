@@ -7,6 +7,7 @@ import { config } from './config';
 import { CoreService, ShopRef } from './core.service';
 import { watchNow } from './courierWatch';
 import { doctorState, setBacklogProbe } from './doctor';
+import { HookModule } from './hookqueue';
 import { mailConfigured, sendMail } from './mail';
 import { pilotCoachMail, qualityAlertMail, reminderMail } from './mails';
 import { syncTurnstile } from './turnstile';
@@ -490,5 +491,6 @@ async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promis
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
 }
 
-@Module({ providers: [JobsService] })
+// (HookModule: the webhooks saved in Redis are worked where the jobs run, S-11c)
+@Module({ imports: [HookModule], providers: [JobsService] })
 export class JobsModule {}

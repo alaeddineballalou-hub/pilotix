@@ -24,6 +24,7 @@ export { APP_SESSION, APP_EXPIRES, isAppUserAgent, isAppSession, appRenewal, rev
 // web demo's bundle, which cannot hold node:crypto, and broke the site's build (Pilotix CI red from 16 Dec 2026).
 export { DB_POOLS, copiesThatFit, POOL_WAIT_TIMEOUT, isPoolWaitTimeout, CUSTOMERS_BUSY, busyPageHtml } from './dbpools';
 export { processRole, roleParts, PROCESS_ROLES, type ProcessRole } from './processrole';
+export { answerActed, hookRefused, unansweredMessage } from './hookreplay';
 export { seedDemo, seedBase } from './seed';
 export { seedLoad, LOAD_DEFAULT, type LoadSizes, type LoadResult } from './seedload';
 export { seedPilotDemo } from './seeds/pilot';

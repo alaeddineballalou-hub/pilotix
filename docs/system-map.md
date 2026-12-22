@@ -87,6 +87,14 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   waits 2 s and its old lines show again until it is back; a Redis cut on the website hides the worker's job lines
   (« Redis » is red then). Tested with two processes in `scripts/split-test.mjs`. Live with two processes only after `deploy/docker-compose.yml`
   runs a worker (the owner's yes).
+- Meta's and TikTok's webhooks (S-11c, `hookqueue.ts`): checked, saved in Redis (`pilotix-hooks`, one job per shop and kind),
+  answered 200, then worked where the jobs run, with 10 tries over about 17 minutes for a passing failure (only what
+  failed; a refusal of the core is logged and left). Dellal's answer is its own job (`pilotix-answers`, 2 s after the
+  message, 3 tries); a cut one runs again only when it had not acted (core `hookreplay.ts`). Redis away or no
+  `REDIS_URL`: worked in the request's background, once. Given-up jobs stay a week in Redis (customers' words in them).
+  Known limit: an answer sent but not yet written in the chat when the process dies can be sent a second time.
+  Couriers' and SMS webhooks are still worked before their answer (the sender sends again after an error): S-11c2.
+  Tested with killed processes in `scripts/hookqueue-test.mjs`.
 - Shops are processed in parallel (`JOB_SHOPS_PARALLEL`).
 - Demo shops, sleeping shops (`JOB_SLEEP_DAYS`) and shops whose plan lacks the job's feature are skipped (the
   `FEATURE` map in `jobs.ts`).

@@ -46,6 +46,7 @@ import { domainLookup } from './domainDns';
 import { domainEcho, echoNonceOk, reachDomain } from './domainEcho';
 import { referralSignupMail, signupConfirmMail, signupExistsMail, verifyMail } from './mails';
 import { fcmHooks } from './fcm';
+import { HookModule, type HookJob, HookQueue, hookJobs } from './hookqueue';
 import { push as webPush, pushKeys as webPushKeys } from './push';
 import type { Mail } from './mail';
 import { syncTurnstile } from './turnstile';
@@ -357,16 +358,6 @@ const robotNo = (res: any) =>
  */
 const toOwnPage = (res: any, to: string) => res.status(302).header('Location', to).header('Cache-Control', 'no-store').send();
 
-/** Dellal: newest message per conversation and the answer running for it (per shop). */
-const latest = new Map<string, number>();
-const running = new Map<string, Promise<unknown>>();
-/** CM AI agent: one answer at a time per shop (comments arrive in bursts under an ad). */
-const cmQueues = new Map<number, Promise<unknown>>();
-/**
- * A reply written outside Pilotix waits this long before it is shown: Pilotix's own sending has written its message by
- * then (its copy from Meta is told apart), and the customer's message sent just before it has arrived.
- */
-const ECHO_WAIT_MS = 4000;
 function optionalDellal(): any {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -536,6 +527,7 @@ class ApiController {
     @Inject(REQUEST) private readonly httpRequest: { headers: Record<string, string | undefined> },
     private readonly core: CoreService,
     private readonly jwt: JwtService,
+    private readonly hooks: HookQueue,
   ) {}
 
   /** A shop token: the person's account in that shop, its token version, its shop, and its own id (« Se déconnecter »). */
@@ -2341,7 +2333,7 @@ class ApiController {
     return res.status(403).send({ message: 'Jeton de vérification invalide' });
   }
 
-  /** WhatsApp, Messenger and Instagram messages, and comments on posts and ads. Answers 200 at once; Dellal and the CM AI agent reply in the background. */
+  /** WhatsApp, Messenger and Instagram messages, and comments on posts and ads. Saved, then 200; Dellal and the CM AI agent reply in the background. */
   @Public()
   @Post(['hooks/meta', 's/:shop/hooks/meta'])
   async metaHook(@Param('shop') shop: string | undefined, @Req() req: RawBodyRequest<any>, @Headers('x-hub-signature-256') sig: string, @Body() body: any) {
@@ -2375,13 +2367,8 @@ class ApiController {
     // the replies the shop wrote outside Pilotix (Meta Business Suite…): shown in the chat, Dellal stops there. The shop's
     // own Meta app is not known here: Pilotix's copies are told apart by their words (dellal › outsideReply)
     const echoes: any[] = !linked && m?.parseMetaEchoes ? m.parseMetaEchoes(body) : [];
-    void this.handleIncoming(ref, list);
-    void this.handleComments(ref, comments);
-    this.handleCommentChanges(ref, commentChanges);
-    void this.handleStatuses(ref, statuses);
-    void this.handleLeads(ref, leads);
-    void this.handleEdits(ref, [], [], unsends);
-    this.handleEchoes(ref, echoes);
+    // saved first, then 200, then worked with retries (S-11c, hookqueue.ts)
+    await this.hooks.take(hookJobs(ref, { incoming: list, comments, commentChanges, statuses, leads, edits: unsends.map((u) => ({ ...u, did: 'unsent' })), echoes }, true));
     return { ok: true, received: list.length + comments.length + commentChanges.length + statuses.length + leads.length + unsends.length + echoes.length };
   }
 
@@ -2465,6 +2452,7 @@ class ApiController {
     }
     const m = optionalDellal();
     let received = 0;
+    const jobs: HookJob[] = [];
     // the Page's own messages come back from Meta: Pilotix's (written with this app) are not replies from outside
     const ownApp = body?.object === 'page' || body?.object === 'instagram' ? ((await core.socialApps(this.core.t).catch(() => null))?.meta.appId ?? '') : '';
     for (const r of await core.routeMeta(this.core.t, body)) {
@@ -2486,16 +2474,12 @@ class ApiController {
       const adIssues: any[] = m?.parseMetaAdIssues ? m.parseMetaAdIssues(r.body) : [];
       // « Connecter WhatsApp »: what became of the boutique's WhatsApp messages (delivered, read, failed → SMS)
       const statuses: any[] = m?.parseWhatsAppStatuses ? m.parseWhatsAppStatuses(r.body) : [];
-      void this.handleIncoming(ref, list);
-      void this.handleComments(ref, comments);
-      this.handleCommentChanges(ref, commentChanges);
-      void this.handleLeads(ref, leads);
-      void this.handleEdits(ref, edits, reactions, unsends);
-      void this.handleAdIssues(ref, adIssues);
-      void this.handleStatuses(ref, statuses);
-      this.handleEchoes(ref, echoes);
+      const changes = [...edits.map((e) => ({ ...e, did: 'edited' })), ...reactions.map((e) => ({ ...e, did: 'reacted' })), ...unsends.map((e) => ({ ...e, did: 'unsent' }))];
+      jobs.push(...hookJobs(ref, { incoming: list, comments, commentChanges, leads, edits: changes, adIssues, statuses, echoes }));
       received += list.length + comments.length + commentChanges.length + leads.length + edits.length + reactions.length + unsends.length + adIssues.length + statuses.length + echoes.length;
     }
+    // every shop's part saved together, then 200, then worked with retries (S-11c, hookqueue.ts)
+    await this.hooks.take(jobs);
     return { ok: true, received };
   }
 
@@ -2542,17 +2526,6 @@ class ApiController {
     return this.core.call(ref, 'notify.smsEvent', session, ev);
   }
 
-  private async handleStatuses(ref: ShopRef, list: any[]) {
-    if (!list.length) return;
-    const session = await this.core.systemSession(ref);
-    for (const st of list) {
-      // a campaign's message (Marketing › Campagnes), else Delivery AI's
-      const c: any = await this.core.call(ref, 'campaigns.waStatus', session, st).catch(() => null);
-      if (c?.ok) continue;
-      await this.core.call(ref, 'notify.waStatus', session, st).catch((e) => new Logger('Delivery AI').warn(`[${ref.shop.slug}] status ${st?.id}: ${e?.message ?? e}`));
-    }
-  }
-
   /** TikTok messages (from TikTok's business messaging or a bridge): { user_id, name?, text, message_id? }. Key = Dellal verify token, in ?key= or header x-webhook-key. */
   @Public()
   @Post(['hooks/tiktok', 's/:shop/hooks/tiktok'])
@@ -2563,150 +2536,9 @@ class ApiController {
     const text = String(body?.text ?? body?.content?.text ?? '').trim();
     const user = String(body?.user_id ?? body?.sender?.id ?? '').trim();
     if (!text || !user) throw new core.AppError('bad_request', 'user_id et text requis');
-    void this.handleIncoming(ref, [{ channel: 'tiktok', externalId: user, accountId: null, name: body?.name ? String(body.name) : null, text: text.slice(0, 4000), messageId: body?.message_id ? String(body.message_id) : null, source: null }]);
+    // a message without an id gets one here, so a second try after a cut is still the same message (S-11c)
+    await this.hooks.take(hookJobs(ref, { incoming: [{ channel: 'tiktok', externalId: user, accountId: null, name: body?.name ? String(body.name) : null, text: text.slice(0, 4000), messageId: body?.message_id ? String(body.message_id) : `px-${randomUUID()}`, source: null }] }, true));
     return { ok: true };
-  }
-
-  /** Stores each message, then lets Dellal answer once the customer stops typing (2 s), one answer at a time per conversation. */
-  private async handleIncoming(ref: ShopRef, list: any[]) {
-    const log = new Logger('Dellal');
-    for (const raw of list) {
-      let msg = raw;
-      try {
-        const session = await this.core.systemSession(ref);
-        // Marketing › Campagnes: « Stop » ends the offers (said back to the customer, nothing for Dellal); « Je commande »
-        // goes to Dellal with the campaign's product; any answer counts for the campaign
-        if (msg?.channel === 'whatsapp') {
-          const c: any = await this.core.call(ref, 'campaigns.reply', session, { phone: String(msg.externalId), payload: msg.payload ?? null, text: msg.text ?? null, accountId: msg.accountId ?? null, messageId: msg.messageId ?? null }).catch(() => null);
-          if (c?.stop) continue;
-          if (c?.text) msg = { ...msg, text: c.text };
-        }
-        // Referral › Code promo: someone opened the chat again from an ad or an m.me ?ref= link, without a message
-        // (where they come from is kept; the welcome code goes by itself when that ad is « Awareness 🎁 »)
-        if (msg?.referral) {
-          await this.core.call(ref, 'dellal.referral', session, { channel: msg.channel, externalId: msg.externalId, accountId: msg.accountId ?? null, source: msg.source ?? null });
-          continue;
-        }
-        const r: any = await this.core.call(ref, 'dellal.receive', session, msg);
-        if (!r) continue;
-        // a Messenger or Instagram chat: Meta's user profile gives the customer's name and photo (in the background:
-        // Dellal's answer does not wait for it; dellal.metaName says when to ask). Meta's « no » goes in the log, so we
-        // know why a chat has none.
-        if (msg?.channel === 'messenger' || msg?.channel === 'instagram')
-          void this.core
-            .call(ref, 'dellal.metaName', session, { id: r.conversationId })
-            .then((n: any) => {
-              if (n?.error) log.warn(`[${ref.shop.slug}] conversation ${r.conversationId}: Meta gave no name or photo: ${n.error}`);
-            })
-            .catch((e: any) => log.warn(`[${ref.shop.slug}] conversation ${r.conversationId}, name: ${e?.message ?? e}`));
-        const conv = `${ref.shop.id}:${r.conversationId}`;
-        latest.set(conv, r.messageId);
-        setTimeout(() => {
-          if (latest.get(conv) !== r.messageId) return; // a newer message will be answered instead
-          const prev = running.get(conv) ?? Promise.resolve();
-          const next = prev
-            .then(() => this.core.call(ref, 'dellal.answer', session, { id: r.conversationId }))
-            .catch((e) => log.warn(`[${ref.shop.slug}] conversation ${r.conversationId}: ${e?.message ?? e}`))
-            .finally(() => {
-              if (running.get(conv) === next) running.delete(conv);
-              if (latest.get(conv) === r.messageId) latest.delete(conv);
-            });
-          running.set(conv, next);
-        }, 2000);
-      } catch (e: any) {
-        log.warn(`[${ref.shop.slug}] incoming ${msg?.channel} message refused: ${e?.message ?? e}`);
-      }
-    }
-  }
-
-  /** Stores each comment, then lets the CM AI agent handle it after the shop's delay (the sweep job catches missed ones). */
-  private async handleComments(ref: ShopRef, list: any[]) {
-    const log = new Logger('CM');
-    for (const c of list) {
-      try {
-        const session = await this.core.systemSession(ref);
-        const r: any = await this.core.call(ref, 'cm.receive', session, c);
-        if (!r?.enabled) continue;
-        setTimeout(() => {
-          const prev = cmQueues.get(ref.shop.id) ?? Promise.resolve();
-          const next = prev.then(() => this.core.call(ref, 'cm.run', session, { id: r.commentId })).catch((e) => log.warn(`[${ref.shop.slug}] comment ${r.commentId}: ${e?.message ?? e}`));
-          cmQueues.set(ref.shop.id, next);
-          void next.finally(() => cmQueues.get(ref.shop.id) === next && cmQueues.delete(ref.shop.id));
-        }, Math.max(0, Number(r.delaySec) || 0) * 1000);
-      } catch (e: any) {
-        log.warn(`[${ref.shop.slug}] incoming ${c?.channel} comment refused: ${e?.message ?? e}`);
-      }
-    }
-  }
-
-  /**
-   * A comment deleted, hidden or shown again directly on Facebook (the owner, 12 Dec 2026, his choice 5): a few seconds
-   * later (Pilotix's own « Masquer » is written first, so it is never taken for one made on Facebook), it leaves Pilot
-   * Comments, or goes to « Masqués » (cm › commentChanged).
-   */
-  private handleCommentChanges(ref: ShopRef, list: any[]) {
-    if (!list.length) return;
-    const log = new Logger('CM');
-    setTimeout(() => {
-      void (async () => {
-        const session = await this.core.systemSession(ref);
-        for (const c of list) await this.core.call(ref, 'cm.changed', session, c).catch((x: any) => log.warn(`[${ref.shop.slug}] comment ${c?.verb}: ${x?.message ?? x}`));
-      })().catch((x: any) => log.warn(`[${ref.shop.slug}] comment changes: ${x?.message ?? x}`));
-    }, 5_000);
-  }
-
-  /**
-   * Edited messages and reactions: the conversation shows them. An edited message nobody answered yet is answered with its
-   * new text (the waiting answer reads it); one already answered changes what Dellal reads next time. A message the
-   * customer took back (unsend) loses its words, photo and voice note; a waiting answer to it does not go.
-   */
-  private async handleEdits(ref: ShopRef, edits: any[], reactions: any[], unsends: any[] = []) {
-    if (!edits.length && !reactions.length && !unsends.length) return;
-    const log = new Logger('Dellal');
-    const session = await this.core.systemSession(ref);
-    for (const e of edits) await this.core.call(ref, 'dellal.edited', session, e).catch((x: any) => log.warn(`[${ref.shop.slug}] edited message: ${x?.message ?? x}`));
-    for (const r of reactions) await this.core.call(ref, 'dellal.reacted', session, r).catch((x: any) => log.warn(`[${ref.shop.slug}] reaction: ${x?.message ?? x}`));
-    for (const u of unsends) await this.core.call(ref, 'dellal.unsent', session, u).catch((x: any) => log.warn(`[${ref.shop.slug}] unsent message: ${x?.message ?? x}`));
-  }
-
-  /**
-   * The replies the shop wrote outside Pilotix (Meta Business Suite, the Messenger / Instagram app): a few seconds later
-   * (ECHO_WAIT_MS) each one shows in its chat on every open screen and Dellal stops there, so nobody answers the customer
-   * twice (dellal › outsideReply).
-   */
-  private handleEchoes(ref: ShopRef, list: any[]) {
-    if (!list.length) return;
-    const log = new Logger('Dellal');
-    setTimeout(() => {
-      void (async () => {
-        const session = await this.core.systemSession(ref);
-        for (const e of list) await this.core.call(ref, 'dellal.outside', session, e).catch((x: any) => log.warn(`[${ref.shop.slug}] reply written outside Pilotix: ${x?.message ?? x}`));
-      })().catch((x: any) => log.warn(`[${ref.shop.slug}] replies written outside Pilotix: ${x?.message ?? x}`));
-    }, ECHO_WAIT_MS);
-  }
-
-  /** Co-Pilot › Publicités: what Meta said about the boutique's ads (rejected, a problem, fine again). */
-  private async handleAdIssues(ref: ShopRef, list: any[]) {
-    if (!list.length) return;
-    const log = new Logger('Co-Pilot');
-    const session = await this.core.systemSession(ref);
-    for (const a of list)
-      await this.core.call(ref, 'ads.issue', session, a).catch((e: any) => {
-        if (!String(e?.message ?? '').includes(core.FEATURE_OFF)) log.warn(`[${ref.shop.slug}] ad ${a?.objectId}: ${e?.message ?? e}`);
-      });
-  }
-
-  /** Marketing › Formulaires: each lead is read from Meta and becomes an order (or waits on the page), one after the other. */
-  private async handleLeads(ref: ShopRef, list: any[]) {
-    if (!list.length) return;
-    const log = new Logger('Formulaires');
-    const session = await this.core.systemSession(ref);
-    for (const l of list) {
-      await this.core.call(ref, 'leads.receive', session, l).catch((e: any) => {
-        // a boutique whose plan has no « Formulaires »: its leads are not taken, without a line in the log each time
-        if (!String(e?.message ?? '').includes(core.FEATURE_OFF)) log.warn(`[${ref.shop.slug}] lead ${l?.leadgenId}: ${e?.message ?? e}`);
-      });
-    }
   }
 
   /** Called by an external scheduler (e.g. every 30 minutes) to refresh courier statuses. Key in header x-webhook-key (or ?key=, older crontabs). */
@@ -2740,7 +2572,7 @@ class ApiController {
 }
 
 @Module({
-  imports: [JwtModule.register({ global: true, secret: config.jwtSecret, signOptions: { expiresIn: config.jwtExpires } })],
+  imports: [HookModule, JwtModule.register({ global: true, secret: config.jwtSecret, signOptions: { expiresIn: config.jwtExpires } })],
   controllers: [ApiController, PlatformController],
   providers: [AuthGuard, PlatformGuard, { provide: APP_FILTER, useClass: ErrorFilter }],
 })

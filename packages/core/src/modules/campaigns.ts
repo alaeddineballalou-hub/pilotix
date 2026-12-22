@@ -342,9 +342,14 @@ export async function onCampaignReply(ctx: Ctx, i: { phone: string; payload?: st
   const stop = m?.[1] === 'stop' || (!!last && STOP_WORDS.test(String(i.text ?? '')));
   if (stop) {
     // the same « Stop » sent again by Meta (its message id, S-12c): already done and said back once, nothing more
-    if (i.messageId && !(await db.query(`INSERT INTO hook_seen (kind, key) VALUES ('wa_stop', $1) ON CONFLICT DO NOTHING RETURNING 1`, [i.messageId])).length) return { stop: true };
-    await stopOffers(db, phone, at);
-    if (last) await db.query(`UPDATE wa_campaign_sends SET tapped = 'stop', replied_at = COALESCE(replied_at, $2) WHERE id = $1`, [last.id, at]);
+    // (seen and done together, S-11c: a « Stop » cut in the middle is done by the next try, never only marked as seen)
+    const done = await db.tx(async (tx) => {
+      if (i.messageId && !(await tx.query(`INSERT INTO hook_seen (kind, key) VALUES ('wa_stop', $1) ON CONFLICT DO NOTHING RETURNING 1`, [i.messageId])).length) return false;
+      await stopOffers(tx, phone, at);
+      if (last) await tx.query(`UPDATE wa_campaign_sends SET tapped = 'stop', replied_at = COALESCE(replied_at, $2) WHERE id = $1`, [last.id, at]);
+      return true;
+    });
+    if (!done) return { stop: true };
     // said back to the customer (the conversation is open: a plain message is allowed)
     if (ctx.server?.dellal) await ctx.server.dellal('send', { channel: 'whatsapp', externalId: phoneIntl(phone), accountId: i.accountId ?? null, text: STOPPED[langOf(last?.lang)] }, ctx).catch(() => null);
     return { stop: true };
