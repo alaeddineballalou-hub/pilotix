@@ -101,6 +101,9 @@ const ACTS: readonly ActIn[] = [
   { id: 'pipeline.filter', in: 'filtre', roles: ['confirmation'] },
   { id: 'pipeline.add', in: 'filtre', roles: ['confirmation'] },
   { id: 'pipeline.close', in: 'qualifies', roles: ['confirmation'] },
+  // the RDV's day: « Venu » / « Absent » at the door (the team, the door's staff), « Payé » by the boutique's own staff only
+  { id: 'pipeline.door', in: 'rdvs', roles: ['confirmation', 'depot'] },
+  { id: 'pipeline.paid', in: 'rdvs', roles: ['depot'] },
   { id: 'caisse.add', in: 'macaisse', roles: ['confirmation', 'suivi', 'depot', 'agent_manager', 'vendeur'] },
   { id: 'caisse.transfer', in: 'macaisse', roles: ['confirmation', 'suivi', 'depot', 'agent_manager', 'vendeur'] },
   { id: 'pay.ask', in: 'macaisse', roles: ['confirmation', 'suivi', 'depot', 'agent_manager'] },

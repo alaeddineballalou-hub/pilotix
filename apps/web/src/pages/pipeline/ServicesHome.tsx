@@ -5,6 +5,7 @@ import { negotiates } from '@pilotix/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { currentShop } from '../../lib/features';
+import { da } from '../../lib/format';
 import { useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
@@ -21,13 +22,13 @@ export function ServicesHome() {
   const nego = negotiates(currentShop()?.business);
   const first = (session?.profile.name ?? '').split(' ')[0];
   const h = q.data;
-  const steps: { id: string; href: string; icon: string; n: number; now?: number; tone: string }[] = h
+  const steps: { id: string; href: string; icon: string; n: number; now?: number; sub?: string; tone: string }[] = h
     ? [
         { id: 'filtre', href: '#/filtre/nouveaux', icon: 'filter', n: h.steps.filtre, now: h.toCall.filtre, tone: 'orange' },
         { id: 'qualifies', href: '#/qualifies/nouveaux', icon: 'userplus', n: h.steps.qualifie, now: h.toCall.qualifie, tone: 'green' },
-        { id: 'rdvs', href: '#/rdvs/avenir', icon: 'calendar', n: h.steps.rdv, tone: 'blue' },
+        { id: 'rdvs', href: h.toMark ? '#/rdvs/aujourdhui' : '#/rdvs/avenir', icon: 'calendar', n: h.steps.rdv, sub: h.toMark ? t('leadsflow.home.toMark', { count: h.toMark }) : undefined, tone: 'blue' },
         ...(nego ? [{ id: 'nego', href: '#/nego/encours', icon: 'handshake', n: h.steps.nego, tone: 'violet' }] : []),
-        { id: 'closes', href: '#/closes/closes', icon: 'checkcircle', n: h.steps.closed, tone: 'ok' },
+        { id: 'closes', href: '#/closes/closes', icon: 'checkcircle', n: h.steps.closed, sub: h.paid ? t('leadsflow.home.paidSum', { amount: da(h.paid) }) : undefined, tone: 'ok' },
       ]
     : [];
   const arr = h?.arrived;
@@ -59,7 +60,7 @@ export function ServicesHome() {
                   <span className="ldf-step-l">{t(`nav.${s.id}`)}</span>
                   <b className="ldf-step-n">{s.n}</b>
                   <span className="ldf-step-s">
-                    {s.now !== undefined ? (s.now > 0 ? t('leadsflow.home.toCall', { count: s.now }) : t('leadsflow.home.none')) : t(`leadsflow.home.under.${s.id}`)}
+                    {s.now !== undefined ? (s.now > 0 ? t('leadsflow.home.toCall', { count: s.now }) : t('leadsflow.home.none')) : (s.sub ?? t(`leadsflow.home.under.${s.id}`))}
                   </span>
                 </a>
               </li>

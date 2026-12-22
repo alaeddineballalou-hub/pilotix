@@ -415,6 +415,16 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'pipeline.reopen': (i) => ((i as { from?: string }).from === 'perdus' ? 'act:pipeline.close' : 'act:pipeline.filter'),
   'pipeline.book': 'act:pipeline.close',
   'pipeline.lose': 'act:pipeline.close',
+  'pipeline.reminded': 'act:pipeline.close',
+  'pipeline.paySaid': 'act:pipeline.close',
+  'pipeline.came': 'act:pipeline.door',
+  'pipeline.absent': 'act:pipeline.door',
+  'pipeline.paid': 'act:pipeline.paid',
+  'pipeline.agenda': 'tab:rdvs/agenda',
+  'pipeline.sessionsAll': 'tab:rdvs/reglages',
+  'pipeline.sessionSave': 'tab:rdvs/reglages',
+  'pipeline.sessionArchive': 'tab:rdvs/reglages',
+  'pipeline.reminderSave': 'tab:rdvs/reglages',
   // Ma caisse
   'caisse.add': 'act:caisse.add',
   'caisse.transfer': 'act:caisse.transfer',
@@ -541,6 +551,11 @@ export const PAGE_PROCS: readonly (readonly [prefix: string, right: string | rea
   ['rdv.', 'page:rendezvous'],
   // a service seller's Leads (pipeline.ts): its Accueil's numbers from the Accueil too, the rest from any of its pages
   ['pipeline.home', ['page:accueil', 'page:filtre', 'page:qualifies', 'page:rdvs', 'page:nego', 'page:closes']],
+  // the door: RDV › Aujourd'hui, or Point de vente for a service seller (the door's tablet; the owner, 21 Dec 2026)
+  ['pipeline.door', ['page:rdvs', 'page:pos']],
+  ['pipeline.came', ['page:rdvs', 'page:pos']],
+  ['pipeline.absent', ['page:rdvs', 'page:pos']],
+  ['pipeline.paid', ['page:rdvs', 'page:nego', 'page:pos']],
   ['pipeline.', ['page:filtre', 'page:qualifies', 'page:rdvs', 'page:nego', 'page:closes']],
   ['spy.', 'page:spy'],
   ['createur.', 'page:createur'],

@@ -148,6 +148,11 @@ export const USER_REFS: readonly Ref[] = [
   ['svc_leads', 'qualified_by', 'orders'],
   ['svc_leads', 'closer_id', 'orders'],
   ['svc_leads', 'agent_id', 'orders'],
+  // the RDV's day: who sent the reminder, who marked « Venu » and « Payé », who wrote down what the person said
+  ['svc_leads', 'reminded_by', 'orders'],
+  ['svc_leads', 'came_by', 'orders'],
+  ['svc_leads', 'paid_by', 'orders'],
+  ['svc_leads', 'pay_said_by', 'orders'],
   ['svc_lead_events', 'by_id', 'orders'],
   // Studio photo › Atelier (modules/atelier.ts): who made a picture or a video with the shop's credits
   ['atelier_shots', 'made_by', 'marketing'],

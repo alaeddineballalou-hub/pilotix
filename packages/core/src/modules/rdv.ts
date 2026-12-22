@@ -166,8 +166,15 @@ async function listCounts(db: Db, now: number): Promise<Record<keyof typeof RDV_
 async function freeSeats(tx: Db, sessionId: number, except: number | null): Promise<{ free: number; held: number; row: any }> {
   const row = (await tx.query('SELECT * FROM rdv_sessions WHERE id = $1 AND archived_at IS NULL FOR UPDATE', [sessionId]))[0];
   if (!row) throw notFound('Session introuvable');
+  // a seat is also held by a service seller's lead booked on the session (Leads › RDV: modules/pipeline.ts)
   const held = num(
-    (await tx.query('SELECT coalesce(sum(seats), 0)::int AS n FROM rdv_bookings WHERE session_id = $1 AND status = ANY($2) AND id <> $3', [sessionId, RDV_TAKES, except ?? 0]))[0]?.n,
+    (
+      await tx.query(
+        `SELECT (coalesce((SELECT sum(seats) FROM rdv_bookings WHERE session_id = $1 AND status = ANY($2) AND id <> $3), 0)
+           + (SELECT count(*) FROM svc_leads WHERE rdv_session_id = $1 AND stage IN ('rdv', 'nego', 'closed')))::int AS n`,
+        [sessionId, RDV_TAKES, except ?? 0],
+      )
+    )[0]?.n,
   );
   return { free: Math.max(0, num(row.seats) - held), held, row };
 }

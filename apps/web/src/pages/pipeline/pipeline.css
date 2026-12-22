@@ -248,3 +248,153 @@
   .ldf-step-n { font-size: 28px; }
   .ldf-more { justify-content: center; flex-wrap: wrap; }
 }
+
+/* ---------- RDV (part 3): where each person stands — waiting, came, paid, absent; a gap when they say they paid */
+.ldf-st { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--raise); color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.ldf-st .bji { width: 14px; height: 14px; }
+.ldf-st.waiting { background: var(--c-warn-tint); color: var(--c-warn-ink); }
+.ldf-st.came { background: var(--c-info-tint); color: var(--c-info-ink); }
+.ldf-st.paid, .ldf-st.open { background: var(--c-ok-tint); color: var(--c-ok-ink); }
+.ldf-st.absent { background: var(--c-bad-tint); color: var(--c-bad-ink); }
+.ldf-st.gap { background: var(--c-bad-ink); color: var(--surface); font-weight: 600; }
+.ldf-st.shut { background: var(--raise); color: var(--c-muted); }
+button.ldf-st { cursor: pointer; }
+button.ldf-st:disabled { cursor: default; opacity: .6; }
+.ldf-smid > .ldf-st { align-self: flex-start; }
+.ldf-srow.gap { background: var(--c-bad-tint); }
+.ldf-paid { color: var(--c-ok-ink); font-size: 13px; font-weight: 600; }
+
+/* À venir: a group per session (or per day), « Envoyer N rappels » on its head */
+.ldf-groups { display: flex; flex-direction: column; gap: 12px; }
+.ldf-group { background: var(--surface); border: 1px solid var(--line); border-radius: var(--sk-r, 22px); overflow: hidden; }
+.ldf-group-h { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.ldf-group-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ldf-group-t b { font-size: 15px; font-weight: 600; }
+.ldf-group-n { color: var(--c-muted); font-size: 13px; white-space: nowrap; }
+.ldf-done { display: inline-flex; align-items: center; gap: 6px; color: var(--c-ok-ink); font-size: 13px; font-weight: 500; }
+.ldf-done .bji { width: 16px; height: 16px; }
+.ldf-later { display: inline-flex; align-items: center; gap: 6px; color: var(--c-muted); font-size: 13px; }
+.ldf-later .bji { width: 15px; height: 15px; }
+.ldf-glist { list-style: none; margin: 0; padding: 0; }
+.ldf-uprow { display: flex; align-items: center; gap: 10px 16px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.ldf-uprow:first-child { border-top: 0; }
+.ldf-uprow > .ldf-sid { flex: 1; }
+.ldf-gtime { min-width: 46px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ldf-rlist { list-style: none; margin: 0; padding: 0; }
+.ldf-rlist li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ldf-rlist li:first-child { border-top: 0; }
+.ldf-rlist li > .ldf-sid { flex: 1; }
+.ldf-rlist li.ok .ldf-sid b { color: var(--c-muted); }
+.ldf-rlist .btn { min-width: 116px; justify-content: center; }
+
+/* The door: one big search, then today's people as cards */
+.ldf-door { display: flex; flex-direction: column; gap: 16px; }
+.ldf-door-search { display: flex; align-items: center; gap: 10px; max-width: 720px; height: 56px; padding: 0 18px; border: 1px solid var(--line); border-radius: var(--sk-r-ctl, 16px); background: var(--field, var(--surface)); color: var(--c-muted); }
+.ldf-door-search:focus-within { border-color: var(--c-accent); box-shadow: 0 0 0 3px var(--c-accent-tint); }
+.ldf-door-search .bji { width: 20px; height: 20px; flex: none; }
+.ldf .ldf-door-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; box-shadow: none; padding: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: 18px; }
+.ldf-door-sec { display: flex; flex-direction: column; gap: 10px; }
+.ldf-door-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.ldf-door-h { margin: 0; font-size: 16px; font-weight: 600; }
+.ldf-door-none { margin: 0; padding: 28px 16px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--sk-r, 22px); }
+.ldf-door-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.ldf-dcard { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-inline-start: 4px solid var(--line); border-radius: var(--sk-r, 22px); }
+.ldf-dcard.s-waiting { border-inline-start-color: var(--c-warn-ink); }
+.ldf-dcard.s-came { border-inline-start-color: var(--c-info-ink); }
+.ldf-dcard.s-paid { border-inline-start-color: var(--c-ok-ink); }
+.ldf-dcard.s-absent { border-inline-start-color: var(--c-bad-ink); }
+.ldf-dcard-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.ldf-dcard-h b { font-size: 16px; }
+.ldf-dcard-w { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--c-muted); font-size: 13px; }
+.ldf-dcard-w .bji { width: 16px; height: 16px; flex: none; }
+.ldf-dcard-due { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ldf-dcard-paid { margin: 0; color: var(--c-ok-ink); font-weight: 600; }
+.ldf-dcard-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ldf-dcard-acts .btn { min-height: 44px; }
+.ldf-dcard-acts .btn.primary { flex: 1; justify-content: center; }
+
+/* Agenda: a column per day */
+.ldf-agenda { display: flex; flex-direction: column; gap: 12px; }
+.ldf-ag-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ldf-ag-nav b { font-weight: 600; padding: 0 4px; }
+.ldf-ag-short { display: none; }
+.ldf-ag-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.ldf-ag-day { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 168px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+.ldf-ag-day.today { border-color: var(--c-accent); box-shadow: inset 0 0 0 1px var(--c-accent); }
+.ldf-ag-dh { margin: 0; font-size: 13px; font-weight: 600; text-transform: capitalize; }
+.ldf-ag-none { margin: 0; font-size: 12px; }
+.ldf-ag-ses { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 12px; background: var(--sky-soft); }
+.ldf-ag-ses > b { font-size: 13px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ldf-ag-ses > .ldf-sub { font-size: 12px; }
+.ldf-ag-who { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.ldf-ag-who li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ldf-ag-who li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldf-ag-rdv { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 6px 8px; border-radius: 10px; background: var(--raise); border-inline-start: 3px solid var(--line); font-size: 12px; }
+.ldf-ag-rdv > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldf-ag-t { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ldf-ag-legend { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--c-muted); font-size: 12px; }
+.ldf-ag-legend span { display: inline-flex; align-items: center; gap: 6px; }
+:is(.ldf-ag-who, .ldf-ag-legend) i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c-muted); }
+:is(.ldf-ag-who li, .ldf-ag-legend span).s-waiting i { background: var(--c-warn-ink); }
+:is(.ldf-ag-who li, .ldf-ag-legend span).s-came i { background: var(--c-info-ink); }
+:is(.ldf-ag-who li, .ldf-ag-legend span).s-paid i { background: var(--c-ok-ink); }
+:is(.ldf-ag-who li, .ldf-ag-legend span).s-absent i { background: var(--c-bad-ink); }
+.ldf-ag-rdv.s-waiting { border-inline-start-color: var(--c-warn-ink); }
+.ldf-ag-rdv.s-came { border-inline-start-color: var(--c-info-ink); }
+.ldf-ag-rdv.s-paid { border-inline-start-color: var(--c-ok-ink); }
+.ldf-ag-rdv.s-absent { border-inline-start-color: var(--c-bad-ink); }
+
+/* RDV › Réglages: the sessions, the reminder's words and what the person reads */
+.ldf-set-top { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
+.ldf-set-top > div { display: flex; flex-direction: column; gap: 6px; }
+.ldf-sesslist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.ldf-sess { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto auto auto auto; grid-template-areas: 'd id n p o a'; align-items: center; gap: 8px 14px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.ldf-sess:first-child { border-top: 0; }
+.ldf-sess.past { color: var(--c-muted); }
+.ldf-sess > .ldf-sess-d { grid-area: d; display: flex; flex-direction: column; text-transform: capitalize; }
+.ldf-sess-d b { font-size: 13px; font-weight: 600; }
+.ldf-sess > .ldf-sid { grid-area: id; }
+.ldf-sess > .ldf-sess-n { grid-area: n; }
+.ldf-sess > .ldf-sess-p { grid-area: p; }
+.ldf-sess > .ldf-st { grid-area: o; }
+.ldf-sess > .ldf-sacts { grid-area: a; align-items: center; }
+.ldf-sess-n, .ldf-sess-p { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ldf-sess-none { margin: 0; }
+.ldf-sess-past > summary { cursor: pointer; padding: 4px 0 8px; color: var(--c-muted); font-size: 13px; }
+.ldf-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ldf-3 { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 10px; }
+.ldf-check { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.ldf-check input { width: 18px; height: 18px; margin: 0; }
+.ldf-vars { display: flex; flex-wrap: wrap; gap: 6px; }
+.ldf-var { height: 30px; padding: 0 10px; border: 1px dashed var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; direction: ltr; cursor: pointer; }
+.ldf-var:hover { border-color: var(--c-accent); }
+.ldf-preview { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 14px; background: var(--c-ok-tint); }
+.ldf-preview p { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.5; }
+
+@media (max-width: 1100px) {
+  .ldf-ag-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ldf-sess { grid-template-columns: 96px minmax(0, 1fr) auto auto; grid-template-areas: 'd id o a' 'd id n p'; }
+}
+@media (max-width: 760px) {
+  .ldf-group-h .btn { flex: 1 1 100%; justify-content: center; min-height: 44px; }
+  .ldf-uprow { flex-wrap: wrap; padding: 10px 14px; }
+  .ldf-uprow > .ldf-sid { flex: 1 1 calc(100% - 60px); }
+  .ldf-uprow > .ldf-sacts { margin-inline-start: auto; }
+  .ldf-door-search { height: 52px; }
+  .ldf .ldf-door-search input { font-size: 16px; }
+  .ldf-door-grid { grid-template-columns: 1fr; }
+  .ldf-ag-nav { flex-wrap: nowrap; }
+  .ldf-ag-nav b { flex: 1; min-width: 0; text-align: center; }
+  .ldf-ag-long { display: none; }
+  .ldf-ag-short { display: inline; }
+  .ldf-ag-grid { grid-template-columns: 1fr; }
+  .ldf-ag-day { min-height: 0; }
+  .ldf-ag-day:has(> .ldf-ag-none) { flex-direction: row; align-items: center; justify-content: space-between; }
+  .ldf-sess { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: 'd d d a' 'id id id id' 'n p . o'; padding: 10px 12px; }
+  .ldf-sess > .ldf-sess-d { flex-direction: row; align-items: baseline; gap: 8px; }
+  .ldf-sess .ldf-sid b { white-space: normal; }
+  .ldf-sess > .ldf-st { justify-self: end; }
+  .ldf-2 { grid-template-columns: 1fr; }
+  .ldf-3 { grid-template-columns: 1fr 1fr; }
+  .ldf-3 > :first-child { grid-column: 1 / -1; }
+}

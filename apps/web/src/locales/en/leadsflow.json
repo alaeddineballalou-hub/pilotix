@@ -96,7 +96,11 @@
     "qualified": "{{name}} went to the closer",
     "noAnswer": "No answer saved for {{name}}",
     "booked": "Appointment booked for {{name}}",
-    "backToCloser": "{{name}} is back with the closer"
+    "backToCloser": "{{name}} is back with the closer",
+    "came": "{{name}} came",
+    "absent": "{{name}}: absent",
+    "paid": "{{name}} paid",
+    "paySaid": "Answer saved"
   },
   "wa": {
     "rdv": "Hello {{name}}, this is {{shop}}. Your appointment is booked: {{when}}. See you soon!",
@@ -152,10 +156,10 @@
       "reglages": "The closer’s call script."
     },
     "rdvs": {
-      "avenir": "The upcoming appointments, with the WhatsApp message ready to send.",
+      "avenir": "The appointments to come, by session: send the day-before reminder on WhatsApp.",
       "aujourdhui": "Today’s appointments, and those of the past days not marked yet.",
-      "venus": "The people who came to their appointment: « Came » is marked on arrival.",
-      "absents": "The people who did not come, to call for another appointment.",
+      "venus": "The people who came and have not paid yet. After 2 days without « Paid », ask them.",
+      "absents": "The absent people: a new appointment, or « Lost ».",
       "agenda": "The sessions and the time slots, day by day.",
       "reglages": "The sessions, the time slots and the day-before reminder."
     },
@@ -182,7 +186,9 @@
     },
     "rdvs": {
       "avenir": "No upcoming appointment.",
-      "aujourdhui": "No appointment today."
+      "aujourdhui": "No appointment today.",
+      "venus": "Nobody to follow for payment.",
+      "absents": "Nobody absent."
     },
     "nego": {
       "encours": "No negotiation in progress."
@@ -242,6 +248,124 @@
       "rdvs": "Appointments booked",
       "nego": "Still thinking",
       "closes": "Paid over the period"
+    },
+    "toMark_one": "{{count}} to mark today",
+    "toMark_other": "{{count}} to mark today",
+    "paidSum": "{{amount}} received"
+  },
+  "remind": {
+    "people_one": "{{count}} person",
+    "people_other": "{{count}} people",
+    "send_one": "Send {{count}} reminder",
+    "send_other": "Send {{count}} reminders",
+    "allSent": "Reminders sent",
+    "sent": "Reminder sent",
+    "todo": "Reminder to send",
+    "title": "Day-before reminders · {{title}}",
+    "help": "Tap WhatsApp for each person: the message is already written. Pilotix notes who got it.",
+    "one": "WhatsApp",
+    "sendX": "Send the reminder to {{name}} on WhatsApp",
+    "close": "Done ({{done}}/{{count}})",
+    "later": "Reminder to send: {{day}}"
+  },
+  "door": {
+    "search": "Search the name or the phone",
+    "found": "Found",
+    "noneFound": "Nobody with this name or number has an appointment to pay.",
+    "today": "Today’s appointments",
+    "counts": "{{came}} came · {{paid}} paid · {{waiting}} expected",
+    "noneToday": "No appointment today. Search the person’s name above.",
+    "st": {
+      "waiting": "Expected",
+      "came": "Came",
+      "paid": "Paid",
+      "absent": "Absent"
+    },
+    "came": "Came",
+    "paid": "Paid",
+    "absent": "Absent",
+    "due": "To pay: {{amount}}",
+    "paidX": "Paid {{amount}} · {{by}}",
+    "paidTitle": "{{name}} paid",
+    "amount": "Amount received",
+    "full": "The session’s price",
+    "paidSave": "Paid: {{amount}}",
+    "paidHelp": "Only the shop’s own staff marks « Paid »: it is the proof of payment."
+  },
+  "venus": {
+    "cameAt": "Came {{when}}",
+    "toPay": "To pay",
+    "due": "Paid? Ask",
+    "gap": "Gap: says they paid",
+    "notPaid": "Not paid yet",
+    "ask": "Ask",
+    "askTitle": "Did {{name}} pay?",
+    "askSave": "Save",
+    "said": {
+      "paid": "Says they paid",
+      "not_paid": "Not paid yet"
+    },
+    "saidHelp": {
+      "paid": "Nothing is marked « Paid »: the owner gets an alert.",
+      "not_paid": "We keep following them."
     }
+  },
+  "absent": {
+    "at": "Absent from the appointment of {{when}}",
+    "rebook": "New appointment",
+    "rebookTitle": "New appointment for {{name}}",
+    "move": "Change",
+    "moveX": "Change {{name}}’s appointment"
+  },
+  "closes": {
+    "paid": "{{amount}} paid · {{by}}"
+  },
+  "agenda": {
+    "prev": "Week before",
+    "next": "Week after",
+    "today": "Today",
+    "range": "{{from}} – {{to}}",
+    "none": "Nothing",
+    "seats": "{{n}}/{{of}} seats"
+  },
+  "sess": {
+    "title": "Sessions",
+    "help": "The closer puts people on a session; the door reads its price.",
+    "dayHour": "A practice or a salon has no sessions: the closer picks a day and a time.",
+    "new": "New session",
+    "editTitle": "Change the session",
+    "save": "Save",
+    "saved": "Session saved",
+    "archived": "Session removed",
+    "none": "No session. Add the next one.",
+    "past_one": "{{count}} past session",
+    "past_other": "{{count}} past sessions",
+    "taken": "{{n}}/{{of}} seats",
+    "free": "Free",
+    "open": "Open",
+    "closed": "Closed",
+    "toggle": "Open or close the bookings",
+    "editX": "Change {{title}}",
+    "archiveX": "Remove {{title}}",
+    "archiveQ": "Remove « {{title}} »?",
+    "f": {
+      "title": "Title",
+      "titlePh": "E-commerce from zero",
+      "city": "City",
+      "place": "Place (address, room)",
+      "date": "Date",
+      "start": "Start",
+      "end": "End",
+      "seats": "Seats",
+      "price": "Price (DA)",
+      "open": "Open for bookings"
+    }
+  },
+  "remindSet": {
+    "title": "The day-before reminder",
+    "help": "The WhatsApp message sent the day before the appointment. {rdv} puts the day, the time, the session and the place.",
+    "preview": "What the person will read",
+    "save": "Save the message",
+    "saved": "Message saved"
   }
 }

@@ -208,20 +208,21 @@ export const STORE_MENU: MenuItem[] = [
   {
     id: 'pipeline',
     icon: 'filter',
-    roles: ['confirmation'],
+    // the door's staff (the depot role: « Point de vente » is the door) opens RDV only: today's, and the agenda
+    roles: ['confirmation', 'depot'],
     cond: 'services',
     pages: ['filtre', 'qualifies', 'rdvs', 'nego', 'closes'],
     children: [
-      { id: 'filtre', href: '#/filtre', icon: 'filter', count: 'leadsFiltre', tone: 'nc-n' },
-      { id: 'qualifies', href: '#/qualifies', icon: 'userplus', count: 'leadsQualifies', tone: 'nc-n' },
-      { id: 'rdvs', href: '#/rdvs', icon: 'calendar' },
-      { id: 'nego', href: '#/nego', icon: 'handshake', cond: 'negotiates' },
-      { id: 'closes', href: '#/closes', icon: 'checkcircle' },
+      { id: 'filtre', href: '#/filtre', icon: 'filter', count: 'leadsFiltre', tone: 'nc-n', roles: ['confirmation'] },
+      { id: 'qualifies', href: '#/qualifies', icon: 'userplus', count: 'leadsQualifies', tone: 'nc-n', roles: ['confirmation'] },
+      { id: 'rdvs', href: '#/rdvs', icon: 'calendar', count: 'leadsRdvs', tone: 'nc-n' },
+      { id: 'nego', href: '#/nego', icon: 'handshake', cond: 'negotiates', roles: ['confirmation'] },
+      { id: 'closes', href: '#/closes', icon: 'checkcircle', roles: ['confirmation'] },
     ],
   },
   { id: 'filtre', icon: 'filter', roles: ['confirmation'], subs: MENU_TABS.filtre, flow: true, hidden: true, cond: 'services', tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'leadsflow.tabs.filtre' } },
   { id: 'qualifies', icon: 'userplus', roles: ['confirmation'], subs: MENU_TABS.qualifies, flow: true, hidden: true, cond: 'services', tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'leadsflow.tabs.qualifies' } },
-  { id: 'rdvs', icon: 'calendar', roles: ['confirmation'], subs: MENU_TABS.rdvs, hidden: true, cond: 'services', tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'leadsflow.tabs.rdvs' } },
+  { id: 'rdvs', icon: 'calendar', roles: ['confirmation', 'depot'], subs: MENU_TABS.rdvs, hidden: true, cond: 'services', tabRoles: { avenir: ['confirmation'], venus: ['confirmation'], absents: ['confirmation'], reglages: BOARDS }, tabNames: { prefix: 'leadsflow.tabs.rdvs' } },
   { id: 'nego', icon: 'handshake', roles: ['confirmation'], subs: MENU_TABS.nego, hidden: true, cond: ['services', 'negotiates'], tabRoles: { reglages: BOARDS }, tabNames: { prefix: 'leadsflow.tabs.nego' } },
   { id: 'closes', icon: 'checkcircle', roles: ['confirmation'], subs: MENU_TABS.closes, hidden: true, cond: 'services', tabNames: { prefix: 'leadsflow.tabs.closes' } },
   // its « Réglages » tab: the owners and the agent managers by default (each card inside keeps who may change it)

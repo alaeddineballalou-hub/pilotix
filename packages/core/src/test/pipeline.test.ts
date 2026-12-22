@@ -1,10 +1,12 @@
 // A service seller's Leads (the owner, 21 Dec 2026): the score of the filter (« 4 Score + agent filtre »: green straight
 // to the closer, red out, orange called by the filter agent), the filter agent's and the closer's buttons, the RDV in a
 // session or at an hour, the menu's numbers, a Meta form's lead becoming a lead (never an order), and a product seller
-// that sees none of it.
+// that sees none of it. Part 3 (22 Dec 2026): the RDV's day — the reminder, the door (« Venu », « Absent », « Payé » by
+// the boutique's own staff only), the check 2 days after « Venu » (« Il a payé » rings the owners), the sessions and the
+// reminder's words in Réglages, the agenda.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
-import { defaultLeadsSettings, scoreLead } from '@pilotix/shared';
+import { DEFAULT_REMINDER, defaultLeadsSettings, fillReminder, reminderLang, scoreLead } from '@pilotix/shared';
 import { call as rawCall, Ctx, Db } from '../index';
 import { ingestLead } from '../modules/leads';
 import { EMAILS, setup } from './harness';
@@ -223,4 +225,143 @@ test('the Accueil: how many wait at each step, the new ones by the colour they c
   assert.ok(h.steps.filtre > 0 && h.steps.qualifie >= 0 && h.steps.rdv >= 1 && h.steps.lost >= 1);
   assert.equal(h.arrived.all, h.arrived.green + h.arrived.orange + h.arrived.red);
   assert.ok(h.arrived.green >= 4 && h.arrived.red >= 1);
+});
+
+// ---------------------------------------------------------------- part 3: the RDV's day
+const DAYMS = 86_400_000;
+/** A qualified lead booked at a day and an hour, then moved to `rdvAt` (as if that day came). */
+async function booked(name: string, rdvAt: string) {
+  const l = (await call('pipeline.add', samira, { name, phone: ph(), answers: BEST })).lead;
+  await call('pipeline.book', rania, { id: l.id, at: new Date(Date.now() + 2 * DAYMS).toISOString() });
+  await db.query('UPDATE svc_leads SET rdv_at = $2 WHERE id = $1', [l.id, rdvAt]);
+  return l as { id: number; phone: string; name: string };
+}
+
+test('the RDV’s day: the reminder, the door (« Venu », « Absent », « Payé »), and only the boutique’s staff marks « Payé »', async () => {
+  const now = new Date().toISOString();
+  const a = await booked('Yasmina Hadj', now);
+  const b = await booked('Tarek Mansouri', now);
+  const c = await booked('Bilal Chaouch', now);
+  // the reminder: the one who calls (never the door)
+  await assert.rejects(call('pipeline.reminded', karim, { id: a.id }), /Accès refusé/);
+  let x = await call('pipeline.reminded', rania, { id: a.id });
+  assert.ok(x.remindedAt);
+  // the door sees today's people, and finds one by a piece of the name or the number
+  let door = await call('pipeline.door', karim, {});
+  assert.ok([a.id, b.id, c.id].every((i) => door.today.some((r: any) => r.id === i)));
+  door = await call('pipeline.door', karim, { q: 'yasmina' });
+  assert.deepEqual(door.found.map((r: any) => r.id).filter((i: number) => i === a.id), [a.id]);
+  door = await call('pipeline.door', karim, { q: b.phone.slice(-6) });
+  assert.ok(door.found.some((r: any) => r.id === b.id));
+  // « Venu »: RDV › Venus, no longer « Aujourd'hui »
+  x = await call('pipeline.came', karim, { id: a.id });
+  assert.ok(x.cameAt && !x.paidAt);
+  const venus = await call('pipeline.list', rania, { page: 'rdvs', tab: 'venus' });
+  assert.ok(venus.rows.some((r: any) => r.id === a.id));
+  const today = await call('pipeline.list', rania, { page: 'rdvs', tab: 'aujourdhui' });
+  assert.ok(!today.rows.some((r: any) => r.id === a.id) && today.rows.some((r: any) => r.id === b.id));
+  await assert.rejects(call('pipeline.came', karim, { id: a.id }), /déjà|liste/i);
+  // « Payé »: the boutique's own staff only — never an agent who calls, never an agency's agent
+  await assert.rejects(call('pipeline.paid', rania, { id: a.id, amount: 25_000 }), /Accès refusé/);
+  await db.query('UPDATE profiles SET agency_id = 99 WHERE id = $1', [karim.session.profile.id]);
+  try {
+    await assert.rejects(call('pipeline.paid', karim, { id: a.id, amount: 25_000 }), /pas par une agence/);
+  } finally {
+    await db.query('UPDATE profiles SET agency_id = NULL WHERE id = $1', [karim.session.profile.id]);
+  }
+  await assert.rejects(call('pipeline.paid', karim, { id: a.id, amount: 0 }));
+  x = await call('pipeline.paid', karim, { id: a.id, amount: 25_000 });
+  assert.deepEqual([x.stage, x.paidAmount, x.paidBy, !!x.cameAt], ['closed', 25_000, karim.session.profile.name, true]);
+  await assert.rejects(call('pipeline.paid', karim, { id: a.id, amount: 25_000 }), /Déjà payé/);
+  const closes = await call('pipeline.list', vendeur, { page: 'closes', tab: 'closes' });
+  assert.ok(closes.rows.some((r: any) => r.id === a.id));
+  // « Payé » straight at the door: the person came too
+  x = await call('pipeline.paid', vendeur, { id: c.id, amount: 18_000 });
+  assert.deepEqual([x.stage, !!x.cameAt], ['closed', true]);
+  // « Absent »: RDV › Absents; another RDV puts them back to come, the absence forgotten
+  x = await call('pipeline.absent', karim, { id: b.id });
+  assert.ok(x.absentAt && !x.cameAt);
+  const absents = await call('pipeline.list', rania, { page: 'rdvs', tab: 'absents' });
+  assert.ok(absents.rows.some((r: any) => r.id === b.id));
+  x = await call('pipeline.book', rania, { id: b.id, at: new Date(Date.now() + 3 * DAYMS).toISOString() });
+  assert.deepEqual([x.stage, x.absentAt, x.cameAt], ['rdv', null, null]);
+  const avenir = await call('pipeline.list', rania, { page: 'rdvs', tab: 'avenir' });
+  assert.ok(avenir.rows.some((r: any) => r.id === b.id));
+  // the Accueil counts what was paid
+  const h = await call('pipeline.home', vendeur, { days: 1 });
+  assert.ok(h.paid >= 43_000);
+});
+
+test('2 days after « Venu » with nothing paid, the agent asks; « Il a payé » rings the boutique’s owners', async () => {
+  const then = new Date(Date.now() - 3 * DAYMS).toISOString();
+  const d = await booked('Omar Belkacem', then);
+  await call('pipeline.came', karim, { id: d.id });
+  await db.query('UPDATE svc_leads SET came_at = $2 WHERE id = $1', [d.id, then]);
+  const one = (rows: any[]) => rows.find((r) => r.id === d.id);
+  assert.equal(one((await call('pipeline.list', rania, { page: 'rdvs', tab: 'venus' })).rows).payCheckDue, true);
+  // the menu shows it to who calls, not to the door
+  const forAgent = (await call('orders.counts', rania, {})).leads.rdvs;
+  const forDoor = (await call('orders.counts', karim, {})).leads.rdvs;
+  assert.ok(forAgent > forDoor);
+  await assert.rejects(call('pipeline.paySaid', karim, { id: d.id, said: 'paid' }), /Accès refusé/);
+  let x = await call('pipeline.paySaid', rania, { id: d.id, said: 'not_paid' });
+  assert.deepEqual([x.paySaid, x.payCheckDue], ['not_paid', false]);
+  const before = Number((await db.query(`SELECT count(*)::int AS n FROM inbox WHERE tag = $1`, [`svc-pay-${d.id}`]))[0].n);
+  assert.equal(before, 0);
+  x = await call('pipeline.paySaid', rania, { id: d.id, said: 'paid' });
+  assert.equal(x.paySaid, 'paid');
+  const rung = await db.query(`SELECT i.profile_id, i.important, p.roles, p.agency_id FROM inbox i JOIN profiles p ON p.id = i.profile_id WHERE i.tag = $1`, [`svc-pay-${d.id}`]);
+  assert.ok(rung.length >= 1);
+  assert.ok(rung.every((r: any) => r.important && r.agency_id === null && (r.roles.includes('admin') || r.roles.includes('vendeur'))));
+  // « Payé » afterwards closes it; what was said cannot be changed then
+  await call('pipeline.paid', karim, { id: d.id, amount: 25_000 });
+  await assert.rejects(call('pipeline.paySaid', rania, { id: d.id, said: 'not_paid' }));
+});
+
+test('RDV › Réglages: the sessions (never fewer seats than taken; the RDV follow a new day), the reminder’s words; the owners only', async () => {
+  const date = new Date(Date.now() + 20 * DAYMS).toISOString().slice(0, 10);
+  const ses = { title: 'Facebook Ads pour débutants', city: 'Alger', place: 'Hydra, salle 1', date, start: '09:00', end: '15:00', seats: 2, price: 18_000, open: true };
+  await assert.rejects(call('pipeline.sessionSave', samira, ses), /Accès refusé/);
+  await assert.rejects(call('pipeline.sessionSave', admin, { ...ses, start: '09:00', end: '08:00' }), /fin/);
+  const made = (await call('pipeline.sessionSave', admin, ses)).session;
+  assert.deepEqual([made.title, made.seats, made.price, made.held], [ses.title, 2, 18_000, 0]);
+  assert.ok((await call('pipeline.sessionsAll', admin, {})).sessions.some((s: any) => s.id === made.id));
+  const one = (await call('pipeline.add', samira, { name: 'Hanane Mebarki', phone: ph(), answers: BEST })).lead;
+  const two = (await call('pipeline.add', samira, { name: 'Zakaria Ouadah', phone: ph(), answers: BEST })).lead;
+  await call('pipeline.book', rania, { id: one.id, sessionId: made.id });
+  await call('pipeline.book', rania, { id: two.id, sessionId: made.id });
+  await assert.rejects(call('pipeline.sessionSave', admin, { ...ses, id: made.id, seats: 1 }), /déjà prises/);
+  // another day: its RDV follow (and the door reads the session's price)
+  const later = new Date(Date.now() + 21 * DAYMS).toISOString().slice(0, 10);
+  const moved = (await call('pipeline.sessionSave', admin, { ...ses, id: made.id, date: later })).session;
+  const l = (await call('pipeline.list', rania, { page: 'rdvs', tab: 'avenir' })).rows.find((r: any) => r.id === one.id);
+  assert.equal(l.rdvAt, moved.startsAt);
+  assert.equal(l.price, 18_000);
+  // the agenda of that week has the session and its people
+  const ag = await call('pipeline.agenda', karim, { from: later });
+  assert.ok(ag.sessions.some((s: any) => s.id === made.id));
+  assert.ok([one.id, two.id].every((i) => ag.rdv.some((r: any) => r.id === i && r.state === 'waiting')));
+  // put away when someone took it (its RDV stay); gone when nobody did
+  assert.equal((await call('pipeline.sessionArchive', admin, { id: made.id })).archived, true);
+  assert.ok(!(await call('pipeline.sessions', samira, {})).sessions.some((s: any) => s.id === made.id));
+  const empty = (await call('pipeline.sessionSave', admin, { ...ses, title: 'Vide' })).session;
+  assert.equal((await call('pipeline.sessionArchive', admin, { id: empty.id })).archived, false);
+  assert.equal(Number((await db.query('SELECT count(*)::int AS n FROM rdv_sessions WHERE id = $1', [empty.id]))[0].n), 0);
+  // the reminder's words: the owners change them
+  await assert.rejects(call('pipeline.reminderSave', samira, { reminder: 'x' }), /Accès refusé/);
+  const r = await call('pipeline.reminderSave', admin, { reminder: 'Salam {prenom}, rendez-vous {rdv}.' });
+  assert.equal(r.settings.reminder, 'Salam {prenom}, rendez-vous {rdv}.');
+  assert.equal((await call('pipeline.settings', samira, {})).settings.reminder, 'Salam {prenom}, rendez-vous {rdv}.');
+});
+
+test('the reminder’s words: the RDV in the message’s own language, a word not used left out', () => {
+  const v = { prenom: 'Rania', boutique: 'Centre Nour', jour: 'demain', heure: '10:00', lieu: 'Alger, Hydra', session: 'E-commerce de zéro' };
+  assert.equal(reminderLang(DEFAULT_REMINDER), 'fr');
+  assert.match(fillReminder(DEFAULT_REMINDER, v), /Bonjour Rania, c’est Centre Nour\. .*: demain à 10:00 — E-commerce de zéro — Alger, Hydra\./);
+  const ar = 'السلام عليكم {prenom}، موعدك {rdv}. {inconnu}';
+  assert.equal(reminderLang(ar), 'ar');
+  assert.equal(fillReminder(ar, { ...v, jour: 'غدًا' }), 'السلام عليكم Rania، موعدك غدًا على الساعة 10:00 — E-commerce de zéro — Alger, Hydra.');
+  // a day and an hour (no session): no empty « — »; an unknown word is taken out
+  assert.equal(fillReminder('{rdv}', { ...v, session: '', lieu: '' }), 'demain à 10:00');
+  assert.equal(fillReminder('', { ...v, heure: '' }).includes('demain — E-commerce'), true);
 });

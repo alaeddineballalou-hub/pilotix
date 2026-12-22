@@ -180,7 +180,9 @@
     "pipeline": {
       "filter": "Filter the leads",
       "add": "Add a lead by hand",
-      "close": "Book the qualified leads"
+      "close": "Book the qualified leads",
+      "door": "Mark « Came » and « Absent »",
+      "paid": "Mark « Paid » at the door"
     }
   },
   "actHelp": {
@@ -289,7 +291,9 @@
     "pipeline": {
       "filter": "The answers, « Qualified », « Not qualified »",
       "add": "A lead taken on the phone or in person",
-      "close": "Call, book the appointment, « Lost »"
+      "close": "Call, book the appointment, « Lost »",
+      "door": "Today: who came, who was absent",
+      "paid": "The amount received (the shop’s own staff only)"
     }
   },
   "changeOn": "{{who}}: {{what}} added",

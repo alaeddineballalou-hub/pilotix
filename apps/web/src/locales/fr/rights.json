@@ -180,7 +180,9 @@
     "pipeline": {
       "filter": "Filtrer les leads",
       "add": "Ajouter un lead à la main",
-      "close": "Fixer les RDV des leads qualifiés"
+      "close": "Fixer les RDV des leads qualifiés",
+      "door": "Marquer « Venu » et « Absent »",
+      "paid": "Marquer « Payé » à la porte"
     }
   },
   "actHelp": {
@@ -289,7 +291,9 @@
     "pipeline": {
       "filter": "Les réponses, « Qualifié », « Non qualifié »",
       "add": "Un lead pris au téléphone ou sur place",
-      "close": "Appeler, fixer le RDV, « Perdu »"
+      "close": "Appeler, fixer le RDV, « Perdu »",
+      "door": "Aujourd’hui : qui est venu, qui est absent",
+      "paid": "Le montant reçu (l’équipe de la boutique seulement)"
     }
   },
   "changeOn": "{{who}} : {{what}} ajouté",

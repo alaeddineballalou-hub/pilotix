@@ -8,11 +8,16 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRpc } from '../../lib/query';
 import { tabOn } from '../../lib/rights';
+import { useSession } from '../../lib/session';
 import { ErrorBox, Icon, Loading, StageBar } from '../../ui/kit';
 import type { PageProps } from '../registry';
+import { Agenda } from './Agenda';
 import { CloserList } from './CloserList';
+import { DoorDesk } from './DoorDesk';
 import { FilterList } from './FilterList';
 import { SimpleList } from './OtherLists';
+import { RdvSettings } from './RdvSettings';
+import { RdvUpcoming } from './RdvUpcoming';
 import { FilterSettings, ScriptSettings } from './Settings';
 import './pipeline.css';
 
@@ -20,8 +25,10 @@ type Step = 'filtre' | 'qualifies' | 'rdvs' | 'nego' | 'closes';
 
 /** Each step's icon (the menu's) on its empty tabs. */
 const ICON: Record<Step, string> = { filtre: 'filter', qualifies: 'userplus', rdvs: 'calendar', nego: 'handshake', closes: 'checkcircle' };
-/** The tabs whose tools come in the next parts (the door, the agenda, the follow-ups of a negotiation). */
-const NEXT = new Set(['rdvs/venus', 'rdvs/absents', 'rdvs/agenda', 'rdvs/reglages', 'nego/relancer', 'nego/accord', 'nego/reglages']);
+/** The tabs whose tools come in the next part (the follow-ups of a negotiation). */
+const NEXT = new Set(['nego/relancer', 'nego/accord', 'nego/reglages']);
+/** The tabs that are not a list: the door (its own search) and the agenda. */
+const OWN = new Set(['rdvs/aujourdhui', 'rdvs/agenda']);
 
 function StepPage({ step, sub }: { step: Step; sub?: string }) {
   const { t } = useTranslation();
@@ -38,9 +45,14 @@ function StepPage({ step, sub }: { step: Step; sub?: string }) {
   }, [typed]);
   const [more, setMore] = useState(0);
   useEffect(() => setMore(0), [view, q]);
-  const listed = view !== 'reglages' && view !== 'agenda';
-  const rows = useRpc('pipeline.list', { page: step, tab: view, ...(q ? { q } : {}), ...(more ? { offset: more } : {}) }, { enabled: listed && !!view });
-  const set = useRpc('pipeline.settings', {});
+  const { session } = useSession();
+  const own = OWN.has(`${step}/${view}`);
+  const listed = view !== 'reglages' && !own;
+  // the door and the agenda read their own data; the list still gives every tab's number to the bar, for who reads the
+  // lists (the door's staff only has the door and the agenda)
+  const lists = !!session && (session.isAdmin || session.roles.includes('confirmation'));
+  const rows = useRpc('pipeline.list', { page: step, tab: view, ...(q && listed ? { q } : {}), ...(more && listed ? { offset: more } : {}) }, { enabled: view !== 'reglages' && !!view && (listed || lists) });
+  const set = useRpc('pipeline.settings', {}, { enabled: !own });
   const counts = rows.data?.counts ?? {};
   const settings = set.data?.settings;
   return (
@@ -55,13 +67,19 @@ function StepPage({ step, sub }: { step: Step; sub?: string }) {
           </label>
         </div>
       )}
-      {set.error ? (
+      {step === 'rdvs' && view === 'aujourdhui' ? (
+        <DoorDesk />
+      ) : step === 'rdvs' && view === 'agenda' ? (
+        <Agenda />
+      ) : set.error ? (
         <ErrorBox error={set.error} onRetry={() => set.refetch()} />
       ) : !settings ? (
         <Loading />
       ) : view === 'reglages' ? (
         NEXT.has(`${step}/reglages`) ? (
           <Next step={step} view={view} />
+        ) : step === 'rdvs' ? (
+          <RdvSettings settings={settings} business={set.data!.business} />
         ) : step === 'qualifies' ? (
           <ScriptSettings settings={settings} />
         ) : (
@@ -86,8 +104,10 @@ function StepPage({ step, sub }: { step: Step; sub?: string }) {
             <FilterList rows={rows.data.rows} tab={view as 'nouveaux' | 'encours' | 'nonqualifies'} settings={settings} />
           ) : step === 'qualifies' ? (
             <CloserList rows={rows.data.rows} settings={settings} />
+          ) : step === 'rdvs' && view === 'avenir' ? (
+            <RdvUpcoming rows={rows.data.rows} settings={settings} />
           ) : (
-            <SimpleList rows={rows.data.rows} kind={step === 'rdvs' ? 'rdv' : step === 'nego' ? 'nego' : view === 'perdus' ? 'lost' : 'closed'} />
+            <SimpleList rows={rows.data.rows} kind={step === 'rdvs' ? (view === 'absents' ? 'absent' : 'came') : step === 'nego' ? 'nego' : view === 'perdus' ? 'lost' : 'closed'} />
           )}
           {(rows.data.total > rows.data.rows.length + more || more > 0) && (
             <div className="ldf-more">

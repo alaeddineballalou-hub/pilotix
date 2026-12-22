@@ -96,7 +96,11 @@
     "qualified": "{{name}} est parti au closer",
     "noAnswer": "Pas de réponse noté pour {{name}}",
     "booked": "RDV fixé pour {{name}}",
-    "backToCloser": "{{name}} est de nouveau chez le closer"
+    "backToCloser": "{{name}} est de nouveau chez le closer",
+    "came": "{{name}} est venu",
+    "absent": "{{name}} : absent",
+    "paid": "{{name}} a payé",
+    "paySaid": "Réponse notée"
   },
   "wa": {
     "rdv": "Bonjour {{name}}, c’est {{shop}}. Votre rendez-vous est fixé : {{when}}. À bientôt !",
@@ -132,7 +136,7 @@
   "sendWa": "Envoyer sur WhatsApp",
   "sendWaX": "Envoyer le RDV à {{name}} sur WhatsApp",
   "lostNo": "Sans raison",
-  "closerX": "Closer : {{name}}",
+  "closerX": "Closer : {{name}}",
   "search": "Nom ou téléphone",
   "noneFound": "Aucun lead ne correspond à cette recherche.",
   "shown": "{{from}}–{{to}} sur {{total}}",
@@ -152,10 +156,10 @@
       "reglages": "Le script de l’appel du closer."
     },
     "rdvs": {
-      "avenir": "Les RDV à venir, avec le message WhatsApp prêt à envoyer.",
+      "avenir": "Les RDV à venir, par session : envoyez le rappel de la veille sur WhatsApp.",
       "aujourdhui": "Les RDV d’aujourd’hui, et ceux des jours passés pas encore marqués.",
-      "venus": "Les personnes venues à leur RDV : « Venu » se marque à l’arrivée.",
-      "absents": "Les personnes absentes, à rappeler pour un autre RDV.",
+      "venus": "Les personnes venues qui n’ont pas encore payé. Après 2 jours sans « Payé », demandez-leur.",
+      "absents": "Les personnes absentes : un nouveau RDV, ou « Perdu ».",
       "agenda": "Les séances et les créneaux, jour par jour.",
       "reglages": "Les séances, les créneaux et le message de rappel de la veille."
     },
@@ -182,7 +186,9 @@
     },
     "rdvs": {
       "avenir": "Aucun RDV à venir.",
-      "aujourdhui": "Aucun RDV aujourd’hui."
+      "aujourdhui": "Aucun RDV aujourd’hui.",
+      "venus": "Personne à suivre pour le paiement.",
+      "absents": "Aucun absent."
     },
     "nego": {
       "encours": "Aucune négociation en cours."
@@ -242,6 +248,124 @@
       "rdvs": "RDV fixés",
       "nego": "En réflexion",
       "closes": "Ont payé sur la période"
+    },
+    "toMark_one": "{{count}} à marquer aujourd’hui",
+    "toMark_other": "{{count}} à marquer aujourd’hui",
+    "paidSum": "{{amount}} encaissés"
+  },
+  "remind": {
+    "people_one": "{{count}} personne",
+    "people_other": "{{count}} personnes",
+    "send_one": "Envoyer {{count}} rappel",
+    "send_other": "Envoyer {{count}} rappels",
+    "allSent": "Rappels envoyés",
+    "sent": "Rappel envoyé",
+    "todo": "Rappel à envoyer",
+    "title": "Rappels de la veille · {{title}}",
+    "help": "Appuyez sur WhatsApp pour chaque personne : le message est déjà écrit. Pilotix note qui l’a reçu.",
+    "one": "WhatsApp",
+    "sendX": "Envoyer le rappel à {{name}} sur WhatsApp",
+    "close": "Fini ({{done}}/{{count}})",
+    "later": "Rappel à envoyer : {{day}}"
+  },
+  "door": {
+    "search": "Chercher le nom ou le téléphone",
+    "found": "Trouvés",
+    "noneFound": "Personne avec ce nom ou ce numéro n’a un RDV à payer.",
+    "today": "Les RDV d’aujourd’hui",
+    "counts": "{{came}} venus · {{paid}} payés · {{waiting}} attendus",
+    "noneToday": "Aucun RDV aujourd’hui. Cherchez le nom de la personne ci-dessus.",
+    "st": {
+      "waiting": "Attendu",
+      "came": "Venu",
+      "paid": "Payé",
+      "absent": "Absent"
+    },
+    "came": "Venu",
+    "paid": "Payé",
+    "absent": "Absent",
+    "due": "À payer : {{amount}}",
+    "paidX": "Payé {{amount}} · {{by}}",
+    "paidTitle": "{{name}} a payé",
+    "amount": "Montant reçu",
+    "full": "Le prix de la session",
+    "paidSave": "Payé : {{amount}}",
+    "paidHelp": "Seule l’équipe de la boutique marque « Payé » : c’est la preuve du paiement."
+  },
+  "venus": {
+    "cameAt": "Venu {{when}}",
+    "toPay": "À payer",
+    "due": "Payé ? À demander",
+    "gap": "Écart : dit avoir payé",
+    "notPaid": "Pas encore payé",
+    "ask": "Demander",
+    "askTitle": "{{name}} a-t-il payé ?",
+    "askSave": "Enregistrer",
+    "said": {
+      "paid": "Il dit qu’il a payé",
+      "not_paid": "Pas encore payé"
+    },
+    "saidHelp": {
+      "paid": "Rien n’est marqué « Payé » : le propriétaire reçoit une alerte.",
+      "not_paid": "On continue à le suivre."
     }
+  },
+  "absent": {
+    "at": "Absent au RDV du {{when}}",
+    "rebook": "Nouveau RDV",
+    "rebookTitle": "Nouveau RDV pour {{name}}",
+    "move": "Changer",
+    "moveX": "Changer le RDV de {{name}}"
+  },
+  "closes": {
+    "paid": "{{amount}} payés · {{by}}"
+  },
+  "agenda": {
+    "prev": "Semaine d’avant",
+    "next": "Semaine d’après",
+    "today": "Aujourd’hui",
+    "range": "{{from}} – {{to}}",
+    "none": "Rien",
+    "seats": "{{n}}/{{of}} places"
+  },
+  "sess": {
+    "title": "Les sessions",
+    "help": "Le closer place les personnes sur une session ; la porte lit son prix.",
+    "dayHour": "Un cabinet ou un salon n’a pas de sessions : le closer choisit un jour et une heure.",
+    "new": "Nouvelle session",
+    "editTitle": "Changer la session",
+    "save": "Enregistrer",
+    "saved": "Session enregistrée",
+    "archived": "Session retirée",
+    "none": "Aucune session. Ajoutez la prochaine.",
+    "past_one": "{{count}} session passée",
+    "past_other": "{{count}} sessions passées",
+    "taken": "{{n}}/{{of}} places",
+    "free": "Gratuite",
+    "open": "Ouverte",
+    "closed": "Fermée",
+    "toggle": "Ouvrir ou fermer les réservations",
+    "editX": "Changer {{title}}",
+    "archiveX": "Retirer {{title}}",
+    "archiveQ": "Retirer « {{title}} » ?",
+    "f": {
+      "title": "Titre",
+      "titlePh": "E-commerce de zéro",
+      "city": "Ville",
+      "place": "Lieu (adresse, salle)",
+      "date": "Date",
+      "start": "Début",
+      "end": "Fin",
+      "seats": "Places",
+      "price": "Prix (DA)",
+      "open": "Ouverte aux réservations"
+    }
+  },
+  "remindSet": {
+    "title": "Le rappel de la veille",
+    "help": "Le message WhatsApp envoyé la veille du RDV. {rdv} met le jour, l’heure, la session et le lieu.",
+    "preview": "Ce que la personne lira",
+    "save": "Enregistrer le message",
+    "saved": "Message enregistré"
   }
 }

@@ -1,11 +1,11 @@
 // The small pieces the Leads pages share: an answer's chip, the calls' dots, the score, the time since, the « Rappeler… »
 // and « Pourquoi ? » sheets, the WhatsApp link of a booked RDV.
-import { algiersParts, answerTone, type LeadQuestion, phoneIntl } from '@pilotix/shared';
+import { algiersParts, answerTone, fillReminder, type LeadQuestion, LEADS_LIMITS, phoneIntl, type ReminderLang, reminderLang } from '@pilotix/shared';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Out } from '../../lib/backend';
-import { callWhen, since, when } from '../../lib/format';
-import { useAction } from '../../lib/query';
+import { callWhen, clock, da, since, weekday, when } from '../../lib/format';
+import { useAction, useRpc } from '../../lib/query';
 import { Icon } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 
@@ -14,6 +14,19 @@ export type Settings = Out<'pipeline.settings'>['settings'];
 
 /** « 05 50 12 34 56 » */
 export const phoneShown = (p: string) => p.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})$/, '$1 $2 $3 $4');
+/** At the door, the number half hidden: « 0661 •• •• 42 ». */
+export const phoneMasked = (p: string) => p.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})$/, '$1 •• •• $4');
+
+/** A day's name for a group: « Aujourd’hui », « Demain », else « mardi 23 décembre ». */
+export function dayName(iso: string): string {
+  const near = callWhen(iso, true);
+  const s = /\d/.test(near) ? weekday(iso) : near;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** The RDV's day in the person's words: where it stands (waiting, came, paid, absent). */
+export type DoorState = 'waiting' | 'came' | 'paid' | 'absent';
+export const doorState = (l: Lead): DoorState => (l.paidAt ? 'paid' : l.cameAt ? 'came' : l.absentAt ? 'absent' : 'waiting');
 
 /** Where it came from and when: « Formulaire Meta · il y a 4 min ». */
 export function Origin({ l }: { l: Lead }) {
@@ -174,6 +187,147 @@ export function ReasonSheet({ l, kind, onClose }: { l: Lead; kind: 'unqualify' |
       <label className="field">
         <span className="lab">{t('leadsflow.why.own')}</span>
         <input value={own} maxLength={200} onChange={(e) => setOwn(e.target.value)} />
+      </label>
+    </Sheet>
+  );
+}
+
+const LOCALE: Record<ReminderLang, string> = { fr: 'fr-FR', en: 'en-GB', ar: 'ar-DZ' };
+const NEAR: Record<ReminderLang, [today: string, tomorrow: string]> = { fr: ['aujourd’hui', 'demain'], en: ['today', 'tomorrow'], ar: ['اليوم', 'غدًا'] };
+/** The RDV's day and hour in the message's own language (never the screen's): « demain », « samedi 2 janvier »; 09:00. */
+export function rdvWords(at: string, lang: ReminderLang): { jour: string; heure: string } {
+  const p = algiersParts(at);
+  const days = Math.round((Date.parse(p.date) - Date.parse(algiersParts(new Date().toISOString()).date)) / 86_400_000);
+  const jour = days === 0 || days === 1 ? NEAR[lang][days] : new Intl.DateTimeFormat(LOCALE[lang], { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Algiers' }).format(Date.parse(at));
+  return { jour, heure: p.time };
+}
+
+/** The day-before reminder on WhatsApp, with the boutique's words (RDV › Réglages) and this person's RDV. */
+export function reminderUrl(l: Lead, shop: string, tpl: string): string {
+  const at = l.rdvSession?.startsAt ?? l.rdvAt ?? '';
+  const lang = reminderLang(tpl);
+  const text = fillReminder(
+    tpl,
+    {
+      prenom: l.name.split(' ')[0] ?? '',
+      boutique: shop,
+      ...(at ? rdvWords(at, lang) : { jour: '', heure: '' }),
+      lieu: l.rdvSession ? [l.rdvSession.city, l.rdvSession.place].filter(Boolean).join(', ') : '',
+      session: l.rdvSession?.title ?? '',
+    },
+    lang,
+  );
+  return `https://wa.me/${phoneIntl(l.phone)}?text=${encodeURIComponent(text)}`;
+}
+
+/** « Payé »: what the person paid (the session's price, or another amount), marked by the boutique's own staff. */
+export function PaidSheet({ l, onClose }: { l: Lead; onClose: () => void }) {
+  const { t } = useTranslation();
+  const paid = useAction('pipeline.paid', { success: t('leadsflow.done.paid', { name: l.name }), onDone: onClose });
+  const [own, setOwn] = useState(l.price ? String(l.price) : '');
+  const amount = Math.round(Number(own.replace(/[^\d]/g, '')) || 0);
+  const ok = amount > 0 && amount <= LEADS_LIMITS.amount;
+  return (
+    <Sheet
+      title={t('leadsflow.door.paidTitle', { name: l.name })}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className="btn primary" disabled={!ok || paid.isPending} onClick={() => paid.mutate({ id: l.id, amount })}>
+            {ok ? t('leadsflow.door.paidSave', { amount: da(amount) }) : t('leadsflow.door.paid')}
+          </button>
+        </>
+      }
+    >
+      {l.price ? (
+        <div className="ldf-opts" role="radiogroup" aria-label={t('leadsflow.door.amount')}>
+          <button type="button" role="radio" aria-checked={amount === l.price} className={`ldf-opt ${amount === l.price ? 'on' : ''}`} onClick={() => setOwn(String(l.price))}>
+            <b>{da(l.price)}</b>
+            <small>{t('leadsflow.door.full')}</small>
+          </button>
+        </div>
+      ) : null}
+      <label className="field">
+        <span className="lab">{t('leadsflow.door.amount')}</span>
+        <input inputMode="numeric" value={own} onChange={(e) => setOwn(e.target.value)} placeholder="25 000" />
+      </label>
+      <p className="ldf-sub">{t('leadsflow.door.paidHelp')}</p>
+    </Sheet>
+  );
+}
+
+/** Came, nothing paid after 2 days: the agent asks the person and writes down what they said. */
+export function AskPaidSheet({ l, onClose }: { l: Lead; onClose: () => void }) {
+  const { t } = useTranslation();
+  const said = useAction('pipeline.paySaid', { success: t('leadsflow.done.paySaid'), onDone: onClose });
+  const [pick, setPick] = useState<'paid' | 'not_paid' | null>(null);
+  return (
+    <Sheet
+      title={t('leadsflow.venus.askTitle', { name: l.name })}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className={`btn ${pick === 'paid' ? 'danger' : 'primary'}`} disabled={!pick || said.isPending} onClick={() => pick && said.mutate({ id: l.id, said: pick })}>
+            {t('leadsflow.venus.askSave')}
+          </button>
+        </>
+      }
+    >
+      <div className="ldf-opts" role="radiogroup" aria-label={t('leadsflow.venus.askTitle', { name: l.name })}>
+        {(['not_paid', 'paid'] as const).map((k) => (
+          <button key={k} type="button" role="radio" aria-checked={pick === k} className={`ldf-opt ${pick === k ? 'on' : ''}`} onClick={() => setPick(k)}>
+            <b>{t(`leadsflow.venus.said.${k}`)}</b>
+            <small>{t(`leadsflow.venus.saidHelp.${k}`)}</small>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Another RDV (an « Absent », or a day that must move): a session with a free seat, or a day and an hour. */
+export function RebookSheet({ l, onClose }: { l: Lead; onClose: () => void }) {
+  const { t } = useTranslation();
+  const ses = useRpc('pipeline.sessions', {});
+  const book = useAction('pipeline.book', { success: t('leadsflow.done.booked', { name: l.name }), onDone: onClose });
+  const [pick, setPick] = useState<number | null>(null);
+  const [own, setOwn] = useState('');
+  const at = own ? new Date(`${own}:00+01:00`).toISOString() : null;
+  const can = (pick !== null || (at !== null && Date.parse(at) > Date.now())) && !book.isPending;
+  return (
+    <Sheet
+      title={t('leadsflow.absent.rebookTitle', { name: l.name })}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className="btn primary" disabled={!can} onClick={() => book.mutate(pick !== null ? { id: l.id, sessionId: pick } : { id: l.id, at: at! })}>
+            {t('leadsflow.act.book')}
+          </button>
+        </>
+      }
+    >
+      {!!ses.data?.sessions.length && (
+        <div className="ldf-opts" role="radiogroup" aria-label={t('leadsflow.session')}>
+          {ses.data.sessions.map((x) => (
+            <button key={x.id} type="button" role="radio" disabled={x.free <= 0} aria-checked={pick === x.id} className={`ldf-opt ${pick === x.id ? 'on' : ''}`} onClick={() => (setOwn(''), setPick(x.id))}>
+              <b>{when(x.startsAt)}</b>
+              <small dir="auto">{[x.title, x.city, x.free > 0 ? t('leadsflow.freeSeats', { count: x.free }) : t('leadsflow.full')].filter(Boolean).join(' · ')}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      <label className="field">
+        <span className="lab">{t('leadsflow.dayHour')}</span>
+        <input type="datetime-local" value={own} onChange={(e) => (setPick(null), setOwn(e.target.value))} />
       </label>
     </Sheet>
   );

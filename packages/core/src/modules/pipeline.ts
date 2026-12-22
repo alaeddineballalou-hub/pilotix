@@ -21,14 +21,21 @@ import {
   type LeadsSettings,
   type LeadStage,
   type LeadState,
+  algiersParts,
+  algiersTime,
   normalizePhone,
+  PAY_CHECK_DAYS,
+  PAY_SAID,
+  type PaySaid,
+  RDV_LIMITS,
   scoreLead,
   sellsService,
   SHOP_MANAGERS,
 } from '@pilotix/shared';
 import { z } from 'zod';
 import { type Db, iso, isoOrNull, num } from '../db';
-import { bad, type Ctx, notFound, proc } from '../rpc';
+import { bad, type Ctx, hasRole, notFound, proc } from '../rpc';
+import { ringBell } from './bell';
 import { isoDateTime } from '../zodkit';
 
 const KEY = 'leadsflow';
@@ -93,17 +100,36 @@ export interface SvcLead {
   agent: string | null;
   stageAt: string;
   createdAt: string;
+  // the RDV's day (part 3): the reminder, « Venu » or « Absent », « Payé » (the boutique's own staff), the 2-day check
+  remindedAt: string | null;
+  cameAt: string | null;
+  absentAt: string | null;
+  paidAt: string | null;
+  paidAmount: number | null;
+  paidBy: string | null;
+  /** what the person said when the agent asked (« paid » with nothing marked: an alert) */
+  paySaid: PaySaid | null;
+  /** came PAY_CHECK_DAYS days ago or more, nothing paid, nobody asked yet: the agent asks */
+  payCheckDue: boolean;
+  /** what the session costs (a training), for the door */
+  price: number | null;
 }
 
-const LEAD_SQL = `SELECT l.*, qb.name AS qualified_name, cl.name AS closer_name, ag.name AS agent_name,
-    s.title AS s_title, s.city AS s_city, s.place AS s_place, s.starts_at AS s_starts
+const LEAD_SQL = `SELECT l.*, qb.name AS qualified_name, cl.name AS closer_name, ag.name AS agent_name, pb.name AS paid_name,
+    s.title AS s_title, s.city AS s_city, s.place AS s_place, s.starts_at AS s_starts, s.price AS s_price
   FROM svc_leads l
   LEFT JOIN profiles qb ON qb.id = l.qualified_by
   LEFT JOIN profiles cl ON cl.id = l.closer_id
   LEFT JOIN profiles ag ON ag.id = l.agent_id
+  LEFT JOIN profiles pb ON pb.id = l.paid_by
   LEFT JOIN rdv_sessions s ON s.id = l.rdv_session_id`;
 
-function leadOf(r: any, s: LeadsSettings): SvcLead {
+/** Came this long ago with nothing paid and nobody asked: the agent asks the person. */
+const PAY_CHECK_MS = PAY_CHECK_DAYS * 86_400_000;
+
+function leadOf(r: any, s: LeadsSettings, now: number = Date.now()): SvcLead {
+  const cameAt = isoOrNull(r.came_at);
+  const paidAt = isoOrNull(r.paid_at);
   const answers = cleanAnswers(r.answers, s);
   const sc = scoreLead(answers, s);
   const fa = Array.isArray(r.form_answers) ? r.form_answers : [];
@@ -133,6 +159,15 @@ function leadOf(r: any, s: LeadsSettings): SvcLead {
     agent: r.agent_name ? String(r.agent_name) : null,
     stageAt: iso(r.stage_at),
     createdAt: iso(r.created_at),
+    remindedAt: isoOrNull(r.reminded_at),
+    cameAt,
+    absentAt: isoOrNull(r.absent_at),
+    paidAt,
+    paidAmount: r.paid_amount === null || r.paid_amount === undefined ? null : num(r.paid_amount),
+    paidBy: r.paid_name ? String(r.paid_name) : null,
+    paySaid: (PAY_SAID as readonly string[]).includes(r.pay_said) ? (r.pay_said as PaySaid) : null,
+    payCheckDue: !!cameAt && !paidAt && !r.pay_said && r.stage === 'rdv' && Date.parse(cameAt) <= now - PAY_CHECK_MS,
+    price: r.rdv_session_id && r.s_price !== null && r.s_price !== undefined ? num(r.s_price) : null,
   };
 }
 
@@ -143,12 +178,18 @@ function tabWhere(page: Page, tab: string, now: number, params: unknown[]): stri
     return t ? `l.stage = $${params.push(t[0])} AND l.state = $${params.push(t[1])}` : null;
   }
   const tomorrow = new Date(algiersDayStart(now) + DAY).toISOString();
+  const waiting = `l.stage = 'rdv' AND l.came_at IS NULL AND l.absent_at IS NULL`;
   switch (`${page}/${tab}`) {
     case 'rdvs/avenir':
-      return `l.stage = 'rdv' AND l.rdv_at >= $${params.push(tomorrow)}`;
-    // today's, and the days before not marked yet (« Venu » or « Absent »: the next part)
+      return `${waiting} AND l.rdv_at >= $${params.push(tomorrow)}`;
+    // today's, and the days before not marked yet (« Venu » or « Absent »)
     case 'rdvs/aujourdhui':
-      return `l.stage = 'rdv' AND l.rdv_at < $${params.push(tomorrow)}`;
+      return `${waiting} AND l.rdv_at < $${params.push(tomorrow)}`;
+    // came, not paid yet (« Payé » moves it to Terminé › Closés)
+    case 'rdvs/venus':
+      return `l.stage = 'rdv' AND l.came_at IS NOT NULL`;
+    case 'rdvs/absents':
+      return `l.stage = 'rdv' AND l.came_at IS NULL AND l.absent_at IS NOT NULL`;
     case 'nego/encours':
       return `l.stage = 'nego'`;
     case 'closes/closes':
@@ -156,7 +197,7 @@ function tabWhere(page: Page, tab: string, now: number, params: unknown[]): stri
     case 'closes/perdus':
       return `l.stage = 'lost'`;
     default:
-      return null; // a tab of the next parts (Venus, Absents, Agenda, À relancer, Accord): empty for now
+      return null; // a tab of the next part (À relancer, Accord): empty for now
   }
 }
 
@@ -170,12 +211,18 @@ const PAGE_TABS: Record<Page, readonly string[]> = {
   closes: ['closes', 'perdus'],
 };
 
-function orderOf(page: Page, params: unknown[], now: number): string {
+function orderOf(page: Page, tab: string, params: unknown[], now: number): string {
   if (page === 'filtre' || page === 'qualifies') {
     const at = `$${params.push(new Date(now).toISOString())}`;
     // a call back that is due first, then the newest (a lead called fast closes more), the later call backs last
     return `CASE WHEN l.call_at IS NOT NULL AND l.call_at <= ${at} THEN 0 WHEN l.call_at IS NULL THEN 1 ELSE 2 END, CASE WHEN l.call_at IS NOT NULL THEN l.call_at END, l.created_at DESC, l.id DESC`;
   }
+  if (page === 'rdvs' && tab === 'venus') {
+    // the ones to ask first (came 2 days ago, nothing paid), then the newest came
+    const due = `$${params.push(new Date(now - PAY_CHECK_MS).toISOString())}`;
+    return `CASE WHEN l.pay_said IS NULL AND l.came_at <= ${due} THEN 0 ELSE 1 END, l.came_at DESC, l.id DESC`;
+  }
+  if (page === 'rdvs' && tab === 'absents') return 'l.absent_at DESC, l.id DESC';
   if (page === 'rdvs') return 'l.rdv_at, l.id';
   return 'l.stage_at DESC, l.id DESC';
 }
@@ -274,12 +321,14 @@ async function change(ctx: Ctx, id: number, ok: (r: any) => string | null, set: 
     await logEvent(tx, id, me, c.event[0], c.event[1]);
   });
   ctx.emit({ type: 'lead', id });
-  return leadOf((await ctx.db.query(`${LEAD_SQL} WHERE l.id = $1`, [id]))[0], s);
+  return leadOf((await ctx.db.query(`${LEAD_SQL} WHERE l.id = $1`, [id]))[0], s, ctx.now());
 }
 
 const MOVED = 'Ce lead a déjà changé : la liste se met à jour';
 const rdvChange = (me: number, rdvAt: string, sessionId: number | null, at: string): Change => ({
-  sql: `stage = 'rdv', state = 'new', tries = 0, call_at = NULL, closer_id = $7, rdv_at = $8, rdv_session_id = $9, stage_at = $10`,
+  // a new day: not reminded, nobody came or was absent yet
+  sql: `stage = 'rdv', state = 'new', tries = 0, call_at = NULL, closer_id = $7, rdv_at = $8, rdv_session_id = $9, stage_at = $10,
+        reminded_at = NULL, reminded_by = NULL, came_at = NULL, came_by = NULL, absent_at = NULL`,
   params: [me, rdvAt, sessionId, at],
   event: ['rdv', { at: rdvAt, sessionId }],
 });
@@ -287,17 +336,22 @@ const inStep = (r: any, step: 'filtre' | 'qualifies') => (step === 'filtre' ? r.
 
 // ---------------------------------------------------------------- the menu, the Accueil
 /** The menu's numbers: À filtrer and Qualifiés still to call (not called yet, or a call back that is due). */
-export async function leadsMenuCounts(ctx: Ctx): Promise<{ filtre: number; qualifies: number } | undefined> {
+export async function leadsMenuCounts(ctx: Ctx): Promise<{ filtre: number; qualifies: number; rdvs: number } | undefined> {
   if (!sellsService(businessOf(ctx.shop?.business))) return undefined;
+  const now = ctx.now();
+  // RDV: today's (and before) not marked yet; and, for who calls (not the door), the payments to ask after 2 days
+  const asks = hasRole(ctx.session, 'confirmation');
   const r = (
     await ctx.db.query(
       `SELECT count(*) FILTER (WHERE stage = 'filtre' AND (state = 'new' OR (state = 'in_progress' AND call_at <= $1)))::int AS filtre,
-              count(*) FILTER (WHERE stage = 'qualifie' AND (state = 'new' OR (state = 'in_progress' AND call_at <= $1)))::int AS qualifies
-         FROM svc_leads WHERE stage IN ('filtre', 'qualifie')`,
-      [new Date(ctx.now()).toISOString()],
+              count(*) FILTER (WHERE stage = 'qualifie' AND (state = 'new' OR (state = 'in_progress' AND call_at <= $1)))::int AS qualifies,
+              count(*) FILTER (WHERE stage = 'rdv' AND ((came_at IS NULL AND absent_at IS NULL AND rdv_at < $2)
+                OR ($4::boolean AND came_at <= $3 AND paid_at IS NULL AND pay_said IS NULL)))::int AS rdvs
+         FROM svc_leads WHERE stage IN ('filtre', 'qualifie', 'rdv')`,
+      [new Date(now).toISOString(), new Date(algiersDayStart(now) + DAY).toISOString(), new Date(now - PAY_CHECK_MS).toISOString(), asks],
     )
   )[0];
-  return { filtre: num(r?.filtre), qualifies: num(r?.qualifies) };
+  return { filtre: num(r?.filtre), qualifies: num(r?.qualifies), rdvs: num(r?.rdvs) };
 }
 
 // ---------------------------------------------------------------- the actions
@@ -308,6 +362,24 @@ const QuestionIn = z.object({
   label: z.string().max(LEADS_LIMITS.label),
   short: z.string().max(LEADS_LIMITS.short).optional(),
   answers: z.array(z.object({ id: z.string().max(24).optional(), label: z.string().max(LEADS_LIMITS.label), points: z.number().int().min(0).max(LEADS_LIMITS.points) })).max(LEADS_LIMITS.answers),
+});
+
+/** A session's seats taken: the Rendez-vous module's bookings ($1: their states that hold a seat) and the leads' RDV. */
+const HELD_SQL = `(coalesce((SELECT sum(b.seats) FROM rdv_bookings b WHERE b.session_id = s.id AND b.status = ANY($1)), 0)
+  + (SELECT count(*) FROM svc_leads l WHERE l.rdv_session_id = s.id AND l.stage IN ('rdv', 'nego', 'closed')))::int`;
+
+const SessionIn = z.object({
+  id: id.optional(),
+  title: z.string().trim().min(1).max(RDV_LIMITS.sessionTitleMax),
+  city: z.string().trim().max(RDV_LIMITS.sessionCityMax),
+  place: z.string().trim().max(RDV_LIMITS.sessionPlaceMax),
+  /** its day and hours in Algiers: '2026-12-05', '09:00', '16:00' (no end: '') */
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  start: z.string().regex(/^\d{2}:\d{2}$/),
+  end: z.string().regex(/^(\d{2}:\d{2})?$/),
+  seats: z.number().int().min(1).max(RDV_LIMITS.sessionSeatsMax),
+  price: z.number().int().min(0).max(LEADS_LIMITS.amount),
+  open: z.boolean(),
 });
 
 export const pipelineProcs = {
@@ -376,9 +448,9 @@ export const pipelineProcs = {
         parts.push(`(${ors.join(' OR ')})`);
       }
       const total = q ? num((await ctx.db.query(`SELECT count(*)::int AS n FROM svc_leads l WHERE ${parts.join(' AND ')}`, params))[0]?.n) : (counts[i.tab] ?? 0);
-      const order = orderOf(i.page, params, now);
+      const order = orderOf(i.page, i.tab, params, now);
       const rows = await ctx.db.query(`${LEAD_SQL} WHERE ${parts.join(' AND ')} ORDER BY ${order} LIMIT ${LEADS_LIMITS.page} OFFSET $${params.push(i.offset ?? 0)}`, params);
-      return { rows: rows.map((r: any) => leadOf(r, s)), counts, total };
+      return { rows: rows.map((r: any) => leadOf(r, s, now)), counts, total };
     },
   ),
 
@@ -389,7 +461,7 @@ export const pipelineProcs = {
     const r = (await ctx.db.query(`${LEAD_SQL} WHERE l.id = $1`, [i.id]))[0];
     if (!r) throw notFound('Lead introuvable');
     const events = await ctx.db.query(`SELECT e.at, e.kind, e.data, p.name AS by_name FROM svc_lead_events e LEFT JOIN profiles p ON p.id = e.by_id WHERE e.lead_id = $1 ORDER BY e.at, e.id`, [i.id]);
-    return { lead: leadOf(r, s), events: events.map((e: any) => ({ at: iso(e.at), kind: String(e.kind), by: e.by_name ? String(e.by_name) : null, data: e.data ?? {} })) };
+    return { lead: leadOf(r, s, ctx.now()), events: events.map((e: any) => ({ at: iso(e.at), kind: String(e.kind), by: e.by_name ? String(e.by_name) : null, data: e.data ?? {} })) };
   }),
 
   /** A lead taken by the team (a call, a visit, a message): its answers, if known, already give its place. */
@@ -482,21 +554,26 @@ export const pipelineProcs = {
 
   /** Back to call: a « Non qualifié » to À filtrer, a « Perdu » to Qualifiés. */
   'pipeline.reopen': proc(['confirmation', 'vendeur'], z.object({ id, from: z.enum(['nonqualifies', 'perdus']) }), async (ctx, i) => {
-    const phone = (await ctx.db.query('SELECT phone FROM svc_leads WHERE id = $1', [i.id]))[0]?.phone;
-    const open = phone ? await openLeadOf(ctx.db, String(phone)) : null;
-    if (open && open.id !== i.id) throw bad('Ce numéro a déjà un autre lead en cours');
     return change(
       ctx,
       i.id,
       (r) => ((i.from === 'nonqualifies' ? r.stage === 'filtre' && r.state === 'unqualified' : r.stage === 'lost') ? null : MOVED),
-      (_r, _s, _me, at) =>
-        i.from === 'nonqualifies'
+      async (r, _s, _me, at, tx) => {
+        // the number locked like a new lead's: a form of the same person at the same moment never makes two open leads
+        await lockPhone(tx, ctx, String(r.phone));
+        const open = await openLeadOf(tx, String(r.phone));
+        if (open && open.id !== i.id) throw bad('Ce numéro a déjà un autre lead en cours');
+        return i.from === 'nonqualifies'
           ? { sql: `state = 'new', tries = 0, call_at = NULL, lost_reason = ''`, params: [], event: ['reopened', { to: 'filtre' }] }
-          : { sql: `stage = 'qualifie', state = 'new', tries = 0, call_at = NULL, lost_reason = '', stage_at = $7`, params: [at], event: ['reopened', { to: 'qualifie' }] },
+          : { sql: `stage = 'qualifie', state = 'new', tries = 0, call_at = NULL, lost_reason = '', stage_at = $7`, params: [at], event: ['reopened', { to: 'qualifie' }] };
+      },
     );
   }),
 
-  /** « Fixer le RDV » during the call: a session of the training (a seat must be free), or a day and an hour. */
+  /**
+   * « Fixer le RDV » during the call: a session of the training (a seat must be free), or a day and an hour. An RDV that
+   * did not take place yet can move to another day, and an « Absent » can be booked again.
+   */
   'pipeline.book': proc(['confirmation', 'vendeur'], z.object({ id, sessionId: id.optional(), at: isoDateTime().optional() }), async (ctx, i) => {
     const now = ctx.now();
     if (!i.sessionId) {
@@ -508,7 +585,7 @@ export const pipelineProcs = {
     return change(
       ctx,
       i.id,
-      (r) => (r.stage === 'qualifie' ? null : MOVED),
+      (r) => (r.stage === 'qualifie' || (r.stage === 'rdv' && !r.came_at) ? null : MOVED),
       async (_r, _s, me, at, tx) => {
         if (i.sessionId) {
           // the session locked: two closers never take its last seat together
@@ -550,6 +627,191 @@ export const pipelineProcs = {
     return { sessions: await sessionSeats(ctx.db, ctx.now()) };
   }),
 
+  // ------------------------------------------------------------ the RDV's day (part 3)
+  /** The day-before reminder sent on WhatsApp (one tap each: the agent's phone opens it, Pilotix writes it down). */
+  'pipeline.reminded': proc(['confirmation', 'vendeur'], z.object({ id }), async (ctx, i) =>
+    change(
+      ctx,
+      i.id,
+      (r) => (r.stage === 'rdv' && !r.came_at && !r.absent_at ? null : MOVED),
+      (_r, _s, me, at) => ({ sql: 'reminded_at = $7, reminded_by = $8', params: [at, me], event: ['reminded', {}] }),
+    ),
+  ),
+
+  /** « Venu »: the person came (the door, or the closer). Not paid yet: RDV › Venus. */
+  'pipeline.came': proc(['confirmation', 'depot', 'vendeur'], z.object({ id }), async (ctx, i) =>
+    change(
+      ctx,
+      i.id,
+      (r) => (r.stage === 'rdv' && !r.came_at ? null : MOVED),
+      (_r, _s, me, at) => ({ sql: 'came_at = $7, came_by = $8, absent_at = NULL', params: [at, me], event: ['came', {}] }),
+    ),
+  ),
+
+  /** « Absent »: nobody came (RDV › Absents: book another day, or « Perdu »). */
+  'pipeline.absent': proc(['confirmation', 'depot', 'vendeur'], z.object({ id }), async (ctx, i) =>
+    change(
+      ctx,
+      i.id,
+      (r) => (r.stage === 'rdv' && !r.came_at && !r.absent_at ? null : MOVED),
+      (_r, _s, _me, at) => ({ sql: 'absent_at = $7', params: [at], event: ['absent', {}] }),
+    ),
+  ),
+
+  /**
+   * « Payé », with what the person paid: Terminé › Closés. The proof The Closer is paid on: only the boutique's own
+   * staff marks it (the door, the owner), never an agency's agent, whatever their rights.
+   */
+  'pipeline.paid': proc(['depot', 'vendeur'], z.object({ id, amount: z.number().int().min(1).max(LEADS_LIMITS.amount) }), async (ctx, i) => {
+    const me = (await ctx.db.query('SELECT agency_id FROM profiles WHERE id = $1', [ctx.session.profile.id]))[0];
+    if (!me || me.agency_id !== null) throw bad('« Payé » est marqué par l’équipe de la boutique (à la porte), pas par une agence');
+    return change(
+      ctx,
+      i.id,
+      (r) => (r.stage === 'rdv' || r.stage === 'nego' ? null : r.stage === 'closed' ? 'Déjà payé : la liste se met à jour' : MOVED),
+      (_r, _s, me2, at) => ({
+        sql: `stage = 'closed', state = 'new', call_at = NULL, paid_at = $7, paid_by = $8, paid_amount = $9,
+              came_at = coalesce(came_at, $7), came_by = coalesce(came_by, $8), absent_at = NULL, stage_at = $7`,
+        params: [at, me2, i.amount],
+        event: ['paid', { amount: i.amount }],
+      }),
+    );
+  }),
+
+  /**
+   * What the person said when the agent asked (came, nothing marked paid): « Il a payé » rings the boutique's owners at
+   * once (the staff did not mark it: an alert, the owner's « Both + alert »), « Pas encore » keeps the lead to follow.
+   */
+  'pipeline.paySaid': proc(['confirmation', 'vendeur'], z.object({ id, said: z.enum(PAY_SAID) }), async (ctx, i) => {
+    const l = await change(
+      ctx,
+      i.id,
+      (r) => (r.stage === 'rdv' && r.came_at && !r.paid_at ? null : MOVED),
+      (_r, _s, me, at) => ({ sql: 'pay_said = $7, pay_said_at = $8, pay_said_by = $9', params: [i.said, at, me], event: ['pay_said', { said: i.said }] }),
+    );
+    if (i.said === 'paid') await payAlert(ctx, l);
+    return l;
+  }),
+
+  /** The door (RDV › Aujourd'hui, Point de vente): today's RDV with where each is, and a name or a number found. */
+  'pipeline.door': proc(['confirmation', 'depot', 'vendeur'], z.object({ q: z.string().max(80).optional() }), async (ctx, i) => {
+    const b = serviceOf(ctx);
+    const s = await leadsSettings(ctx.db, b);
+    const now = ctx.now();
+    const from = new Date(algiersDayStart(now)).toISOString();
+    const to = new Date(algiersDayStart(now) + DAY).toISOString();
+    const today = await ctx.db.query(
+      `${LEAD_SQL} WHERE l.stage IN ('rdv', 'closed') AND l.rdv_at >= $1 AND l.rdv_at < $2 ORDER BY l.rdv_at, l.name, l.id LIMIT 300`,
+      [from, to],
+    );
+    const q = (i.q ?? '').trim();
+    let found: any[] = [];
+    if (q.length >= 2) {
+      const params: unknown[] = [];
+      const ors = [`l.name ILIKE $${params.push(`%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`)}`];
+      const digits = q.replace(/\D/g, '');
+      if (digits.length >= 3) ors.push(`l.phone LIKE $${params.push(`%${digits.replace(/^213/, '')}%`)}`);
+      // anyone with an RDV not paid yet (another day too: they came late, or early)
+      found = await ctx.db.query(`${LEAD_SQL} WHERE l.stage IN ('rdv', 'nego') AND (${ors.join(' OR ')}) ORDER BY l.rdv_at DESC NULLS LAST, l.id DESC LIMIT 20`, params);
+    }
+    return { today: today.map((r: any) => leadOf(r, s, now)), found: found.map((r: any) => leadOf(r, s, now)) };
+  }),
+
+  /** RDV › Agenda: a week's RDV, day by day, with the sessions of those days. */
+  'pipeline.agenda': proc(['confirmation', 'depot', 'vendeur'], z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }), async (ctx, i) => {
+    serviceOf(ctx);
+    const start = algiersTime(i.from, '00:00');
+    if (!start) throw bad('Date invalide');
+    const end = new Date(Date.parse(start) + 7 * DAY).toISOString();
+    const rows = await ctx.db.query(
+      `SELECT l.id, l.name, l.phone, l.stage, l.rdv_at, l.rdv_session_id, l.came_at, l.absent_at, l.paid_at, s.title AS s_title
+         FROM svc_leads l LEFT JOIN rdv_sessions s ON s.id = l.rdv_session_id
+        WHERE l.stage IN ('rdv', 'nego', 'closed') AND l.rdv_at >= $1 AND l.rdv_at < $2 ORDER BY l.rdv_at, l.id LIMIT 1000`,
+      [start, end],
+    );
+    const sessions = await ctx.db.query(`SELECT id, title, city, starts_at, seats FROM rdv_sessions WHERE archived_at IS NULL AND starts_at >= $1 AND starts_at < $2 ORDER BY starts_at`, [start, end]);
+    return {
+      from: start,
+      rdv: rows.map((r: any) => ({
+        id: num(r.id),
+        name: String(r.name ?? ''),
+        phone: String(r.phone ?? ''),
+        at: iso(r.rdv_at),
+        session: r.rdv_session_id ? { id: num(r.rdv_session_id), title: String(r.s_title ?? '') } : null,
+        state: (r.paid_at ? 'paid' : r.came_at ? 'came' : r.absent_at ? 'absent' : 'waiting') as 'paid' | 'came' | 'absent' | 'waiting',
+      })),
+      sessions: sessions.map((r: any) => ({ id: num(r.id), title: String(r.title ?? ''), city: String(r.city ?? ''), startsAt: iso(r.starts_at), seats: num(r.seats) })),
+    };
+  }),
+
+  /** RDV › Réglages: the training's sessions (the coming ones and the last month's), with their seats taken. */
+  'pipeline.sessionsAll': proc([...SHOP_MANAGERS], z.object({}), async (ctx) => {
+    serviceOf(ctx);
+    const now = ctx.now();
+    const rows = await ctx.db.query(
+      `SELECT s.*, ${HELD_SQL} AS held FROM rdv_sessions s
+        WHERE s.archived_at IS NULL AND s.starts_at >= $2 ORDER BY s.starts_at LIMIT 200`,
+      [['new', 'no_answer', 'callback', 'confirmed', 'present'], new Date(now - 30 * DAY).toISOString()],
+    );
+    return { sessions: rows.map((r: any) => sessionOf(r, now)) };
+  }),
+
+  /** A new session of the training, or a change (its day, its seats, its price…). Fewer seats than taken is refused. */
+  'pipeline.sessionSave': proc([...SHOP_MANAGERS], SessionIn, async (ctx, i) => {
+    serviceOf(ctx);
+    const starts = algiersTime(i.date, i.start);
+    if (!starts) throw bad('Date ou heure invalide');
+    const ends = i.end ? algiersTime(i.date, i.end) : null;
+    if (i.end && (!ends || ends <= starts)) throw bad('L’heure de fin vient après le début');
+    const now = ctx.now();
+    const at = new Date(now).toISOString();
+    const sid = await ctx.db.tx(async (tx) => {
+      if (i.id) {
+        const r = (await tx.query(`SELECT s.id, ${HELD_SQL} AS held FROM rdv_sessions s WHERE s.id = $2 AND s.archived_at IS NULL FOR UPDATE`, [['new', 'no_answer', 'callback', 'confirmed', 'present'], i.id]))[0];
+        if (!r) throw notFound('Session introuvable');
+        if (i.seats < num(r.held)) throw bad(`${num(r.held)} places sont déjà prises : gardez au moins ${num(r.held)} places`);
+        await tx.query(
+          `UPDATE rdv_sessions SET title = $2, city = $3, place = $4, starts_at = $5, ends_at = $6, seats = $7, price = $8, open = $9, updated_at = $10 WHERE id = $1`,
+          [i.id, i.title, i.city, i.place, starts, ends, i.seats, i.price, i.open, at],
+        );
+        // the RDV of this session follow its new day
+        await tx.query(`UPDATE svc_leads SET rdv_at = $2, updated_at = $3 WHERE rdv_session_id = $1 AND stage = 'rdv' AND came_at IS NULL`, [i.id, starts, at]);
+        return i.id;
+      }
+      return num(
+        (
+          await tx.query(
+            `INSERT INTO rdv_sessions (title, city, place, starts_at, ends_at, seats, price, open, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
+            [i.title, i.city, i.place, starts, ends, i.seats, i.price, i.open, at],
+          )
+        )[0].id,
+      );
+    });
+    ctx.emit({ type: 'lead' });
+    const r = (await ctx.db.query(`SELECT s.*, ${HELD_SQL} AS held FROM rdv_sessions s WHERE s.id = $2`, [['new', 'no_answer', 'callback', 'confirmed', 'present'], sid]))[0];
+    return { session: sessionOf(r, now) };
+  }),
+
+  /** Takes a session away: gone when nobody took it, else put away (its RDV and their history stay). */
+  'pipeline.sessionArchive': proc([...SHOP_MANAGERS], z.object({ id }), async (ctx, i) => {
+    serviceOf(ctx);
+    const used =
+      (await ctx.db.query('SELECT 1 FROM svc_leads WHERE rdv_session_id = $1 LIMIT 1', [i.id]))[0] ?? (await ctx.db.query('SELECT 1 FROM rdv_bookings WHERE session_id = $1 LIMIT 1', [i.id]))[0];
+    if (used) await ctx.db.query('UPDATE rdv_sessions SET archived_at = $2, open = false WHERE id = $1', [i.id, new Date(ctx.now()).toISOString()]);
+    else await ctx.db.query('DELETE FROM rdv_sessions WHERE id = $1', [i.id]);
+    ctx.emit({ type: 'lead' });
+    return { ok: true as const, archived: !!used };
+  }),
+
+  /** RDV › Réglages: the day-before reminder's words. */
+  'pipeline.reminderSave': proc([...SHOP_MANAGERS], z.object({ reminder: z.string().max(LEADS_LIMITS.reminder) }), async (ctx, i) => {
+    const b = serviceOf(ctx);
+    const s = cleanLeadsSettings({ ...(await leadsSettings(ctx.db, b)), reminder: i.reminder }, b);
+    await saveSettings(ctx.db, s, ctx.session.profile.id);
+    ctx.emit({ type: 'settings', data: { key: KEY } });
+    return { settings: s };
+  }),
+
   /** The Accueil of a service seller: how many leads wait at each step, the new ones by colour, this month's closed and lost. */
   'pipeline.home': proc(null, z.object({ days: z.number().int().min(1).max(90).optional() }), async (ctx, i) => {
     serviceOf(ctx);
@@ -563,11 +825,13 @@ export const pipelineProcs = {
                 count(*) FILTER (WHERE stage = 'qualifie')::int AS qualifie,
                 count(*) FILTER (WHERE stage = 'qualifie' AND (state = 'new' OR call_at <= $2))::int AS qualifie_now,
                 count(*) FILTER (WHERE stage = 'rdv')::int AS rdv,
+                count(*) FILTER (WHERE stage = 'rdv' AND came_at IS NULL AND absent_at IS NULL AND rdv_at < $3)::int AS rdv_now,
+                coalesce(sum(paid_amount) FILTER (WHERE stage = 'closed' AND paid_at >= $1), 0)::bigint AS paid_sum,
                 count(*) FILTER (WHERE stage = 'nego')::int AS nego,
                 count(*) FILTER (WHERE stage = 'closed' AND stage_at >= $1)::int AS closed,
                 count(*) FILTER (WHERE stage = 'lost' AND stage_at >= $1)::int AS lost
            FROM svc_leads`,
-        [since, at],
+        [since, at, new Date(algiersDayStart(now) + DAY).toISOString()],
       )
     )[0];
     // the leads of the period by the colour they came with (their first line: « created »)
@@ -585,6 +849,9 @@ export const pipelineProcs = {
       since,
       steps: { filtre: num(r?.filtre), qualifie: num(r?.qualifie), rdv: num(r?.rdv), nego: num(r?.nego), closed: num(r?.closed), lost: num(r?.lost) },
       toCall: { filtre: num(r?.filtre_now), qualifie: num(r?.qualifie_now) },
+      // RDV of today (and before) not marked « Venu » or « Absent » yet; what the people paid in the period, in DA
+      toMark: num(r?.rdv_now),
+      paid: num(r?.paid_sum),
       // the leads of the period by the colour they came with: green (to the closer by itself), red (out), orange (called)
       arrived: { all: newAll, green, red, orange: Math.max(0, newAll - green - red) },
     };
@@ -618,6 +885,58 @@ export interface SessionSeats {
   startsAt: string;
   seats: number;
   free: number;
+}
+
+function sessionOf(r: any, now: number) {
+  const startsAt = iso(r.starts_at);
+  const p = algiersParts(startsAt);
+  const e = r.ends_at ? algiersParts(iso(r.ends_at)) : null;
+  return {
+    id: num(r.id),
+    title: String(r.title ?? ''),
+    city: String(r.city ?? ''),
+    place: String(r.place ?? ''),
+    startsAt,
+    date: p.date,
+    start: p.time,
+    end: e?.time ?? '',
+    seats: num(r.seats),
+    held: num(r.held),
+    price: Math.round(Number(r.price ?? 0)),
+    open: !!r.open,
+    // past once its day is over: today's session stays with the coming ones (it is going on)
+    past: Date.parse(startsAt) < algiersDayStart(now),
+  };
+}
+
+/**
+ * The person says they paid, nothing is marked: the boutique's owners hear it at once (its own people: admins and the
+ * seller, never an agency's agent) and the lead keeps a red « Écart » in RDV › Venus until « Payé » is marked.
+ */
+async function payAlert(ctx: Ctx, l: SvcLead) {
+  const people = (await ctx.db.query(`SELECT id FROM profiles WHERE active AND agency_id IS NULL AND roles && ARRAY['admin', 'vendeur']::text[]`)).map((r: any) => num(r.id));
+  if (!people.length) return;
+  try {
+    await ringBell(
+      ctx,
+      people,
+      (lang) => ({
+        kind: 'alert',
+        title: lang === 'ar' ? `فرق في الدفع: ${l.name}` : lang === 'en' ? `Payment gap: ${l.name}` : `Écart de paiement : ${l.name}`,
+        body:
+          lang === 'ar'
+            ? 'يقول الشخص إنه دفع، ولم يسجّل أحد «مدفوع».'
+            : lang === 'en'
+              ? 'The person says they paid; nobody marked « Payé ».'
+              : 'La personne dit avoir payé ; personne n’a marqué « Payé ».',
+        url: '#/rdvs/venus',
+        important: true,
+      }),
+      { tag: `svc-pay-${l.id}` },
+    );
+  } catch {
+    // the alert is a help: what the agent wrote down stays, whatever the bell does
+  }
 }
 
 // ---------------------------------------------------------------- a Meta lead form's lead

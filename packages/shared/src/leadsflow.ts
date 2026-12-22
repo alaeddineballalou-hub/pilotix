@@ -38,7 +38,21 @@ export const LEADS_LIMITS = {
   maxTries: 9,
   /** a list's page */
   page: 50,
+  /** the day-before reminder's message (RDV › Réglages) */
+  reminder: 600,
+  /** what the person paid at the door, in DA */
+  amount: 100_000_000,
 } as const;
+
+/**
+ * « Payé » not marked this many days after « Venu »: the agent asks the person (the owner, 21 Dec 2026: « Both + alert »:
+ * the client's staff marks it paid; if not within 2 days, the agent asks; if the answers differ, an alert).
+ */
+export const PAY_CHECK_DAYS = 2;
+
+/** What the person said when the agent asked (RDV › Venus): they paid (an alert if the staff did not mark it), not yet. */
+export const PAY_SAID = ['paid', 'not_paid'] as const;
+export type PaySaid = (typeof PAY_SAID)[number];
 
 export interface LeadAnswerDef {
   id: string;
@@ -65,6 +79,29 @@ export interface LeadsSettings {
   maxTries: number;
   /** the closer's call script (Qualifiés › Réglages) */
   script: string;
+  /** the day-before reminder sent on WhatsApp (RDV › Réglages): {prenom}, {boutique}, {rdv}, {jour}, {heure}, {lieu} */
+  reminder: string;
+}
+
+/** The reminder's message before a boutique writes its own. */
+export const DEFAULT_REMINDER = 'Bonjour {prenom}, c’est {boutique}. Petit rappel de votre rendez-vous : {rdv}. Si vous ne pouvez pas venir, répondez-nous ici. À bientôt !';
+
+/** The language of the boutique's reminder (its own words, whatever the screen's language): Arabic letters, English, else French. */
+export type ReminderLang = 'fr' | 'ar' | 'en';
+export const reminderLang = (tpl: string): ReminderLang =>
+  /[\u0600-\u06FF]/.test(tpl) ? 'ar' : /\b(hello|hi|your|appointment|reminder|see you)\b/i.test(tpl) ? 'en' : 'fr';
+const AT: Record<ReminderLang, string> = { fr: 'à', en: 'at', ar: 'على الساعة' };
+
+/** The reminder's words with the person's RDV in them (a word the boutique did not use is left out; no « {x} » stays). */
+export function fillReminder(tpl: string, v: { prenom: string; boutique: string; jour: string; heure: string; lieu: string; session: string }, lang: ReminderLang = reminderLang(tpl)): string {
+  const when = [v.jour, v.jour && v.heure ? AT[lang] : '', v.heure].filter(Boolean).join(' ');
+  const rdv = [when, v.session, v.lieu].filter(Boolean).join(' — ');
+  const all: Record<string, string> = { ...v, rdv };
+  return (tpl.trim() || DEFAULT_REMINDER)
+    .replace(/\{(\w+)\}/g, (m, k: string) => (k in all ? all[k] : m))
+    .replace(/\{\w+\}/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
 }
 
 const yes = (pts: number, mid: number, label = 'Oui', midLabel = 'À voir', no = 'Non'): LeadAnswerDef[] => [
@@ -149,7 +186,7 @@ const QUESTIONS: Record<Exclude<Business, 'produits'>, LeadQuestion[]> = {
 /** A boutique's first Réglages (a product seller has none: its leads are orders). */
 export function defaultLeadsSettings(b: Business): LeadsSettings {
   const qs = b === 'produits' ? [] : QUESTIONS[b];
-  return { questions: qs.map((q) => ({ ...q, answers: q.answers.map((a) => ({ ...a })) })), green: 70, red: 40, maxTries: 3, script: '' };
+  return { questions: qs.map((q) => ({ ...q, answers: q.answers.map((a) => ({ ...a })) })), green: 70, red: 40, maxTries: 3, script: '', reminder: DEFAULT_REMINDER };
 }
 
 const clip = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -192,7 +229,8 @@ export function cleanLeadsSettings(v: unknown, b: Business): LeadsSettings {
     : d.questions;
   const green = int(o.green, 1, 1000, d.green);
   const red = Math.min(int(o.red, 0, 1000, d.red), green);
-  return { questions, green, red, maxTries: int(o.maxTries, 1, LEADS_LIMITS.maxTries, d.maxTries), script: String(o.script ?? '').slice(0, LEADS_LIMITS.script) };
+  const reminder = String(o.reminder ?? '').trim().slice(0, LEADS_LIMITS.reminder);
+  return { questions, green, red, maxTries: int(o.maxTries, 1, LEADS_LIMITS.maxTries, d.maxTries), script: String(o.script ?? '').slice(0, LEADS_LIMITS.script), reminder: reminder || d.reminder };
 }
 
 /** A lead's answers (question id → answer id) kept to the questions and answers that exist. */

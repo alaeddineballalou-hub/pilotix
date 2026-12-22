@@ -1,8 +1,9 @@
 // The in-browser demo's service seller (the owner, 21 Dec 2026: Pilotix for service businesses): « Centre Nour », a
 // training centre with its own account (a seller never mixes two kinds of business: shared business.ts), whose menu has
-// « Leads » instead of « Commandes ». Its team: Sara filters the leads, Yanis is the closer. Its leads are made by the
-// real rules (modules/pipeline.ts › createLead: the score sends each one where it goes), then moved as a day of work
-// would (calls, call backs, RDV in its next sessions, a few lost). Built the first time one of its people logs in, with
+// « Leads » instead of « Commandes ». Its team: Sara filters the leads, Yanis is the closer, Lamia is at the door. Its
+// leads are made by the real rules (modules/pipeline.ts › createLead: the score sends each one where it goes), then moved
+// as a day of work would (calls, call backs, RDV in its sessions, reminders sent, who came, who paid at the door, a check
+// after 2 days, an absent, a few lost). Built the first time one of its people logs in, with
 // the platform's tables (as on a server). Safe to call again: it finds it. Only for the in-browser demo (its own
 // database): never called on a server. Every name and number is invented.
 import { DEMO_SERVICE_ACCOUNTS, DEMO_SERVICE_TEAM } from '@pilotix/shared';
@@ -46,7 +47,16 @@ interface DemoLead {
   src: 'meta' | 'manual';
   a: Ans;
   /** what the team did since: calls without an answer, a call back, qualified by Sara, an RDV, lost */
-  then?: { tries?: number; callIn?: number; qualified?: boolean; rdv?: 'ses1' | 'ses2' | 'today'; lost?: string; out?: string; note?: string };
+  then?: { tries?: number; callIn?: number; qualified?: boolean; rdv?: Ses | 'today'; lost?: string; out?: string; note?: string; day?: Day };
+}
+type Ses = 'past' | 'now' | 'next' | 'ses1' | 'ses2';
+/** The RDV's day (part 3): the reminder sent, came (minutes after the start), paid at the door, what they said, absent. */
+interface Day {
+  reminded?: boolean;
+  came?: number;
+  paid?: number;
+  said?: 'paid' | 'not_paid';
+  absent?: boolean;
 }
 
 const FORM = 'Formulaire « Formation e-commerce de zéro »';
@@ -73,39 +83,67 @@ const LEADS: DemoLead[] = [
   // Qualifiés › En cours: the closer called, no answer, a call back
   { name: 'Anis Ferhat', ago: DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { tries: 1 } },
   { name: 'Djamila Rahal', ago: DAY + 3 * 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'loin' }, then: { qualified: true, tries: 1, callIn: 3 * 60 * MIN } },
-  // RDV: in the next sessions, one today
+  // RDV › À venir: tomorrow's session (one reminder sent, two to send), the next sessions
+  { name: 'Abdelkader Bensalem', ago: 3 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'next', day: { reminded: true } } },
+  { name: 'Hanane Mebarki', ago: 2 * DAY + 5 * 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'proche' }, then: { rdv: 'next' } },
+  { name: 'Zakaria Ouadah', ago: 2 * DAY, src: 'manual', a: { dispo: 'oui', prix: 'avoir', niveau: 'debutant', proche: 'proche' }, then: { qualified: true, rdv: 'next' } },
   { name: 'Mohamed Kherbouche', ago: 2 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'ses1' } },
   { name: 'Selma Tahar', ago: 2 * DAY + 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'proche' }, then: { rdv: 'ses1' } },
   { name: 'Ilyes Bouaziz', ago: 3 * DAY, src: 'manual', a: { dispo: 'oui', prix: 'avoir', niveau: 'avance', proche: 'proche' }, then: { qualified: true, rdv: 'ses2' } },
+  // RDV › Aujourd'hui (the door): today's session — two paid at the door, one came, two still expected — and a visit
+  { name: 'Yasmina Hadj', ago: 5 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'now', day: { reminded: true, came: -12, paid: 18_000 } } },
+  { name: 'Bilal Chaouch', ago: 4 * DAY + 3 * 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'proche' }, then: { rdv: 'now', day: { reminded: true, came: -6, paid: 18_000 } } },
+  { name: 'Kenza Aït Ouali', ago: 4 * DAY, src: 'manual', a: { dispo: 'oui', prix: 'avoir', niveau: 'debutant', proche: 'proche' }, then: { qualified: true, rdv: 'now', day: { reminded: true, came: 4 } } },
+  { name: 'Mourad Slimani', ago: 3 * DAY + 6 * 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'avance', proche: 'proche' }, then: { rdv: 'now', day: { reminded: true } } },
+  { name: 'Chahinez Bekkouche', ago: 3 * DAY + 2 * 60 * MIN, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'loin' }, then: { rdv: 'now' } },
   { name: 'Asma Belhadj', ago: 4 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'today' } },
+  // RDV › Venus and Absents: the session 3 days ago — not paid (the 2-day check is due), « Il a payé » with nothing
+  // marked (the owner's alert), « Pas encore », one absent; two paid at the door (Terminé › Closés)
+  { name: 'Omar Belkacem', ago: 8 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: 3 } } },
+  { name: 'Nadia Ferroukhi', ago: 9 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: -4, said: 'paid' } } },
+  { name: 'Lydia Boukhalfa', ago: 9 * DAY + 4 * 60 * MIN, src: 'manual', a: { dispo: 'oui', prix: 'avoir', niveau: 'debutant', proche: 'proche' }, then: { qualified: true, rdv: 'past', day: { reminded: true, came: 9, said: 'not_paid' } } },
+  { name: 'Tarek Mansouri', ago: 10 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'avance', proche: 'loin' }, then: { rdv: 'past', day: { reminded: true, absent: true } } },
+  { name: 'Farid Benamar', ago: 11 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'debutant', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: -9, paid: 25_000 } } },
+  { name: 'Samia Lakhdari', ago: 12 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'proche' }, then: { rdv: 'past', day: { reminded: true, came: -2, paid: 25_000 } } },
   // Terminé › Perdus
   { name: 'Nabil Zerrouki', ago: 5 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'oui', niveau: 'moyen', proche: 'proche' }, then: { lost: 'A choisi ailleurs' } },
   { name: 'Houda Sahraoui', ago: 6 * DAY, src: 'meta', a: { dispo: 'oui', prix: 'avoir', niveau: 'debutant', proche: 'loin' }, then: { qualified: true, lost: 'Trop cher' } },
 ];
 
-/** Centre Nour's team, its next two sessions, and a day of leads. */
+/** Centre Nour's team, its sessions (3 days ago, today, tomorrow, the next two), and a day of leads. */
 async function seedLeads(t: Tenancy, shop: Shop, hash: string, now: number) {
   const db = t.shop(shop.schema);
   const people: Record<string, number> = {};
+  const who: Record<string, string> = { nourfiltre: 'sara', nourcloser: 'yanis', nourporte: 'porte' };
   for (const p of DEMO_SERVICE_TEAM.filter((x) => x.slug === shop.slug))
-    people[p.key === 'nourfiltre' ? 'sara' : 'yanis'] = num((await db.query('INSERT INTO profiles (name, email, password_hash, roles, language) VALUES ($1, $2, $3, $4, $5) RETURNING id', [p.name, p.email, hash, [...p.roles], 'fr']))[0].id);
+    people[who[p.key]!] = num((await db.query('INSERT INTO profiles (name, email, password_hash, roles, language) VALUES ($1, $2, $3, $4, $5) RETURNING id', [p.name, p.email, hash, [...p.roles], 'fr']))[0].id);
   const at = (ms: number) => new Date(ms).toISOString();
-  // its next two sessions (the training's dates: 09:00 in Algiers)
-  const day = (n: number) => {
+  // the training's sessions: a day at 09:00 in Algiers (08:00 UTC)
+  const day = (n: number, hour = 8) => {
     const d = new Date(now + n * DAY + 3_600_000);
-    return `${d.toISOString().slice(0, 10)}T08:00:00.000Z`;
+    return `${d.toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00.000Z`;
   };
-  const ses = async (n: number, seats: number) =>
+  const ses = async (n: number, seats: number, what: { title: string; place: string; price: number; hour?: number; hours?: number }) =>
     num(
       (
-        await db.query(`INSERT INTO rdv_sessions (title, city, place, starts_at, ends_at, seats, price) VALUES ('E-commerce de zéro', 'Alger', 'Hydra, salle 2', $1, $2, $3, 25000) RETURNING id`, [
-          day(n),
-          new Date(Date.parse(day(n)) + 7 * 3_600_000).toISOString(),
+        await db.query(`INSERT INTO rdv_sessions (title, city, place, starts_at, ends_at, seats, price) VALUES ($1, 'Alger', $2, $3, $4, $5, $6) RETURNING id`, [
+          what.title,
+          what.place,
+          day(n, what.hour),
+          new Date(Date.parse(day(n, what.hour)) + (what.hours ?? 7) * 3_600_000).toISOString(),
           seats,
+          what.price,
         ])
       )[0].id,
     );
-  const sessions = { ses1: await ses(12, 20), ses2: await ses(47, 30) };
+  const ecom = { title: 'E-commerce de zéro', place: 'Hydra, salle 2', price: 25_000 };
+  const sessions: Record<Ses, number> = {
+    past: await ses(-3, 20, ecom),
+    now: await ses(0, 15, { title: 'Facebook Ads pour débutants', place: 'Hydra, salle 1', price: 18_000, hours: 6 }),
+    next: await ses(1, 20, { title: 'Créer sa boutique Shopify', place: 'Hydra, salle 2', price: 20_000, hour: 9, hours: 5 }),
+    ses1: await ses(12, 20, ecom),
+    ses2: await ses(47, 30, ecom),
+  };
   const s = await leadsSettings(db, 'formation');
   let n = 0;
   for (const l of LEADS) {
@@ -150,10 +188,47 @@ async function seedLeads(t: Tenancy, shop: Shop, hash: string, now: number) {
       await db.query(`UPDATE svc_leads SET stage = 'rdv', state = 'new', closer_id = $2, rdv_at = $3, rdv_session_id = $4, stage_at = $5, agent_id = $2 WHERE id = $1`, [id, people.yanis, rdvAt, sid, w]);
       await ev('rdv', w, people.yanis, { at: rdvAt, sessionId: sid });
     }
+    if (th.rdv && th.day) await rdvDay(db, id, th.day, { now, created, people, ev });
     if (th.lost) {
       const w = step(3 * 60 * MIN);
       await db.query(`UPDATE svc_leads SET stage = 'lost', state = 'new', lost_reason = $2, stage_at = $3, agent_id = $4 WHERE id = $1`, [id, th.lost, w, people.yanis]);
       await ev('lost', w, people.yanis, { reason: th.lost });
     }
+  }
+}
+
+/** The RDV's day for one person: the reminder the day before, came, what they said when asked, absent, paid at the door. */
+async function rdvDay(
+  db: ReturnType<Tenancy['shop']>,
+  id: number,
+  d: Day,
+  c: { now: number; created: number; people: Record<string, number>; ev: (kind: string, when: string, by: number | null, data?: Record<string, unknown>) => Promise<unknown> },
+) {
+  const at = (ms: number) => new Date(Math.max(c.created + MIN, Math.min(c.now - MIN, ms))).toISOString();
+  const start = new Date((await db.query('SELECT rdv_at FROM svc_leads WHERE id = $1', [id]))[0].rdv_at).getTime();
+  if (d.reminded) {
+    const w = at(start - 20 * 60 * MIN);
+    await db.query('UPDATE svc_leads SET reminded_at = $2, reminded_by = $3 WHERE id = $1', [id, w, c.people.yanis]);
+    await c.ev('reminded', w, c.people.yanis);
+  }
+  if (d.absent) {
+    const w = at(start + 2 * 60 * MIN);
+    await db.query('UPDATE svc_leads SET absent_at = $2 WHERE id = $1', [id, w]);
+    await c.ev('absent', w, c.people.porte);
+  }
+  if (d.came === undefined) return;
+  const came = at(start + d.came * MIN);
+  await db.query('UPDATE svc_leads SET came_at = $2, came_by = $3 WHERE id = $1', [id, came, c.people.porte]);
+  await c.ev('came', came, c.people.porte);
+  if (d.said) {
+    // asked 2 days after (the check is due then), today at the latest
+    const w = at(start + 2 * DAY + 3 * 60 * MIN);
+    await db.query('UPDATE svc_leads SET pay_said = $2, pay_said_at = $3, pay_said_by = $4 WHERE id = $1', [id, d.said, w, c.people.yanis]);
+    await c.ev('pay_said', w, c.people.yanis, { said: d.said });
+  }
+  if (d.paid) {
+    const w = at(Date.parse(came) + 4 * MIN);
+    await db.query(`UPDATE svc_leads SET stage = 'closed', state = 'new', paid_at = $2, paid_by = $3, paid_amount = $4, stage_at = $2 WHERE id = $1`, [id, w, c.people.porte, d.paid]);
+    await c.ev('paid', w, c.people.porte, { amount: d.paid });
   }
 }
