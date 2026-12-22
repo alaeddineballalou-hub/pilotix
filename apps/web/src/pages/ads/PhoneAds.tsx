@@ -471,7 +471,7 @@ function PhoneGraph({ d, old, fresh, range, compare, marketerId }: { d: Ov; old:
   const one = useRpc('ads.overview', { ...range, ...input }, { enabled: productId !== null, placeholderData: undefined });
   const oneOld = useRpc('ads.overview', { ...before, ...input }, { enabled: productId !== null && compare, placeholderData: undefined });
   const shown = productId === null ? d : one.data;
-  const g = useAdsGraph({ range, before, compare, productId, marketerId, accountId, ready: fresh && !!shown });
+  const g = useAdsGraph({ range, before, compare, productId, marketerId, accountId, ready: fresh && !!shown, oldReady: fresh && !!(productId === null ? old : oneOld.data) });
   return (
     <section className="pxs-sec pxm-graph">
       <div className="agx-sel">

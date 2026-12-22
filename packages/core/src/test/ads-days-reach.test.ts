@@ -3,6 +3,7 @@
 // people reached are Meta's own count over the period, never its days added up.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
+import { ADS_KPI } from '@pilotix/shared';
 import { call, Ctx, Db, setSetting } from '../index';
 import { getRaw, META_TOKEN_KEY, setRaw } from '../modules/admin';
 import { addDays, daysToRead, reachOf, syncFrom, syncMeta } from '../modules/ads';
@@ -162,6 +163,11 @@ test('a video seen on three days: hook and frequency on the people, not on the d
   assert.equal(v.frequency, 3, '3 000 impressions ÷ 1 000 people (1 with the days added up)');
   assert.equal(v.hook, 0.3, '300 views of 3 s ÷ 1 000 people (10 % before)');
   assert.equal(r.ads.find((x: any) => x.id === 'r-pic').hook, null, 'a photo has no hook');
+  // the graph of Publicité › Pro says the same (ads.chart, 22 Dec 2026); its days: the people of that day
+  const g: any = await call('ads.chart', owner, { from, to: today, productId: pid, accountId: '111111' });
+  const gv = g.ads.find((x: any) => x.id === 'r-vid').facts;
+  assert.deepEqual([ADS_KPI.hook.of(gv), ADS_KPI.freq.of(gv)], [0.3, 3]);
+  assert.equal(ADS_KPI.hook.of(g.days.find((x: any) => x.day === today).facts), 0.1);
   const one: any = await call('ads.adset', owner, { id: 'r-set', from, to: today });
   assert.equal(one.ads.find((x: any) => x.id === 'r-vid').hook, 0.3);
   // the marketer's page: this week's frequency and hook, its videos alone
@@ -178,4 +184,7 @@ test('a video seen on three days: hook and frequency on the people, not on the d
   const bad: any = await call('ads.productAds', await as(EMAILS.vendeur, down.server), { productId: pid, from, to: today, accountId: '111111' });
   const w = bad.ads.find((x: any) => x.id === 'r-vid');
   assert.deepEqual([w.frequency, w.hook], [null, null]);
+  const gBad: any = await call('ads.chart', await as(EMAILS.vendeur, down.server), { from, to: today, productId: pid, accountId: '111111' });
+  const gw = gBad.ads.find((x: any) => x.id === 'r-vid').facts;
+  assert.deepEqual([ADS_KPI.hook.of(gw), ADS_KPI.freq.of(gw)], [null, null]);
 });

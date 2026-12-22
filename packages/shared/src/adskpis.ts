@@ -12,6 +12,9 @@ export interface KpiFacts {
   reach: number;
   vreach: number;
   v3: number;
+  /** impressions and 3 s views of the ads whose people are known only: what is divided by `reach` and `vreach` */
+  rimp: number;
+  rv3: number;
   tp: number;
   pclicks: number;
   lpv: number;
@@ -27,7 +30,7 @@ export interface KpiFacts {
   ret: number;
   avant: number;
 }
-export const NO_KPI_FACTS = (): KpiFacts => ({ usd: 0, dzd: 0, imp: 0, clicks: 0, reach: 0, vreach: 0, v3: 0, tp: 0, pclicks: 0, lpv: 0, pn: 0, n: 0, dup: 0, att: 0, c: 0, ref: 0, d: 0, r: 0, run: 0, ret: 0, avant: 0 });
+export const NO_KPI_FACTS = (): KpiFacts => ({ usd: 0, dzd: 0, imp: 0, clicks: 0, reach: 0, vreach: 0, v3: 0, rimp: 0, rv3: 0, tp: 0, pclicks: 0, lpv: 0, pn: 0, n: 0, dup: 0, att: 0, c: 0, ref: 0, d: 0, r: 0, run: 0, ret: 0, avant: 0 });
 export function sumKpiFacts(list: Partial<KpiFacts>[]): KpiFacts {
   const f = NO_KPI_FACTS();
   for (const x of list) for (const k of Object.keys(f) as (keyof KpiFacts)[]) f[k] += x[k] ?? 0;
@@ -56,9 +59,9 @@ export const ADS_KPI: Record<AdsKpi, KpiRule> = {
   leads: { group: 'sponsor', unit: 'n', up: 1, from: 'orders', waits: null, of: (f) => f.n },
   quality: { group: 'sponsor', unit: 'pct', up: 1, from: 'orders', waits: null, of: (f) => div(f.n - f.att, f.n + f.dup) },
   cpl: { group: 'sponsor', unit: 'da', up: -1, from: 'orders', waits: null, of: (f) => div(f.dzd, f.n) },
-  hook: { group: 'video', unit: 'pct', up: 1, from: 'meta', waits: null, of: (f) => (f.v3 ? div(f.v3, f.vreach) : null) },
+  hook: { group: 'video', unit: 'pct', up: 1, from: 'meta', waits: null, of: (f) => (f.rv3 ? div(f.rv3, f.vreach) : null) },
   hold: { group: 'video', unit: 'pct', up: 1, from: 'meta', waits: null, of: (f) => div(f.tp, f.v3) },
-  freq: { group: 'video', unit: 'x', up: -1, from: 'meta', waits: null, of: (f) => div(f.imp, f.reach) },
+  freq: { group: 'video', unit: 'x', up: -1, from: 'meta', waits: null, of: (f) => div(f.rimp, f.reach) },
   ctr: { group: 'video', unit: 'pct', up: 1, from: 'meta', waits: null, of: (f) => div(f.clicks, f.imp) },
   cpm: { group: 'video', unit: 'usd', up: -1, from: 'meta', waits: null, of: (f) => (f.imp ? (f.usd / f.imp) * 1000 : null) },
   lpvRate: { group: 'video', unit: 'pct', up: 1, from: 'meta', waits: null, of: (f) => div(f.lpv, f.pclicks) },

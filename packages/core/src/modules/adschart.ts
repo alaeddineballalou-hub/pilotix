@@ -22,6 +22,9 @@ export interface MetaFacts {
   /** the videos alone: people, views of 3 s, ThruPlay (Meta counts « 3 s views » on photos too) */
   vreach: number;
   v3: number;
+  /** impressions and 3 s views of the ads whose people Meta gave: an unknown one never makes the hook or the frequency too high */
+  rimp: number;
+  rv3: number;
   tp: number;
   /** the ads that send to a page (a message ad opens a chat): their clicks, pages opened and leads */
   pclicks: number;
@@ -29,7 +32,7 @@ export interface MetaFacts {
   pn: number;
 }
 export type ChartFacts = MetaFacts & OrderFacts;
-const zero = (): ChartFacts => ({ usd: 0, dzd: 0, imp: 0, clicks: 0, reach: 0, vreach: 0, v3: 0, tp: 0, pclicks: 0, lpv: 0, pn: 0, ...NO_FACTS() });
+const zero = (): ChartFacts => ({ usd: 0, dzd: 0, imp: 0, clicks: 0, reach: 0, vreach: 0, v3: 0, rimp: 0, rv3: 0, tp: 0, pclicks: 0, lpv: 0, pn: 0, ...NO_FACTS() });
 
 export const adsChartProcs = {
   /**
@@ -77,7 +80,8 @@ export const adsChartProcs = {
             imp: num(r.impressions),
             clicks: num(r.clicks),
             reach: num(r.reach),
-            ...(a.isVideo ? { vreach: num(r.reach), v3: num(r.video_3s), tp: num(r.thruplays) } : {}),
+            rimp: num(r.impressions),
+            ...(a.isVideo ? { vreach: num(r.reach), v3: num(r.video_3s), rv3: num(r.video_3s), tp: num(r.thruplays) } : {}),
             ...(paged.has(a.id) ? { pclicks: num(r.clicks), lpv: num(r.lpv) } : {}),
           };
           for (const f of [of(per, a.id), ...(chosen(a) ? [of(days, day)] : [])]) for (const [k, v] of Object.entries(x)) f[k as keyof MetaFacts] += v as number;
@@ -88,6 +92,7 @@ export const adsChartProcs = {
           for (const [id, f] of per) {
             f.reach = people?.ads[id] ?? 0;
             f.vreach = A.get(id)!.isVideo ? f.reach : 0;
+            if (!f.reach) f.rimp = f.rv3 = 0;
           }
         }
         const plans = await getSetting(ctx.db, 'payPlans');

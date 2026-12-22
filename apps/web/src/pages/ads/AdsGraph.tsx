@@ -32,6 +32,8 @@ export interface GraphScope {
   accountId: string;
   /** false: the page's own numbers are not there yet (Meta is read with them) */
   ready: boolean;
+  /** the same for the days before (ads.chart does not read Meta itself) */
+  oldReady: boolean;
 }
 export type Graph = ReturnType<typeof useAdsGraph>;
 
@@ -42,7 +44,7 @@ export function useAdsGraph(s: GraphScope) {
   const mine = pick.of === s.productId ? pick : { of: s.productId, campaign: null, adId: null };
   const input = { productId: s.productId, marketerId: s.marketerId, accountId: s.accountId, campaign: mine.campaign, adId: mine.adId };
   const now = useRpc('ads.chart', { ...s.range, ...input }, { enabled: s.ready });
-  const old = useRpc('ads.chart', { ...s.before, ...input }, { enabled: s.ready && s.compare, placeholderData: undefined });
+  const old = useRpc('ads.chart', { ...s.before, ...input }, { enabled: s.oldReady && s.compare, placeholderData: undefined });
   return {
     scope: s,
     now,
@@ -90,7 +92,7 @@ export function GraphFilters({ g, className = 'field' }: { g: Graph; className?:
   );
 }
 
-const META = ['imp', 'clicks', 'reach', 'vreach', 'v3', 'tp', 'pclicks', 'lpv', 'pn'] as const;
+const META = ['imp', 'clicks', 'reach', 'vreach', 'v3', 'rimp', 'rv3', 'tp', 'pclicks', 'lpv', 'pn'] as const;
 const metaOf = (f: Partial<KpiFacts> | undefined) => Object.fromEntries(META.map((k) => [k, f?.[k] ?? 0])) as Partial<KpiFacts>;
 /** An overview's money as facts (a product's row, a group's, the totals). */
 const moneyFacts = (m: Partial<Ov['totals']>, spendUsd: number): Partial<KpiFacts> => ({ usd: spendUsd, dzd: m.pub ?? 0, n: m.n, dup: m.dup, att: m.att, c: m.c, ref: m.ref, d: m.d, r: m.r, run: m.run, ret: m.ret, avant: m.avant });
@@ -182,7 +184,8 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
   const { k } = view;
   const rule = ADS_KPI[k];
   const s = g.scope;
-  const c = g.now.data;
+  // while another campaign, video or period loads, the last answer is another choice's: never shown under this one
+  const c = g.now.isPlaceholderData ? undefined : g.now.data;
   const cOld = s.compare ? g.old.data : undefined;
   const fxOk = !!d.fx.rate && !d.fx.missing;
   const oldFx = !!old?.fx.rate && !old.fx.missing;
@@ -221,13 +224,15 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
     const want = KIND[k] ?? 'leads';
     setCard({ line: { ...only, name, nums }, kind: nums[want] ? want : 'leads', from, to });
   };
-  const scopeName = g.adId ? (c?.ads.find((a) => a.id === g.adId)?.name ?? g.adId) : (g.campaign ?? d.catalog.find((p) => p.id === s.productId)?.name ?? t('ads.allProducts'));
+  const scopeName = g.adId ? (g.now.data?.ads.find((a) => a.id === g.adId)?.name ?? g.adId) : (g.campaign ?? d.catalog.find((p) => p.id === s.productId)?.name ?? t('ads.allProducts'));
 
   const lines = by === 'day' ? [] : linesOf(by, d, c, g);
   const linesOld = by === 'day' || !s.compare ? null : new Map(linesOf(by, old, cOld, g).map((l) => [l.key, l.facts]));
   // the leads no ad is known for (a chat, a call, a link without its ad): in no campaign and no video
-  const noAd = !s.marketerId && (own || by === 'campaign' || by === 'video') && c ? Math.max(0, d.totals.n - c.ads.reduce((x, a) => x + a.facts.n, 0)) : 0;
-  const busy = g.now.isFetching && !c;
+  const noAd = d.owner && !s.marketerId && (own || by === 'campaign' || by === 'video') && c ? Math.max(0, d.totals.n - c.ads.reduce((x, a) => x + a.facts.n, 0)) : 0;
+  const busy = !c && !g.now.error;
+  // the ads' numbers are missing: what needs them waits (or says the error), the shop's own numbers do not
+  const needsAds = own || rule.from === 'meta' || by === 'campaign' || by === 'video';
   const open = !!whole && kpiOpen(k, whole);
 
   return (
@@ -275,7 +280,7 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
         </div>}
       </div>
 
-      {g.now.error ? (
+      {g.now.error && needsAds ? (
         <ErrorBox error={g.now.error} onRetry={() => g.now.refetch()} />
       ) : by === 'day' ? (
         <LineChart
@@ -283,6 +288,7 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
           k={k}
           fxOk={fxOk}
           limit={limit}
+          wait={busy && needsAds}
           loc={loc}
           points={buckets.map((b) => {
             const f = days ? sumKpiFacts(days.slice(b.a, b.b)) : null;
@@ -307,12 +313,12 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
             return { ...l, v, open: op, was: o ? val(k, o, oldFx) : null, over: v !== null && !op && lim !== null && (rule.up > 0 ? v < lim : v > lim) };
           })}
           compared={!!linesOld}
+          wait={busy && needsAds}
           onPick={(l) => (by === 'video' ? g.setAd(l.key) : by === 'campaign' ? l.key !== '—' && g.setCampaign(l.key) : !l.key.startsWith('g') && onProduct?.(Number(l.key)))}
           canPick={(l) => by === 'video' || (by === 'campaign' ? l.key !== '—' : !!onProduct && !l.key.startsWith('g'))}
         />
       )}
       <ul className="agx-notes note">
-        {busy && <li>{t('ads.graph.loading')}</li>}
         {open && <li>{t(rule.waits === 'call' ? 'ads.graph.openCall' : 'ads.graph.openRoad')}</li>}
         {(k === 'hook' || k === 'freq') && by === 'day' && <li>{t('ads.graph.people')}</li>}
         {noAd > 0 && <li>{t('ads.graph.noAd', { n: n(noAd), of: n(d.totals.n) })}</li>}
@@ -327,7 +333,7 @@ export function AdsGraph({ g, d, old, onProduct }: { g: Graph; d: Ov; old: Ov | 
 
 type Pt = Point & { a: number; from: string; to: string; f: KpiFacts | null; was: number | null };
 
-function LineChart({ k, points, limit, before, range, loc, fxOk, onOpen }: { k: AdsKpi; points: Pt[]; limit: number | null; before: { from: string; to: string } | null; range: { from: string; to: string }; loc: string; fxOk: boolean; onOpen?: (p: Pt) => void }) {
+function LineChart({ k, wait, points, limit, before, range, loc, fxOk, onOpen }: { k: AdsKpi; wait: boolean; points: Pt[]; limit: number | null; before: { from: string; to: string } | null; range: { from: string; to: string }; loc: string; fxOk: boolean; onOpen?: (p: Pt) => void }) {
   const { t, i18n } = useTranslation();
   const [ref, box] = useBox();
   const [at, setAt] = useState<number | null>(null);
@@ -335,7 +341,7 @@ function LineChart({ k, points, limit, before, range, loc, fxOk, onOpen }: { k: 
   const W = Math.max(260, box.w);
   const H = box.h || 300;
   const small = W < 520;
-  const { min, max, ticks } = scaleOf(points, points.map((p) => p.was), limit);
+  const { min, max, ticks } = scaleOf(points, points.map((p) => p.was), limit, ADS_KPI[k].unit === 'n');
   const labels = ticks.map((v) => axisText(k, v));
   const L = 14 + Math.max(...labels.map((x) => x.length)) * 7.2;
   const R = 14;
@@ -352,9 +358,14 @@ function LineChart({ k, points, limit, before, range, loc, fxOk, onOpen }: { k: 
   const dayBefore = (d: string) => new Date(Date.parse(d) - shift * 86_400_000).toISOString().slice(0, 10);
   if (!points.some((p) => p.v !== null || p.was !== null))
     return (
-      <div className="agx-chart none" ref={ref}>
-        <p className="agx-none">{t('ads.graph.none')}</p>
-      </div>
+      <>
+        {/* the same place in the page as the drawing below: its size is measured on this one box (a graph drawn late was 16 px high) */}
+        {null}
+        <div key="chart" className="agx-chart none" ref={ref}>
+          <p className="agx-none">{t(wait ? 'ads.graph.loading' : 'ads.graph.none')}</p>
+        </div>
+        {null}
+      </>
     );
   // the line, in pieces: full where it is final, dashed where orders are still open; a day without a number breaks it
   const seg: { d: string; open: boolean }[] = [];
@@ -396,6 +407,7 @@ function LineChart({ k, points, limit, before, range, loc, fxOk, onOpen }: { k: 
         )}
       </div>
       <div
+        key="chart"
         className={`agx-chart${onOpen ? ' press' : ''}`}
         ref={ref}
         tabIndex={0}
@@ -452,7 +464,7 @@ function LineChart({ k, points, limit, before, range, loc, fxOk, onOpen }: { k: 
           {dots.map((i) => (
             <circle key={i} className="pt" cx={x(i)} cy={y(points[i].v!)} r={4} />
           ))}
-          {points.map((q, i) => (q.v !== null && q.v > max ? <path key={`t${i}`} className="cut" d={`M${x(i) - 5} ${T - 2}L${x(i)} ${T - 9}L${x(i) + 5} ${T - 2}Z`} /> : null))}
+          {points.map((q, i) => (q.v !== null && q.v > max ? <path key={`t${i}`} className="cut" d={`M${x(i) - 5} ${T - 2}L${x(i)} ${T - 9}L${x(i) + 5} ${T - 2}Z`} /> : q.was !== null && q.was > max ? <path key={`w${i}`} className="cut w" d={`M${x(i) - 5} ${T - 2}L${x(i)} ${T - 9}L${x(i) + 5} ${T - 2}Z`} /> : null))}
           {p && (
             <g>
               <line className="cross" x1={x(at!)} x2={x(at!)} y1={T - 8} y2={H - B} />
@@ -508,11 +520,11 @@ function Words({ p, k, fxOk, day, old }: { p: Pt; k: AdsKpi; fxOk: boolean; day:
 
 type BarLine = Line & { v: number | null; was: number | null; open: boolean; over: boolean };
 
-function Bars({ k, lines, compared, fxOk, all, onAll, onPick, canPick }: { k: AdsKpi; lines: BarLine[]; compared: boolean; fxOk: boolean; all: boolean; onAll: () => void; onPick: (l: BarLine) => void; canPick: (l: BarLine) => boolean }) {
+function Bars({ k, wait, lines, compared, fxOk, all, onAll, onPick, canPick }: { k: AdsKpi; wait: boolean; lines: BarLine[]; compared: boolean; fxOk: boolean; all: boolean; onAll: () => void; onPick: (l: BarLine) => void; canPick: (l: BarLine) => boolean }) {
   const { t } = useTranslation();
   // a product or a video that spent nothing and sold nothing says nothing
   const sorted = lines.filter((l) => l.facts.usd > 0 || l.facts.n > 0).sort((a, b) => (b.v ?? -Infinity) - (a.v ?? -Infinity) || b.facts.usd - a.facts.usd);
-  if (!sorted.length) return <p className="agx-none">{t('ads.graph.none')}</p>;
+  if (!sorted.length || wait) return <p className="agx-none">{t(wait ? 'ads.graph.loading' : 'ads.graph.none')}</p>;
   const shown = all ? sorted : sorted.slice(0, ROWS);
   const vals = sorted.flatMap((l) => [l.v, compared ? l.was : null]).filter((x): x is number => x !== null);
   const hi = Math.max(0, ...vals);

@@ -22,6 +22,11 @@ test('a day still on the road never flattens the others', () => {
   assert.ok(scaleOf([p(1000), p(40000)], [], null).max >= 40000);
 });
 
+test('a spike in the days before never flattens the line; orders are counted whole', () => {
+  assert.ok(scaleOf([p(1000), p(1200)], [16000, 900], null).max <= 2500);
+  for (const top of [1, 2, 3, 7]) for (const v of scaleOf([p(0), p(top)], [], null, true).ticks) assert.equal(v, Math.round(v));
+});
+
 test('the scale: 0 on it, a loss under it, a small rate, nothing at all', () => {
   const s = scaleOf([p(-5000), p(12000)], [], null);
   assert.ok(s.min <= -5000 && s.max >= 12000 && s.ticks.includes(0));

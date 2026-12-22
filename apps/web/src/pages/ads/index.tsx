@@ -119,7 +119,7 @@ export function Publicite({ campaigns }: Partial<PageProps> & { campaigns?: Reac
   const [compare, setCompare] = useCompare();
   const before = daysBefore(range);
   const old = useRpc('ads.overview', { ...input, ...before }, { enabled: compare, placeholderData: undefined });
-  const g = useAdsGraph({ range, before, compare, productId, marketerId, accountId: q.data?.accountId ?? 'all', ready: !!q.data && !q.isPlaceholderData });
+  const g = useAdsGraph({ range, before, compare, productId, marketerId, accountId: q.data?.accountId ?? 'all', ready: !!q.data && !q.isPlaceholderData, oldReady: !!old.data });
   const sync = useAction('ads.sync', { success: t('ads.refreshed') });
 
   const choosePeriod = (p: PeriodKey) => {

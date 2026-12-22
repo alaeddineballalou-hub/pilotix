@@ -35,20 +35,24 @@ export interface Point {
 
 /**
  * The scale: round steps with 0 on it. A day whose orders are still on the road can show a cost ten times too high (one
- * delivered so far): it never flattens the others, it is cut at the top and marked (its real number is in its words).
+ * delivered so far): it never flattens the others, nor does a day before; it is cut at the top and marked (its real number is in its words).
  */
-export function scaleOf(now: Point[], before: (number | null)[], limit: number | null): { min: number; max: number; ticks: number[] } {
+export function scaleOf(now: Point[], before: (number | null)[], limit: number | null, counts = false): { min: number; max: number; ticks: number[] } {
   const nums = (l: (number | null)[]) => l.filter((x): x is number => x !== null && isFinite(x));
   const all = nums(now.map((p) => p.v));
-  const sure = [...nums(now.filter((p) => !p.open).map((p) => p.v)), ...nums(before), ...nums([limit])];
+  const sure = [...nums(now.filter((p) => !p.open).map((p) => p.v)), ...nums([limit])];
   const mid = [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)] ?? 0;
   const cap = sure.length ? Math.max(...sure, mid) * 1.5 : mid * 3;
-  const hi = Math.max(0, ...sure, ...all.map((x) => (cap > 0 ? Math.min(x, cap) : x)));
-  const lo = Math.min(0, ...sure, ...all);
+  const was = nums(before);
+  const cut = cap > 0 ? cap : Infinity;
+  const hi = Math.max(0, ...sure, ...[...all, ...was].map((x) => Math.min(x, cut)));
+  const lo = Math.min(0, ...sure, ...all, ...was);
   const span = hi - lo || 1;
   const raw = span / 4;
   const p = 10 ** Math.floor(Math.log10(raw));
-  const step = ([1, 2, 2.5, 5, 10].find((s) => s * p >= raw * 0.999) ?? 10) * p;
+  let step = ([1, 2, 2.5, 5, 10].find((s) => s * p >= raw * 0.999) ?? 10) * p;
+  // orders are counted whole: no half order on the scale
+  if (counts) step = Math.max(1, Math.ceil(step));
   const a = Math.floor(lo / step + 1e-9);
   const b = Math.max(a + 1, Math.ceil(hi / step - 1e-9));
   const ticks = Array.from({ length: b - a + 1 }, (_, i) => (a + i) * step);

@@ -37,6 +37,7 @@
 .agx-chart .lim { stroke: var(--coral); stroke-width: 1.75; stroke-dasharray: 7 5; }
 .agx-chart .lim.goal { stroke: var(--ok); }
 .agx-chart .cut { fill: var(--agx-now); }
+.agx-chart .cut.w { fill: var(--agx-was); }
 .agx-chart .cross { stroke: var(--muted); stroke-width: 1; }
 .agx-chart .pt { fill: var(--agx-now); stroke: var(--surface); stroke-width: 2; }
 .agx-chart .ptw { fill: var(--muted); stroke: var(--surface); stroke-width: 2; }

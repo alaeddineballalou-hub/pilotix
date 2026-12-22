@@ -102,6 +102,10 @@ test('a rate is divided last, nothing is « — » and never 0, and an unfinishe
   assert.equal(ADS_KPI.confRate.of(week), 11 / 12);
   const none = NO_KPI_FACTS();
   for (const k of ADS_KPIS) assert.equal(ADS_KPI[k].of(none), ADS_KPI[k].unit === 'n' || k === 'spend' || k === 'net' ? 0 : null, k);
+  // an ad whose people Meta did not give: its views never count in the hook (100 % instead of 33 %, found in review)
+  const some = sumKpiFacts([day({ v3: 10000, rv3: 10000, vreach: 30000, imp: 40000, rimp: 40000, reach: 30000 }), day({ v3: 20000, imp: 50000 })]);
+  assert.equal(ADS_KPI.hook.of(some), 1 / 3);
+  assert.equal(ADS_KPI.freq.of(some), 4 / 3);
   assert.equal(kpiOpen('finalCost', day({ n: 10, c: 10, run: 5, d: 5 })), true);
   assert.equal(kpiOpen('finalCost', day({ n: 10, c: 10, run: 1, d: 9 })), false);
   assert.equal(kpiOpen('confRate', day({ n: 10, c: 5, run: 5 })), true);
