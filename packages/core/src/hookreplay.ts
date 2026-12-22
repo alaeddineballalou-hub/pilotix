@@ -20,7 +20,8 @@ export function hookRefused(e: unknown): boolean {
 
 /**
  * A customer message already stored by a try that was cut before its answer was planned: its conversation and number,
- * null when it is not there, or when someone (Dellal or the team) has written after it.
+ * null when it is not there, when its answer was already on its way (`answering`), or when someone (Dellal or the team)
+ * has written after it.
  */
 export async function unansweredMessage(db: Db, m: { channel: string; externalId: string; messageId?: string | null }): Promise<{ conversationId: number; messageId: number } | null> {
   if (!m.messageId) return null;
@@ -28,6 +29,7 @@ export async function unansweredMessage(db: Db, m: { channel: string; externalId
     await db.query(
       `SELECT m.id, m.conversation_id FROM conv_messages m JOIN conversations c ON c.id = m.conversation_id
         WHERE c.channel = $1 AND c.external_id = $2 AND m.external_id = $3 AND m.role = 'customer'
+          AND NOT (COALESCE(m.meta, '{}'::jsonb) ? 'answering')
           AND NOT EXISTS (SELECT 1 FROM conv_messages x WHERE x.conversation_id = m.conversation_id AND x.id > m.id AND x.role IN ('agent', 'staff'))`,
       [m.channel, m.externalId, m.messageId],
     )

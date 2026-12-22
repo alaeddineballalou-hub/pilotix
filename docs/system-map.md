@@ -90,9 +90,10 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
 - Meta's and TikTok's webhooks (S-11c, `hookqueue.ts`): checked, saved in Redis (`pilotix-hooks`, one job per shop and kind),
   answered 200, then worked where the jobs run, with 10 tries over about 17 minutes for a passing failure (only what
   failed; a refusal of the core is logged and left). Dellal's answer is its own job (`pilotix-answers`, 2 s after the
-  message, 3 tries); a cut one runs again only when it had not acted (core `hookreplay.ts`). Redis away or no
+  message, 3 tries); a cut one runs again only when it had not acted (core `hookreplay.ts`; the message is marked
+  `answering` just before the send). Redis away or no
   `REDIS_URL`: worked in the request's background, once. Given-up jobs stay a week in Redis (customers' words in them).
-  (the message is marked `answering` just before the send). Known limits: an answer cut between that mark and the send is
+  Known limits: an answer cut between that mark and the send is
   not sent (the chat stays unanswered, as before); an edit or an « unsend » worked while its message still waits for
   another try is not applied; a « Stop » cut before its reply is done without the reply.
   Couriers' and SMS webhooks are still worked before their answer (the sender sends again after an error): S-11c2.

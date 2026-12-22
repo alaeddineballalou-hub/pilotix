@@ -82,6 +82,7 @@ test('an answer sent, then the database away before it is written: never sent a 
   await assert.rejects(call('dellal.answer', { ...sys, db: cut }, { id: r.conversationId }), /connection lost/);
   assert.equal(sent, 1, 'the customer has the answer');
   assert.equal(await answerActed(db, r.conversationId, r.messageId), true, 'so the next try does not run');
+  assert.equal(await unansweredMessage(db, { channel: 'messenger', externalId: 'hq-cut', messageId: 'hq-cut-m' }), null, 'nor is a new answer planned for it');
 });
 
 test('a « Stop » cut in the middle is done by the next try, never only marked as seen', async () => {
