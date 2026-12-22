@@ -97,3 +97,17 @@ Each function is checked to be called by its function in `modules/orders.ts` (`t
 | `setFollow` | `onLandingFollow` | the landing page's « Delivered » event (never a Purchase) |
 | `setFollow` | `tellFollow` | the chat with the customer learns the parcel's status |
 | `setFollow` | `addDepotAlert` | a change the depot must see becomes a depot alert |
+
+## Delivery status written without `setFollow`
+
+Each one on purpose. `test/ordermoves.test.ts` scans `packages/core/src` and `apps/server/src` (demo seeds and tests
+apart): a new one fails until it is written here with its reason.
+
+| File (`packages/core/src/`) | Writes | Why it skips `setFollow` |
+|---|---|---|
+| `modules/swapwrite.ts` | 2 | a swap: the parcel (its stock already out of the depot) moves from A to B — B « En livraison », A « Annulé · swappé »; no stock moves, nothing is sent again |
+| `modules/suivi.ts` | 2 | a swap undone: the parcel back on A as it was, B back « À préparer » with its own products (its stock never left) |
+| `modules/undo.ts` | 2 | « ↶ Annuler »: the change reversed with its own stock, pay and events undone by hand; « sans stock » orders a return had sent to the depot put back |
+| `modules/nostock.ts` | 1 | stock came back: a « sans stock » order becomes « Confirmée » and « À préparer »; its customer message is sent there (D8) |
+| `modules/reorder.ts` | 1 | « Recommander »: the new order is born confirmed and « À préparer » (no parcel, no stock yet) |
+| `modules/sav.ts` | 1 | a SAV exchange order goes straight to the depot, « À préparer » (no parcel, no stock yet) |

@@ -54,6 +54,21 @@ export const SIDE_EFFECTS: readonly { fn: string; in: 'setConf' | 'setFollow'; w
   { fn: 'addDepotAlert', in: 'setFollow', what: 'a change the depot must see becomes a depot alert' },
 ];
 
+/**
+ * The places that write a delivery status without `setFollow`, and why each skips it (P2-02, 22 Dec 2026). Pinned by
+ * `test/ordermoves.test.ts`: a new direct write anywhere in core or the server (demo seeds and tests apart) fails until
+ * it is added here with its reason, so none skips stock, money or messages unseen. Swaps belong to the Suivi's locked
+ * rules (CLAUDE.md).
+ */
+export const DIRECT_WRITERS: readonly { file: string; count: number; why: string }[] = [
+  { file: 'modules/swapwrite.ts', count: 2, why: 'a swap: the parcel (its stock already out of the depot) moves from A to B — B « En livraison », A « Annulé · swappé »; no stock moves, nothing is sent again' },
+  { file: 'modules/suivi.ts', count: 2, why: 'a swap undone: the parcel back on A as it was, B back « À préparer » with its own products (its stock never left)' },
+  { file: 'modules/undo.ts', count: 2, why: '« ↶ Annuler »: the change reversed with its own stock, pay and events undone by hand; « sans stock » orders a return had sent to the depot put back' },
+  { file: 'modules/nostock.ts', count: 1, why: 'stock came back: a « sans stock » order becomes « Confirmée » and « À préparer »; its customer message is sent there (D8)' },
+  { file: 'modules/reorder.ts', count: 1, why: '« Recommander »: the new order is born confirmed and « À préparer » (no parcel, no stock yet)' },
+  { file: 'modules/sav.ts', count: 1, why: 'a SAV exchange order goes straight to the depot, « À préparer » (no parcel, no stock yet)' },
+];
+
 const list = (xs: readonly string[]) => (xs.length ? xs.map((x) => `\`${x}\``).join(', ') : '—');
 /** The roles a person is given, alone (what a role includes counts, as in `canSetConf` / `canSetFollow`). */
 const roles = ROLES as readonly Role[];
@@ -130,6 +145,15 @@ export function orderMovesMarkdown(): string {
   out.push('| In | Calls | What it does |');
   out.push('|---|---|---|');
   for (const e of SIDE_EFFECTS) out.push(`| \`${e.in}\` | \`${e.fn}\` | ${e.what} |`);
+  out.push('');
+  out.push('## Delivery status written without `setFollow`');
+  out.push('');
+  out.push('Each one on purpose. `test/ordermoves.test.ts` scans `packages/core/src` and `apps/server/src` (demo seeds and tests');
+  out.push('apart): a new one fails until it is written here with its reason.');
+  out.push('');
+  out.push('| File (`packages/core/src/`) | Writes | Why it skips `setFollow` |');
+  out.push('|---|---|---|');
+  for (const w of DIRECT_WRITERS) out.push(`| \`${w.file}\` | ${w.count} | ${w.why} |`);
   out.push('');
   return out.join('\n');
 }
