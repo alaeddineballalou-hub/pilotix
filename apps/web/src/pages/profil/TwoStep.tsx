@@ -72,6 +72,9 @@ function TwoStepModal({ ask, email, onClose }: { ask: Ask; email: string; onClos
   const [codes, setCodes] = useState<string[] | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  // the backup codes are shown once: Escape, the × or a click outside does not lose them, only the button closes
+  const shown = !!codes;
+  const leave = useCallback(() => (shown ? setErr(t('profil.ts.keepFirst')) : onClose()), [shown, onClose, t]);
   const run = async (job: () => Promise<void>) => {
     setErr('');
     setBusy(true);
@@ -188,7 +191,7 @@ function TwoStepModal({ ask, email, onClose }: { ask: Ask; email: string; onClos
   return (
     <Modal
       title={title}
-      onClose={onClose}
+      onClose={leave}
       footer={
         <>
           {!codes && (

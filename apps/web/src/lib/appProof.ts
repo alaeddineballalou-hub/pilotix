@@ -10,6 +10,8 @@ export const PROOF_PATHS: ReadonlySet<string> = new Set([
   '/auth/login',
   '/auth/phone',
   '/auth/twostep',
+  // turning it on gives this session a new token
+  '/auth/twostep/confirm',
   '/auth/social',
   '/auth/pick',
   '/auth/switch',
