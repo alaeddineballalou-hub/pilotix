@@ -1,6 +1,6 @@
 // Control room › Doctor: the health of the Pilotix server — machine, database, background jobs, errors in the code,
 // shops that went silent, settings. Looks again every 15 seconds and when you come back to the page (no button). In the preview (no server) it shows an example.
-import type { DbWeek, DoctorCut, DoctorFailedJob, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
+import type { DbWeek, DoctorCut, DoctorBreaker, DoctorFailedJob, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
 import { doctorScore, doctorSort, errorForClaude, roadTone } from '@pilotix/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -196,6 +196,7 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
           )}
         </Card>
         {r.failedJobs && <FailedJobs list={r.failedJobs} />}
+        {r.breakers && <Breakers list={r.breakers} />}
         <Card title={t('doctor.errs.title')} badge={r.errors.length ? <span className="pp-count bad">{r.errors.length}</span> : undefined}>
           {r.errors.length ? (
             <ul className="dr-errs">
@@ -272,6 +273,41 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
         )}
       </div>
     </div>
+  );
+}
+
+/** S-14b: the outside services (couriers) that stopped answering, so their calls were stopped for a while. */
+function Breakers({ list }: { list: DoctorBreaker[] }) {
+  const { t } = useTranslation();
+  const down = list.filter((b) => b.state !== 'closed').length;
+  return (
+    <Card title={t('doctor.breaker.title')} badge={down ? <span className="pp-count bad">{down}</span> : undefined}>
+      {list.length ? (
+        <ul className="dr-errs">
+          {list.map((b) => (
+            <li key={b.service}>
+              <span className={`dr-x ${b.state === 'closed' ? 'dr-warn' : ''}`}>× {n(b.days.reduce((s, d) => s + d.n, 0))}</span>
+              <div>
+                <div className="dr-src" dir="ltr">
+                  {b.service}
+                </div>
+                <div>
+                  {b.state === 'open' && b.until ? t('doctor.breaker.open', { when: shortWhen(b.until) }) : t(`doctor.breaker.${b.state === 'closed' ? 'closed' : 'trying'}`)}
+                  {b.state === 'closed' && b.okAt && ` · ${t('doctor.breaker.okSince', { when: shortWhen(b.okAt) })}`}
+                </div>
+                <div className="muted small">{b.days.map((d) => t('doctor.breaker.day', { day: `${d.day.slice(8)}/${d.day.slice(5, 7)}`, n: n(d.n) })).join(' · ')}</div>
+              </div>
+              <small className="muted">{shortWhen(b.lastOpenAt)}</small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">
+          <Icon name="checkcircle" /> {t('doctor.breaker.none')}
+        </p>
+      )}
+      <p className="muted small">{t('doctor.breaker.help')}</p>
+    </Card>
   );
 }
 
@@ -632,6 +668,11 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
       { name: 'hook-incoming', shop: 'maison-sara', why: '1 not done: connect ECONNREFUSED 127.0.0.1:5432', tries: 10, count: 1, firstAt: ago(5 * 60), lastAt: ago(5 * 60), okAt: null },
       { name: 'mail-invite', shop: null, why: 'connect ETIMEDOUT smtp-relay.brevo.com:587', tries: 5, count: 1, firstAt: ago(7 * 60), lastAt: ago(7 * 60), okAt: null },
       { name: 'sheets-sync', shop: 'maison-sara', why: 'Google Sheets: 503 Service Unavailable', tries: 2, count: 2, firstAt: ago(31 * 60), lastAt: ago(30 * 60), okAt: ago(30 * 60 - 2) },
+    ],
+    // S-14b: the couriers stopped for a while (an example)
+    breakers: [
+      { service: 'api.zrexpress.app', state: 'open', until: ago(-1), days: [{ day: ago(0).slice(0, 10), n: 2 }, { day: ago(26 * 60).slice(0, 10), n: 1 }], lastOpenAt: ago(1), okAt: null },
+      { service: 'api.yalidine.app', state: 'closed', until: null, days: [{ day: ago(50 * 60).slice(0, 10), n: 1 }], lastOpenAt: ago(50 * 60), okAt: ago(50 * 60 - 6) },
     ],
     queues: [
       { name: 'jobs', waiting: 2, active: 3, delayed: 31, oldestWaitMs: 4000 },

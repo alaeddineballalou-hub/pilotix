@@ -96,6 +96,9 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   2 minutes (« ZR ne répond pas, nouvel essai à 14:32 »), then one test call decides. Any answer, a refusal or a 500
   included, starts the count again. A call not made says status 429 (`notAsked`): syncs stop there and keep what they read,
   a parcel sent again waits (never made twice). In each process's memory; a restart starts closed.
+  Shown in the Doctor « Services arrêtés sur 7 jours » (S-14b, `doctor.ts › breakerList`): stopped now or not, and its
+  stops per day, the website's and the worker's added up (one outage seen by both counts twice). Kept in the Doctor's
+  Redis copy.
 - Meta's and TikTok's webhooks (S-11c, `hookqueue.ts`): checked, saved in Redis (`pilotix-hooks`, one job per shop and kind),
   answered 200, then worked where the jobs run, with 10 tries over about 17 minutes for a passing failure (only what
   failed; a refusal of the core is logged and left). Dellal's answer is its own job (`pilotix-answers`, 2 s after the

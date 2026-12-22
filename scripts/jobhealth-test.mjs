@@ -5,6 +5,7 @@
 //   3. backlog: waiting jobs and the oldest wait, with their thresholds
 //   4. kept across a restart (the Redis copy of S-15a), old copies still read, no personal data
 //   5. S-11d: each failed job kept 7 days with its shop, its reason and its tries; the received messages' queues
+//   6. S-14b: the outside services stopped (breaker): now, per day, from both processes, across a restart
 //   node scripts/jobhealth-test.mjs
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -278,6 +279,68 @@ step('failed jobs kept: which job, which shop, why, how many tries');
   check(far === 299_000, 'the oldest of a long queue, not the oldest of the newest 200', far);
   const w = await oldestWait({ getJobs: async () => [undefined, { timestamp: t - 60 * MIN, opts: {}, attemptsMade: 0 }] }, t - 10 * MIN, t);
   check(w === 10 * MIN, 'a wait from before the start counts from the start', w);
+}
+
+// ---------------------------------------------------------------- 6. the services stopped (S-14b)
+step('services stopped: now, and how many times per day');
+{
+  const zr = 'api.zrexpress.app';
+  const dayOf = (t) => new Date(t + H).toISOString().slice(0, 10);
+  const open = (at, service = zr) => ({ service, kind: 'open', at, until: at + 2 * MIN });
+  const s = new doc.DoctorState();
+  check(s.breakerList(noon).length === 0, 'nothing stopped: an empty list');
+  const c0 = s.changes;
+  s.breaker(open(noon - D));
+  s.breaker({ service: zr, kind: 'closed', at: noon - D + 3 * MIN, until: null });
+  s.breaker(open(noon));
+  check(s.changes === c0 + 3, 'each one is written down at the next save');
+  let b = s.breakerList(noon + MIN)[0];
+  check(b.state === 'open' && b.until === new Date(noon + 2 * MIN).toISOString() && b.okAt === null, 'stopped now: until when; the earlier recovery is not said', b);
+  check(JSON.stringify(b.days) === JSON.stringify([{ day: dayOf(noon), n: 1 }, { day: dayOf(noon - D), n: 1 }]), 'its stops per day, today first', b.days);
+  check(s.breakerList(noon + 3 * MIN)[0].state === 'trying', 'the 2 minutes over: the next call is the test');
+  s.breaker({ service: zr, kind: 'again', at: noon + 3 * MIN, until: noon + 5 * MIN });
+  b = s.breakerList(noon + 4 * MIN)[0];
+  check(b.state === 'open' && b.days[0].n === 1, 'a test call that fails goes on with the same stop, not a new one', b);
+  check(s.breakerList(noon + 2 * H)[0].state === 'closed', 'nobody called it for an hour: no longer said to be stopped');
+  s.breaker({ service: zr, kind: 'closed', at: noon + 6 * MIN, until: null });
+  b = s.breakerList(noon + 7 * MIN)[0];
+  check(b.state === 'closed' && b.okAt === new Date(noon + 6 * MIN).toISOString(), 'answering again, since when', b);
+  s.breaker(open(noon - H, 'api.b.com'));
+  s.breaker(open(noon + 7 * MIN, 'api.c.com'));
+  check(s.breakerList(noon + 8 * MIN).map((x) => x.service).join() === 'api.c.com,' + zr + ',api.b.com', 'the ones stopped now first, then the newest', s.breakerList(noon + 8 * MIN));
+  check(s.breakerList(noon + 6 * D).length === 3 && s.breakerList(noon + 7 * D).length === 0, 'kept 7 days, then forgotten');
+  const m = new doc.DoctorState();
+  for (let i = 0; i < 130; i++) m.breaker(open(noon + i, 'h' + i + '.com'));
+  check(m.breakerList(noon + 200).length === 100 && m.breakerList(noon + 200)[0].service === 'h129.com', '100 services at most: the oldest go first');
+
+  // both processes
+  const now = Date.now();
+  const web = new doc.DoctorState();
+  const worker = new doc.DoctorState();
+  web.breaker(open(now - 1000));
+  web.breaker({ service: zr, kind: 'closed', at: now - 500, until: null });
+  worker.breaker(open(now - 2000));
+  worker.breaker(open(now - 2000, 'api.w.com'));
+  const snap = JSON.parse(JSON.stringify(worker.snapshot(now)));
+  for (const [role, own, peer] of [['web', web, snap], ['worker', worker, JSON.parse(JSON.stringify(web.snapshot(now)))]]) {
+    const l = doc.combinedDoctor(own, peer, role, now).breakerList(now);
+    const z = l.find((x) => x.service === zr);
+    check(l.length === 2 && z.state === 'open' && z.days.reduce((n, d) => n + d.n, 0) === 2, role + ': both processes’ stops, stopped in one = stopped', l);
+  }
+  check(doc.combinedDoctor(web, { ...snap, breakers: undefined }, 'web', now).breakerList(now).length === 1, 'a copy written before S-14b is still read');
+  const junk = new doc.DoctorState();
+  junk.restore({ v: 1, at: now, seen: [], jobs: [], breakers: [null, 3, ['x y', { lastOpenAt: now, days: { [dayOf(now)]: 1 } }], ['a.com', { lastOpenAt: now + H, days: { [dayOf(now)]: 1 } }], ['b.com', { lastOpenAt: now, days: { nope: 4, '2020-01-01': 2, [dayOf(now)]: 'x' } }], ['c.com', { lastOpenAt: now, days: 7, openUntil: now + 9 * D }]] }, now);
+  check(junk.breakerList(now).length === 0, 'malformed, too old or future entries are left out', junk.breakerList(now));
+
+  // this server's own breaker reaches its Doctor
+  const { breakerAsk } = require(join(ROOT, 'packages/core/dist/breaker.js'));
+  for (let i = 0; i < 5; i++) breakerAsk('api.fake.com').fail();
+  check(doc.doctorState.breakerList().find((x) => x.service === 'api.fake.com')?.state === 'open', 'the breaker of this process tells this process’s Doctor');
+  const src = readFileSync(join(ROOT, 'apps/server/src/doctor.ts'), 'utf8');
+  check(src.includes('state.restore(callsGoOn(JSON.parse(raw)))'), 'a restarted process starts with every service called again');
+  const again = new doc.DoctorState();
+  again.restore(doc.callsGoOn(snap), now);
+  check(again.breakerList(now).every((x) => x.state === 'closed' && x.days[0].n === 1), 'after a restart: the count kept, nothing said to be stopped', again.breakerList(now));
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall passed');

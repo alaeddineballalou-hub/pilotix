@@ -97,6 +97,20 @@ export interface DoctorQueue {
   oldestWaitMs: number | null;
 }
 
+/** S-14b: an outside service whose calls were stopped (core breaker.ts) in the last 7 days. */
+export interface DoctorBreaker {
+  /** its address (`api.zrexpress.app`) */
+  service: string;
+  /** open: no call until `until` · trying: the next call is the test call · closed: it answers again */
+  state: 'open' | 'trying' | 'closed';
+  until: string | null;
+  /** times it was stopped per day (Algiers), today first; the website and the worker each count their own */
+  days: { day: string; n: number }[];
+  lastOpenAt: string;
+  /** it answered again (null: not since) */
+  okAt: string | null;
+}
+
 export interface DoctorError {
   /** last time seen */
   at: string;
@@ -365,6 +379,8 @@ export interface ServerDoctorReport {
   failedJobs?: DoctorFailedJob[];
   /** S-11d: each queue's backlog (absent: no Redis) */
   queues?: DoctorQueue[];
+  /** S-14b: the services stopped in the last 7 days, the ones stopped now first */
+  breakers?: DoctorBreaker[];
   errors: DoctorError[];
   /** S-15d: the error groups of the last 30 days, the new and come-back ones first (at most 100) */
   history?: DoctorErrorGroup[];

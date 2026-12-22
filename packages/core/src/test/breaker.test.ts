@@ -2,7 +2,7 @@
 // The courier is a fake one that fails, then recovers; the clock is moved by hand.
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { BREAKER, breakerAsk, breakerClock, noAnswer, resetBreakers, sameError } from '../breaker';
+import { BREAKER, breakerAsk, breakerClock, type BreakerEvent, noAnswer, onBreaker, resetBreakers, sameError } from '../breaker';
 import { ADAPTERS } from '../couriers/adapters';
 import type { CourierCompany, Parcel, TrackItem } from '../couriers/types';
 import { http } from '../couriers/util';
@@ -23,6 +23,7 @@ afterEach(() => {
   breakerClock.now = () => Date.now();
   resetBreakers();
   resetZrGate();
+  onBreaker(null);
   setLateWait(3000);
 });
 
@@ -250,4 +251,35 @@ test('the 5th failure is the sending of a parcel ZR made anyway: it is still loo
   assert.equal(calls.filter((x) => x === 'POST /api/v1/parcels').length, 1, 'made once');
   // the look-up alone does not open the calls to everybody
   assert.equal((await ask('https://api.zrexpress.app/api/v1/x', 'ZR')).notAsked, true);
+});
+
+test('S-14b: the Doctor is told each stop once, each test call that fails, and the service answering again', async () => {
+  const seen: BreakerEvent[] = [];
+  onBreaker((e) => void seen.push(e));
+  fake(cut);
+  await failTimes(4);
+  assert.equal(seen.length, 0, 'trouble without a stop says nothing');
+  await failTimes(3);
+  const service = 'api.courier-a.com';
+  assert.deepEqual(seen, [{ service, kind: 'open', at: T0, until: T0 + BREAKER.openMs }]);
+  now += BREAKER.openMs;
+  await ask();
+  assert.deepEqual(seen[1], { service, kind: 'again', at: now, until: now + BREAKER.openMs });
+  now += BREAKER.openMs;
+  fake(() => json(200));
+  await ask();
+  await ask();
+  assert.deepEqual(seen.slice(2), [{ service, kind: 'closed', at: now, until: null }]);
+});
+
+test('S-14b: a Doctor that fails never breaks a courier call', async () => {
+  onBreaker(() => {
+    throw new Error('boom');
+  });
+  fake(cut);
+  await failTimes(5);
+  assert.equal((await ask()).notAsked, true);
+  now += BREAKER.openMs;
+  fake(() => json(200));
+  assert.equal(await ask(), null);
 });

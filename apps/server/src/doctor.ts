@@ -9,11 +9,11 @@
 // What it keeps lives in memory and is written to Redis every minute and when the server stops (keepDoctor below), so
 // an update or a restart keeps the last 24 h of errors and the jobs' last runs (ledger S-15a).
 import { ConsoleLogger } from '@nestjs/common';
-import { billDoctorItem, browserSampleOk, dbWeek, DoctorAction, DoctorError, DoctorErrorGroup, DoctorErrorSample, DoctorFailedJob, DoctorQueue, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
+import { billDoctorItem, browserSampleOk, dbWeek, DoctorAction, DoctorBreaker, DoctorError, DoctorErrorGroup, DoctorErrorSample, DoctorFailedJob, DoctorQueue, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
 import IORedis from 'ioredis';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import { maskPersonal, readBill, type ProcessRole } from '@pilotix/core';
+import { maskPersonal, onBreaker, readBill, type BreakerEvent, type ProcessRole } from '@pilotix/core';
 import { config } from './config';
 import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
@@ -96,6 +96,16 @@ export interface FailedSeen {
   okAt: number | null;
 }
 
+/** S-14b: one outside service whose calls were stopped (core breaker.ts). */
+export interface BreakerSeen {
+  /** stops per Algiers day (a test call that fails goes on with the same stop: not counted again) */
+  days: Record<string, number>;
+  lastOpenAt: number;
+  /** when its next try is, while stopped (null: calls go on) */
+  openUntil: number | null;
+  okAt: number | null;
+}
+
 /** What is written to Redis: the error groups with their times, and each job's last runs. */
 export interface DoctorSnapshot {
   v: 1;
@@ -110,6 +120,8 @@ export interface DoctorSnapshot {
   couriers?: [string, CourierSeen][];
   /** S-11d (absent in a copy written before): the failed jobs of the last 7 days */
   failed?: FailedSeen[];
+  /** S-14b (absent in a copy written before): the outside services stopped in the last 7 days */
+  breakers?: [string, BreakerSeen][];
   /** S-15d (absent in a copy written before): the error groups of the last 30 days */
   history?: [string, Hist][];
   /** S-15d: each version the server ran, and when it first started it */
@@ -182,6 +194,13 @@ const MAX_COURIERS = 3000;
 /** S-11d: failed jobs kept this long (like the webhooks' own failed jobs in Redis), this many lines at most */
 const KEEP_FAILED = 7 * D;
 const MAX_FAILED = 300;
+
+/** S-14b: the stops of an outside service are kept this many days (today included), this many services at most */
+const BREAKER_DAYS = 7;
+const MAX_BREAKERS = 100;
+/** S-14b: nobody called it for this long after its stop: the breaker forgets it too (breaker.ts › FORGET_MS) */
+const BREAKER_QUIET = H;
+const hostOk = (s: string) => /^[a-z0-9.:[\]_-]{1,120}$/i.test(s);
 
 const MAX_GROUPS = 400;
 const MAX_TIMES = 500;
@@ -256,6 +275,8 @@ export class DoctorState {
   private couriers = new Map<string, CourierSeen>();
   /** S-11d: the failed jobs of the last 7 days */
   private failedJobs = new Map<string, FailedSeen>();
+  /** S-14b: the outside services stopped in the last 7 days, by address */
+  private breakers = new Map<string, BreakerSeen>();
   /** Goes up with every change: the keeper writes only when it moved. */
   changes = 0;
   /** S-11b: in the website's combined view, the worker's last watch (robot, outside, data checks) as its copy says */
@@ -429,6 +450,7 @@ export class DoctorState {
       streaks: [...this.streaks.entries()],
       couriers: [...this.couriers.entries()].map(([k, c]) => [k, { ...c }]),
       failed: this.failedList(now).map((f) => ({ ...f })),
+      breakers: this.pruneBreakers(now).map(([k, b]) => [k, { ...b, days: { ...b.days } }]),
       history: [...this.history.entries()].map(([k, h]) => [k, { ...h, shops: [...h.shops], people: [...h.people], ...(h.sample ? { sample: { ...h.sample, steps: [...h.sample.steps] } } : {}) }]),
       versions: [...this.versions.entries()],
       startedAt: this.startedAt,
@@ -530,6 +552,23 @@ export class DoctorState {
       this.failedJobs.set(key, { ...last, count: cur.count + old.count, firstAt: Math.min(cur.firstAt, old.firstAt), okAt: okAt > last.lastAt ? okAt : null });
     }
     this.pruneFailed(now);
+    // S-14b: the stops of both sides add up; stopped on one side = stopped
+    for (const e of Array.isArray(s.breakers) ? s.breakers : []) {
+      if (!Array.isArray(e) || typeof e[0] !== 'string' || !hostOk(e[0]) || !e[1] || typeof e[1] !== 'object') continue;
+      const o = e[1] as Partial<BreakerSeen>;
+      const lastOpenAt = numOrNull(o.lastOpenAt);
+      if (lastOpenAt === null || lastOpenAt > now) continue;
+      const cur = this.breakers.get(e[0]);
+      const days: Record<string, number> = { ...cur?.days };
+      for (const [d, v] of Object.entries(o.days && typeof o.days === 'object' ? o.days : {})) {
+        const n = Math.max(0, Math.floor(numOrNull(v) ?? 0));
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today && n) days[d] = (days[d] ?? 0) + n;
+      }
+      const max = (a: number | null | undefined, b: number | null) => Math.max(a ?? 0, b ?? 0) || null;
+      const soon = (t: number | null) => (t !== null && t - now < H ? t : null);
+      this.breakers.set(e[0], { days, lastOpenAt: Math.max(cur?.lastOpenAt ?? 0, lastOpenAt), openUntil: max(cur?.openUntil, soon(numOrNull(o.openUntil))), okAt: max(cur?.okAt, numOrNull(o.okAt)) });
+    }
+    this.pruneBreakers(now);
     // S-15d: the versions run before (the oldest start of each wins), then the 30-day error groups
     for (const e of Array.isArray(s.versions) ? s.versions : []) {
       if (!Array.isArray(e) || typeof e[0] !== 'string' || !e[0] || e[0].length > 40) continue;
@@ -696,6 +735,59 @@ export class DoctorState {
     return [...this.failedJobs.values()].sort((a, b) => b.lastAt - a.lastAt || a.name.localeCompare(b.name));
   }
 
+  /** S-14b: an outside service stopped, tried again without an answer, or answering again (core breaker.ts). */
+  breaker(e: BreakerEvent) {
+    if (!hostOk(e.service)) return;
+    const b = this.breakers.get(e.service);
+    if (e.kind === 'closed') {
+      if (!b) return;
+      b.openUntil = null;
+      b.okAt = e.at;
+    } else if (e.kind === 'again') {
+      if (!b) return;
+      b.openUntil = e.until;
+    } else {
+      const day = apiDayOf(e.at);
+      this.breakers.set(e.service, { days: { ...b?.days, [day]: (b?.days[day] ?? 0) + 1 }, lastOpenAt: e.at, openUntil: e.until, okAt: b?.okAt ?? null });
+      this.pruneBreakers(e.at);
+    }
+    this.changes++;
+  }
+
+  /** Days too old are forgotten, then the services with none left; too many: the oldest stops go first. */
+  private pruneBreakers(now: number): [string, BreakerSeen][] {
+    const oldest = apiDayOf(now - (BREAKER_DAYS - 1) * D);
+    for (const [k, b] of this.breakers) {
+      for (const d of Object.keys(b.days)) if (d < oldest) delete b.days[d];
+      if (!Object.keys(b.days).length && !this.stopped(b, now)) this.breakers.delete(k);
+    }
+    const list = [...this.breakers.entries()].sort((a, b) => b[1].lastOpenAt - a[1].lastOpenAt);
+    for (const [k] of list.splice(MAX_BREAKERS)) this.breakers.delete(k);
+    return list;
+  }
+
+  private stopped(b: BreakerSeen, now: number) {
+    return b.openUntil !== null && now - b.openUntil < BREAKER_QUIET;
+  }
+
+  /** S-14b: the services stopped in the last 7 days: the ones stopped now first, then the newest stop. */
+  breakerList(now = Date.now()): DoctorBreaker[] {
+    const iso = (t: number | null) => (t ? new Date(t).toISOString() : null);
+    return this.pruneBreakers(now)
+      .map(([service, b]): DoctorBreaker => {
+        const state = !this.stopped(b, now) ? 'closed' : now < b.openUntil! ? 'open' : 'trying';
+        return {
+          service,
+          state,
+          until: state === 'open' ? iso(b.openUntil) : null,
+          days: Object.entries(b.days).map(([day, n]) => ({ day, n })).sort((x, y) => y.day.localeCompare(x.day)),
+          lastOpenAt: iso(b.lastOpenAt)!,
+          okAt: b.okAt && b.okAt >= b.lastOpenAt ? iso(b.okAt) : null,
+        };
+      })
+      .sort((a, b) => Number(a.state === 'closed') - Number(b.state === 'closed'));
+  }
+
   /** S-15c: one shop's run inside a job (jobs.ts: the job goes on for the other shops when one fails). */
   jobShop(name: string, shop: string, ok: boolean, now = Date.now(), error?: string) {
     if (!isJobName(name) || !shopOk(shop)) return;
@@ -855,6 +947,8 @@ export class DoctorState {
 }
 
 export const doctorState = new DoctorState();
+// S-14b: this process's breaker tells its stops here
+onBreaker((e) => doctorState.breaker(e));
 
 /** The same for anything given to the log: text, an error (a copy: the error itself is unchanged), the rest as is. */
 function masked(v: unknown): unknown {
@@ -936,6 +1030,13 @@ function readDoctor(state: DoctorState): Promise<boolean> {
   return docReading;
 }
 
+/** S-14b: a restarted process starts with every service called again (breaker.ts keeps its stops in memory only). */
+export function callsGoOn(snap: unknown): unknown {
+  const s = snap as DoctorSnapshot | null;
+  if (!s || !Array.isArray(s.breakers)) return snap;
+  return { ...s, breakers: s.breakers.map((e) => (Array.isArray(e) ? [e[0], { ...e[1], openUntil: null }] : e)) };
+}
+
 async function readDoctorOnce(state: DoctorState): Promise<boolean> {
   if (docRead) return true;
   if (!docKeeper || docKeeper.status !== 'ready') return false;
@@ -946,7 +1047,7 @@ async function readDoctorOnce(state: DoctorState): Promise<boolean> {
     return false;
   }
   try {
-    if (raw) state.restore(JSON.parse(raw));
+    if (raw) state.restore(callsGoOn(JSON.parse(raw)));
   } catch {
     /* an unreadable copy: nothing to keep from it, it is written over */
   }
@@ -1485,6 +1586,7 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
     jobs,
     failedJobs: view.failedList(now).slice(0, 100).map(failedOut),
     ...(queues ? { queues } : {}),
+    breakers: view.breakerList(now),
     errors: errors.slice(0, 40),
     // S-15d: the error groups of the last 30 days, with their versions, people and shops
     history: view.history30(now).slice(0, 100),

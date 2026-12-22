@@ -598,6 +598,16 @@
     "first": "1re fois",
     "okSince": "remarche depuis {{when}}"
   },
+  "breaker": {
+    "title": "Services arrêtés sur 7 jours",
+    "open": "Ne répond pas : aucun appel, nouvel essai {{when}}",
+    "trying": "Ne répondait pas : le prochain appel sert d’essai",
+    "closed": "Les appels passent",
+    "okSince": "répond de nouveau depuis {{when}}",
+    "day": "{{day}} : {{n}} arrêt(s)",
+    "none": "Aucun service arrêté sur 7 jours",
+    "help": "Un transporteur qui ne répond pas 5 fois de suite n’est plus appelé pendant 2 minutes, puis un appel d’essai décide. Le site et le programme de fond comptent chacun leurs arrêts : une même panne peut compter deux fois."
+  },
   "queues": {
     "title": "Files d’attente",
     "line": "{{waiting}} en attente · {{active}} en cours · {{delayed}} prévues",

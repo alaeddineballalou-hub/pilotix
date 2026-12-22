@@ -22,6 +22,25 @@ const states = new Map<string, State>();
 /** a shop can type its own addresses: the entries nobody failed on for this long are dropped */
 const FORGET_MS = 3600_000;
 
+/** S-14b: what the Doctor is told: `open` the calls stop, `again` the test call failed too, `closed` it answers again. */
+export interface BreakerEvent {
+  service: string;
+  kind: 'open' | 'again' | 'closed';
+  at: number;
+  /** when the next try is (null: closed) */
+  until: number | null;
+}
+let listener: ((e: BreakerEvent) => void) | null = null;
+/** S-14b: one listener per process (the server's Doctor). */
+export const onBreaker = (f: ((e: BreakerEvent) => void) | null) => void (listener = f);
+function tell(service: string, kind: BreakerEvent['kind'], until: number | null) {
+  try {
+    listener?.({ service, kind, at: breakerClock.now(), until });
+  } catch {
+    /* the Doctor never breaks a courier call */
+  }
+}
+
 /** The gateway's own « the service behind me is away ». A plain 500 is an answer (often one bad request). */
 export const awayStatus = (status: number) => [502, 503, 504, 520, 521, 522, 523, 524, 530].includes(status);
 
@@ -63,8 +82,11 @@ export function breakerAsk(service: string): BreakerPass | BreakerStop {
   };
   return {
     ok: once(() => {
-      if (states.get(service)?.openUntil) console.warn(`[breaker] ${service} answers again: calls go on`);
+      const was = states.get(service)?.openUntil;
       states.delete(service);
+      if (!was) return;
+      console.warn(`[breaker] ${service} answers again: calls go on`);
+      tell(service, 'closed', null);
     }),
     fail: once(() => failed(service, mine)),
     release: once(() => {
@@ -87,6 +109,7 @@ function failed(service: string, probe: symbol | null) {
     if (!probe || s.probe !== probe) return;
     s.probe = null;
     s.openUntil = now + BREAKER.openMs;
+    tell(service, 'again', s.openUntil);
     return;
   }
   s.fails = [...s.fails.filter((t) => now - t < BREAKER.windowMs), now];
@@ -94,6 +117,7 @@ function failed(service: string, probe: symbol | null) {
   s.fails = [];
   s.openUntil = now + BREAKER.openMs;
   console.warn(`[breaker] ${service} did not answer ${BREAKER.fails} times in a row: no call for ${BREAKER.openMs / 1000} s`);
+  tell(service, 'open', s.openUntil);
 }
 
 /** « ZR ne répond pas, nouvel essai à 14:32 » (Algeria time). */
