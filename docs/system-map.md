@@ -99,6 +99,13 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   Shown in the Doctor « Services arrêtés sur 7 jours » (S-14b, `doctor.ts › breakerList`): stopped now or not, and its
   stops per day, the website's and the worker's added up (one outage seen by both counts twice). Kept in the Doctor's
   Redis copy.
+- The same breaker for the other services (S-14c, `packages/core/src/outside.ts › askOutside`): Meta Graph, WhatsApp, TikTok, the
+  SMS gateway, Google Sheets, Backblaze. Meta is counted by use (`graph.facebook.com`, `:messages`, `:whatsapp`,
+  `:events`). A call not made is a `ServiceDown` (`notAsked`, « Meta injoignable, nouvel essai à 14:32. »): landing events
+  wait 5 minutes without losing a try, a WhatsApp campaign and a planned post wait for the next run; order messages keep
+  their 3 tries, 10 minutes apart. Never held back, because nothing sends them later: chat and comment replies, a lead read
+  from its webhook, the red alerts and payment alerts by WhatsApp (`alertwa.ts`, `payalert.ts`). Not counted: the AI services,
+  the photos' storage (R2), Backblaze's file upload itself (its host changes each time).
 - Meta's and TikTok's webhooks (S-11c, `hookqueue.ts`): checked, saved in Redis (`pilotix-hooks`, one job per shop and kind),
   answered 200, then worked where the jobs run, with 10 tries over about 17 minutes for a passing failure (only what
   failed; a refusal of the core is logged and left). Dellal's answer is its own job (`pilotix-answers`, 2 s after the

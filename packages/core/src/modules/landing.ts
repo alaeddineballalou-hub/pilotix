@@ -67,6 +67,7 @@ import { sendInPreview } from './notify';
 import { addEvent, createOrder, finishCreatedOrder, noOrderAccess } from './orders';
 import { shareBlacklist } from './sharedblacklist';
 import { ipPrefix } from '../net';
+import { notAsked } from '../outside';
 import { sharedReputation } from '../platform/reputation';
 import { RESERVED } from './stockquery';
 import { WORKED_ON } from './readiness';
@@ -2288,6 +2289,8 @@ export async function sendMetaEvents(ctx: Ctx, limit = 300): Promise<{ sent: num
       }
     } catch (err: any) {
       const msg = String(err?.message ?? err ?? 'Erreur Meta').slice(0, 300);
+      // the service is known to be down and was not asked (S-14c): no try is counted, and a receipt still uncertain stays so
+      if (notAsked(err)) return wait(ids, msg, 5, claimedAt, !!firstAttempt);
       if (platform === 'meta' && (firstAttempt || msg.startsWith(uncertainCapi))) {
         // The response cannot identify accepted rows. Keep their ids and retry separately on the next run.
         const updated = await db.query(

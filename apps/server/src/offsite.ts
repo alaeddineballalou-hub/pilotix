@@ -4,7 +4,7 @@
 // the same passphrase. Without the passphrase the copies are unreadable, by Backblaze too. Its keys are kept sealed.
 // To read a copy back:  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in <file>.sql.gz.enc -out <file>.sql.gz
 import { Logger } from '@nestjs/common';
-import { sealPlatformSetting } from '@pilotix/core';
+import { askOutside, orDown, sealPlatformSetting } from '@pilotix/core';
 import { createCipheriv, createHash, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -125,8 +125,8 @@ interface B2Auth {
 }
 
 async function b2Json(url: string, init: RequestInit): Promise<any> {
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }).catch(() => {
-    throw new Error('Backblaze ne répond pas depuis ce serveur (réseau) : réessayez dans quelques minutes');
+  const res = await askOutside('Backblaze', url, () => fetch(url, { ...init, signal: AbortSignal.timeout(30_000) })).catch((e) => {
+    throw orDown(e, new Error('Backblaze ne répond pas depuis ce serveur (réseau) : réessayez dans quelques minutes'));
   });
   const data: any = await res.json().catch(() => null);
   if (!res.ok) throw new Error(`Backblaze : ${data?.message || data?.code || `HTTP ${res.status}`}`);

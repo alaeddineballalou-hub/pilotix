@@ -12,12 +12,13 @@
 // saved: a restart starts closed. One entry per service having trouble, none for the others.
 
 /** Starting numbers (ledger S-14), to tune from S-15's measures. The window is wider than the plan's 1 minute: calls made
- *  one after the other wait 25 s each, 5 of them take 2 minutes; « in a row » keeps it safe. */
-export const BREAKER = { fails: 5, windowMs: 150_000, openMs: 120_000 };
+ *  one after the other wait 25 s each, 5 of them take 2 minutes; « in a row » keeps it safe. `probeMs`: a test call still
+ *  without an answer after this long no longer holds the others (S-14c: some of Meta's readings have no time limit). */
+export const BREAKER = { fails: 5, windowMs: 150_000, openMs: 120_000, probeMs: 60_000 };
 /** The clock (tests move it forward). */
 export const breakerClock = { now: () => Date.now() };
 
-type State = { fails: number[]; openUntil: number; probe: symbol | null; seen: number };
+type State = { fails: number[]; openUntil: number; probe: symbol | null; probeAt: number; seen: number };
 const states = new Map<string, State>();
 /** a shop can type its own addresses: the entries nobody failed on for this long are dropped */
 const FORGET_MS = 3600_000;
@@ -71,8 +72,9 @@ export function breakerAsk(service: string): BreakerPass | BreakerStop {
   let mine: symbol | null = null;
   if (s?.openUntil) {
     if (now < s.openUntil) return { stopped: true, retryAt: s.openUntil };
-    if (s.probe) return { stopped: true, retryAt: null };
+    if (s.probe && now - s.probeAt < BREAKER.probeMs) return { stopped: true, retryAt: null };
     mine = s.probe = Symbol(service);
+    s.probeAt = now;
   }
   let told = false;
   const once = (f: () => void) => () => {
@@ -101,7 +103,7 @@ function failed(service: string, probe: symbol | null) {
   let s = states.get(service);
   if (!s) {
     for (const [k, v] of states) if (now - v.seen > FORGET_MS) states.delete(k);
-    states.set(service, (s = { fails: [], openUntil: 0, probe: null, seen: now }));
+    states.set(service, (s = { fails: [], openUntil: 0, probe: null, probeAt: 0, seen: now }));
   }
   s.seen = now;
   if (s.openUntil) {
@@ -121,11 +123,11 @@ function failed(service: string, probe: symbol | null) {
 }
 
 /** « ZR ne répond pas, nouvel essai à 14:32 » (Algeria time). */
-export function breakerWords(who: string, stop: BreakerStop): string {
-  if (stop.retryAt === null) return `${who} ne répond pas, nouvel essai en cours`;
+export function breakerWords(who: string, stop: BreakerStop, says = 'ne répond pas'): string {
+  if (stop.retryAt === null) return `${who} ${says}, nouvel essai en cours`;
   // rounded up: at the minute said, the try is really allowed
   const at = new Date(Math.ceil(stop.retryAt / 60_000) * 60_000);
-  return `${who} ne répond pas, nouvel essai à ${at.toLocaleTimeString('fr-FR', { timeZone: 'Africa/Algiers', hour: '2-digit', minute: '2-digit' })}`;
+  return `${who} ${says}, nouvel essai à ${at.toLocaleTimeString('fr-FR', { timeZone: 'Africa/Algiers', hour: '2-digit', minute: '2-digit' })}`;
 }
 
 /** The same error, the time of the next try left aside: a parcel tried again while the company is down is not a new refusal

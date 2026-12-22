@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db, ServerHooks } from '../index';
 import { campaignProblems, campaignText } from '../modules/campaigns';
+import { ServiceDown } from '../outside';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -191,4 +192,28 @@ test('saying yes: the agent during the call, a pasted list; and who may use camp
   assert.equal((await db.query(`SELECT wa_optin_source FROM customers WHERE id = $1`, [cust[1].id]))[0].wa_optin_source, 'import');
   await assert.rejects(call('campaigns.list', agent, {}), /Accès refusé/);
   await assert.rejects(call('campaigns.run', await mk(), {}), /Accès refusé/);
+});
+
+test('WhatsApp known to be down (S-14c): not one message is lost, the campaign goes on at the next run', async () => {
+  const log: { action: string; args: any }[] = [];
+  const server = fakeServer(log);
+  const sys = await as(EMAILS.admin, server);
+  await call('campaigns.settings', await mk(), { perDay: 5000, formOptin: true });
+  await db.query(`UPDATE wa_campaign_sends SET sent_at = sent_at - interval '10 days' WHERE sent_at IS NOT NULL`);
+  const c: any = await call('campaigns.save', await mk(server), { name: 'Panne', audience: audience(), lang: 'fr', body: 'Bonjour {nom}, une offre de {boutique} cette semaine.', productId: null, link: null, orderButton: false, sendAt: null });
+  await call('campaigns.submit', await mk(server), { id: c.id });
+  await call('campaigns.check', await mk(server), {});
+  await call('campaigns.start', await mk(server), { id: c.id });
+  const by = async () => Object.fromEntries((await db.query(`SELECT status, count(*)::int AS n FROM wa_campaign_sends WHERE campaign_id = $1 GROUP BY status`, [c.id])).map((r: any) => [r.status, r.n]));
+  const before = await by();
+  assert.ok(before.queued > 1);
+  let asked = 0;
+  const away = { ...server, dellal: async (a: string, args: any) => { if (a !== 'waTemplate') return server.dellal!(a, args, sys); asked++; throw new ServiceDown('WhatsApp injoignable, nouvel essai à 14:32.'); } } as ServerHooks;
+  const r: any = await call('campaigns.run', await as(EMAILS.admin, away), {});
+  assert.deepEqual([r.sent, r.failed, asked], [0, 0, 1], 'one is enough to know');
+  const mid = await by();
+  assert.ok(!mid.failed && !mid.sending);
+  assert.equal((mid.queued ?? 0) + (mid.skipped ?? 0), (before.queued ?? 0) + (before.skipped ?? 0));
+  const again: any = await call('campaigns.run', sys, {});
+  assert.ok(again.sent > 0);
 });

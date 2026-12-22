@@ -6,7 +6,7 @@
 // Without a server able to reach Meta (development), the code is written in the server's log instead.
 import { Logger } from '@nestjs/common';
 import { phoneWa } from '@pilotix/shared';
-import { sealPlatformSetting } from '@pilotix/core';
+import { askOutside, orDown, sealPlatformSetting } from '@pilotix/core';
 import type { CoreService } from './core.service';
 
 const log = new Logger('OTP');
@@ -82,14 +82,15 @@ async function sendWith(c: OtpConfig, phone: string, code: string): Promise<void
   if (c.button) components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] });
   let res: Response;
   try {
-    res = await fetch(`${GRAPH}/${encodeURIComponent(c.phoneId)}/messages`, {
+    const url = `${GRAPH}/${encodeURIComponent(c.phoneId)}/messages`;
+    res = await askOutside('WhatsApp', url, () => fetch(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${c.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: phoneWa(phone), type: 'template', template: { name: c.template, language: { code: c.lang || 'fr' }, components } }),
       signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    throw new Error('WhatsApp injoignable pour le moment. Réessayez dans une minute.');
+    }));
+  } catch (e) {
+    throw orDown(e, new Error('WhatsApp injoignable pour le moment. Réessayez dans une minute.'));
   }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) {

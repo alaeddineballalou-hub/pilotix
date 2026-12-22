@@ -4,6 +4,7 @@
 // Keys are read from the settings table (written by dellal.settings.save / notify.settings.save) and never leave the server.
 import { createHash, randomBytes } from 'crypto';
 import { AppError, Ctx, publicApi } from './rpc';
+import { askOutside } from './outside';
 import { publicFetch } from './publicfetch';
 import { presign, readStore } from './photostore';
 import { AiRequest, AiResponse, DellalChannel, dellalSecret, dellalSettings } from './modules/dellal';
@@ -41,8 +42,11 @@ export function noThinkingFirst<T extends { model: string; max_tokens: number; t
   return req;
 }
 
-/** `typed`: an address the shop typed (its SMS service): public internet only (publicfetch.ts). */
-async function postJson(url: string, body: unknown, headers: Record<string, string>, who: string, method: 'POST' | 'GET' | 'DELETE' = 'POST', timeoutMs = 30_000, typed = false): Promise<any> {
+const META_HOST = /^https:\/\/graph(-video)?\.(facebook|instagram)\.com\//;
+
+/** `typed`: an address the shop typed (its SMS service): public internet only (publicfetch.ts).
+ *  Meta and the SMS service are not called while they are down (outside.ts, S-14c), unless `always`; the AI is not counted. */
+async function postJson(url: string, body: unknown, headers: Record<string, string>, who: string, method: 'POST' | 'GET' | 'DELETE' = 'POST', timeoutMs = 30_000, typed = false, always = false): Promise<any> {
   let res: Response;
   // a service that hangs must not hold the sending job (or the courier sync that shares its worker)
   const signal = AbortSignal.timeout(timeoutMs);
@@ -55,7 +59,8 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
   // a form (a file sent to Meta, never to a typed address): fetch writes its own Content-Type, with the form's boundary
   const sent: RequestInit = body instanceof FormData && method === 'POST' ? { method, headers: { Accept: 'application/json', ...headers }, body } : init;
   try {
-    res = typed ? await publicFetch(url, { ...init, timeoutMs }, who) : await fetch(url, { ...sent, signal });
+    const call = () => (typed ? publicFetch(url, { ...init, timeoutMs }, who) : fetch(url, { ...sent, signal }));
+    res = typed || META_HOST.test(url) ? await askOutside(who, url, call, { always }) : await call();
   } catch (e: any) {
     if (e instanceof AppError) throw e;
     // waited too long is not the same as could not reach it (the « Tester » shows which one)
@@ -74,6 +79,9 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
   }
   return data;
 }
+
+/** A message to a customer that nothing sends again later: sent even while Meta is known to be down, never held back. */
+const postNow = (url: string, body: unknown, headers: Record<string, string>, who: string) => postJson(url, body, headers, who, 'POST', 30_000, false, true);
 
 /**
  * Pilot AI's night work as one Message Batch (half the normal price): sends the requests, checks the batch every minute
@@ -144,7 +152,7 @@ async function send(ctx: Ctx, a: { channel: DellalChannel; externalId: string; a
     const phoneId = a.accountId || (await ctx.db.query(`SELECT value->>'whatsappPhoneId' AS v FROM settings WHERE key = 'dellal'`))[0]?.v;
     if (!token || !phoneId) throw new AppError('bad_request', 'WhatsApp n’est pas connecté (jeton ou ID du numéro manquant).');
     for (const t of chunks(a.text, 4000))
-      await postJson(`${GRAPH}/${phoneId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: a.externalId, type: 'text', text: { body: t, preview_url: false } }, { Authorization: `Bearer ${token}` }, 'WhatsApp');
+      await postNow(`${GRAPH}/${phoneId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: a.externalId, type: 'text', text: { body: t, preview_url: false } }, { Authorization: `Bearer ${token}` }, 'WhatsApp');
     return { ok: true };
   }
   if (a.channel === 'instagram') {
@@ -156,7 +164,7 @@ async function send(ctx: Ctx, a: { channel: DellalChannel; externalId: string; a
         const url = s.igLoginKind === 'unified' && s.instagramLoginId ? `${UNI_GRAPH}/${enc(s.instagramLoginId)}/messages` : `${IG_GRAPH}/me/messages`;
         let mid: string | null = null;
         for (const t of chunks(a.text, 1000))
-          mid = midOf(await postJson(url, { recipient: { id: a.externalId }, ...(a.humanAgent ? HUMAN_TAG : {}), message: { text: t } }, { Authorization: `Bearer ${ig}` }, 'Instagram')) ?? mid;
+          mid = midOf(await postNow(url, { recipient: { id: a.externalId }, ...(a.humanAgent ? HUMAN_TAG : {}), message: { text: t } }, { Authorization: `Bearer ${ig}` }, 'Instagram')) ?? mid;
         return { ok: true, via: s.igLoginKind === 'unified' ? 'unified' : 'instagram', messageId: mid };
       } catch (e) {
         // the Page can still answer someone with a role on the app; otherwise the Instagram login's reason is the one that counts
@@ -181,7 +189,7 @@ async function sendPage(ctx: Ctx, a: { channel: DellalChannel; externalId: strin
   // the last piece's message id: the customer's reaction (❤️ 👍) to it finds it again
   let mid: string | null = null;
   for (const t of chunks(a.text, 1900))
-    mid = midOf(await postJson(`${GRAPH}/me/messages?access_token=${encodeURIComponent(token)}`, { recipient: { id: a.externalId }, ...(a.humanAgent ? HUMAN_TAG : { messaging_type: 'RESPONSE' }), message: { text: t } }, {}, a.channel === 'instagram' ? 'Instagram' : 'Messenger')) ?? mid;
+    mid = midOf(await postNow(`${GRAPH}/me/messages?access_token=${encodeURIComponent(token)}`, { recipient: { id: a.externalId }, ...(a.humanAgent ? HUMAN_TAG : { messaging_type: 'RESPONSE' }), message: { text: t } }, {}, a.channel === 'instagram' ? 'Instagram' : 'Messenger')) ?? mid;
   return { ok: true, messageId: mid };
 }
 /**
@@ -317,7 +325,7 @@ async function cmReply(ctx: Ctx, a: CmArgs) {
   if (a.channel === 'tiktok') throw new AppError('bad_request', 'TikTok : la réponse aux commentaires arrive bientôt.');
   const token = await pageToken(ctx);
   const path = a.channel === 'instagram' ? 'replies' : 'comments';
-  const r = await postJson(`${GRAPH}/${enc(String(a.commentId))}/${path}?access_token=${enc(token)}`, { message: String(a.text ?? '').slice(0, 2000) }, {}, a.channel === 'instagram' ? 'Instagram' : 'Facebook');
+  const r = await postNow(`${GRAPH}/${enc(String(a.commentId))}/${path}?access_token=${enc(token)}`, { message: String(a.text ?? '').slice(0, 2000) }, {}, a.channel === 'instagram' ? 'Instagram' : 'Facebook');
   return { id: r?.id ? String(r.id) : null };
 }
 
@@ -325,7 +333,7 @@ async function cmReply(ctx: Ctx, a: CmArgs) {
 async function cmPrivate(ctx: Ctx, a: CmArgs) {
   if (a.channel === 'tiktok') throw new AppError('bad_request', 'TikTok : le message privé depuis un commentaire arrive bientôt.');
   const token = await pageToken(ctx);
-  const r = await postJson(`${GRAPH}/me/messages?access_token=${enc(token)}`, { recipient: { comment_id: String(a.commentId) }, message: { text: String(a.text ?? '').slice(0, 1900) } }, {}, a.channel === 'instagram' ? 'Instagram' : 'Messenger');
+  const r = await postNow(`${GRAPH}/me/messages?access_token=${enc(token)}`, { recipient: { comment_id: String(a.commentId) }, message: { text: String(a.text ?? '').slice(0, 1900) } }, {}, a.channel === 'instagram' ? 'Instagram' : 'Messenger');
   return { recipientId: r?.recipient_id ? String(r.recipient_id) : null, messageId: r?.message_id ? String(r.message_id) : null };
 }
 
@@ -524,7 +532,7 @@ async function withLeadKey<T>(ctx: Ctx, pageId: string | null | undefined, fn: (
 /** One lead (the webhook gives only its number): its answers and the ad it came from. */
 async function readLead(ctx: Ctx, a: { leadgenId: string }): Promise<MetaLead> {
   return withLeadKey(ctx, null, async (token) => {
-    const get = (fields: string) => postJson(`${GRAPH}/${enc(String(a.leadgenId))}?fields=${fields}&access_token=${enc(token)}`, null, {}, 'Facebook', 'GET');
+    const get = (fields: string) => postJson(`${GRAPH}/${enc(String(a.leadgenId))}?fields=${fields}&access_token=${enc(token)}`, null, {}, 'Facebook', 'GET', 30_000, false, true);
     return toMetaLead(await get(LEAD_FIELDS).catch(() => get(LEAD_FIELDS_MIN)));
   });
 }
@@ -786,7 +794,7 @@ async function planStory(ctx: Ctx, a: PlanArgs): Promise<{ id: string; url: stri
 /** The first comment under a post (Facebook: pages_manage_engagement; Instagram: instagram_manage_comments). */
 async function planComment(ctx: Ctx, a: PlanArgs): Promise<{ id: string }> {
   if (!a.postId || !String(a.text ?? '').trim()) throw new AppError('bad_request', 'Commentaire vide.');
-  const r = await postJson(`${PLAN_GRAPH}/${enc(a.postId)}/comments?access_token=${enc(await pageToken(ctx))}`, { message: String(a.text).slice(0, 2000) }, {}, a.channel === 'instagram' ? 'Instagram' : 'Facebook', 'POST', 30_000);
+  const r = await postJson(`${PLAN_GRAPH}/${enc(a.postId)}/comments?access_token=${enc(await pageToken(ctx))}`, { message: String(a.text).slice(0, 2000) }, {}, a.channel === 'instagram' ? 'Instagram' : 'Facebook', 'POST', 30_000, false, true);
   return { id: String(r?.id ?? '') };
 }
 
@@ -1685,13 +1693,13 @@ async function sendImage(ctx: Ctx, a: { channel: DellalChannel; externalId: stri
     const token = await dellalSecret(ctx.db, 'waToken');
     const phoneId = a.accountId || (await ctx.db.query(`SELECT value->>'whatsappPhoneId' AS v FROM settings WHERE key = 'dellal'`))[0]?.v;
     if (!token || !phoneId) throw new AppError('bad_request', 'WhatsApp n’est pas connecté (jeton ou ID du numéro manquant).');
-    await postJson(`${GRAPH}/${phoneId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: a.externalId, type: 'image', image: { link: a.url } }, { Authorization: `Bearer ${token}` }, 'WhatsApp');
+    await postNow(`${GRAPH}/${phoneId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: a.externalId, type: 'image', image: { link: a.url } }, { Authorization: `Bearer ${token}` }, 'WhatsApp');
     return;
   }
   const page = async () => {
     const token = await dellalSecret(ctx.db, 'pageToken');
     if (!token) throw new AppError('bad_request', 'La page Facebook n’est pas connectée (jeton de page manquant).');
-    await postJson(
+    await postNow(
       `${GRAPH}/me/messages?access_token=${encodeURIComponent(token)}`,
       { recipient: { id: a.externalId }, messaging_type: 'RESPONSE', message: { attachment: { type: 'image', payload: a.channel === 'instagram' ? { url: a.url } : { url: a.url, is_reusable: true } } } },
       {},
@@ -1704,7 +1712,7 @@ async function sendImage(ctx: Ctx, a: { channel: DellalChannel; externalId: stri
       try {
         const s = await dellalSettings(ctx.db);
         const url = s.igLoginKind === 'unified' && s.instagramLoginId ? `${UNI_GRAPH}/${enc(s.instagramLoginId)}/messages` : `${IG_GRAPH}/me/messages`;
-        await postJson(url, { recipient: { id: a.externalId }, message: { attachment: { type: 'image', payload: { url: a.url } } } }, { Authorization: `Bearer ${ig}` }, 'Instagram');
+        await postNow(url, { recipient: { id: a.externalId }, message: { attachment: { type: 'image', payload: { url: a.url } } } }, { Authorization: `Bearer ${ig}` }, 'Instagram');
         return;
       } catch (e) {
         if (!(await dellalSecret(ctx.db, 'pageToken'))) throw e;

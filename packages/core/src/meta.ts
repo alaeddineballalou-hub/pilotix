@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { getSetting } from './settings';
 import { getRaw, META_TOKEN_KEY } from './modules/admin';
 import { adTagsLack, creaEmpty, creativeLink, feedKey, groupsKey, needsTags, tagKindOf, taggedCopy, tagsLack, type LaunchPlan } from './modules/pilotads';
+import { askOutside, orDown } from './outside';
 import { AppError, Ctx } from './rpc';
 
 /** Meta's current Marketing API (v21.0 ended for ads on 9 Sep 2025; v26.0 came out on 29 Jul 2026). */
@@ -21,14 +22,15 @@ async function sendCapi(a: { pixelId: string; token: string; events: unknown[]; 
   if (!a.token) throw new AppError('bad_request', 'Jeton Conversions API manquant');
   let res: Response;
   try {
-    res = await fetch(`${GRAPH_CAPI}/${a.pixelId}/events`, {
+    const url = `${GRAPH_CAPI}/${a.pixelId}/events`;
+    res = await askOutside('Meta', url, () => fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ data: a.events, access_token: a.token, ...(a.testEventCode ? { test_event_code: a.testEventCode } : {}) }),
       signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    throw new AppError('bad_request', 'Reçu CAPI incertain : Meta injoignable');
+    }));
+  } catch (e) {
+    throw orDown(e, new AppError('bad_request', 'Reçu CAPI incertain : Meta injoignable'));
   }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) {
@@ -69,9 +71,9 @@ function chatError(res: Response, data: any, whatsapp = false): AppError {
 async function graphPost(url: string, body: Record<string, unknown>, whatsapp = false): Promise<any> {
   let res: Response;
   try {
-    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
-  } catch {
-    throw new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.');
+    res = await askOutside('Meta', url, () => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) }));
+  } catch (e) {
+    throw orDown(e, new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.'));
   }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) throw chatError(res, data, whatsapp);
@@ -108,14 +110,15 @@ async function sendTiktok(a: { pixelCode: string; token: string; events: unknown
   if (!a.token) throw new AppError('bad_request', 'Jeton TikTok Events API manquant');
   let res: Response;
   try {
-    res = await fetch('https://business-api.tiktok.com/open_api/v1.3/event/track/', {
+    const url = 'https://business-api.tiktok.com/open_api/v1.3/event/track/';
+    res = await askOutside('TikTok', url, () => fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Access-Token': a.token },
       body: JSON.stringify({ event_source: 'web', event_source_id: a.pixelCode, data: a.events, ...(a.testEventCode ? { test_event_code: a.testEventCode } : {}) }),
       signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    throw new AppError('bad_request', 'TikTok injoignable. Réessayez plus tard.');
+    }));
+  } catch (e) {
+    throw orDown(e, new AppError('bad_request', 'TikTok injoignable. Réessayez plus tard.'));
   }
   const data: any = await res.json().catch(() => ({}));
   // TikTok answers 200 with its own code: 0 is OK
@@ -173,9 +176,9 @@ async function graph(path: string, params: Record<string, string>, token: string
   const url = path.startsWith('http') ? path : `${GRAPH}/${path}?${new URLSearchParams({ ...params, access_token: token })}`;
   let res: Response;
   try {
-    res = await fetch(url, { headers: { Accept: 'application/json' } });
-  } catch {
-    throw new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.');
+    res = await askOutside('Meta', url, () => fetch(url, { headers: { Accept: 'application/json' } }));
+  } catch (e) {
+    throw orDown(e, new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.'));
   }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) {
@@ -207,9 +210,9 @@ async function post(path: string, body: Record<string, unknown>, token: string):
   form.set('access_token', token);
   let res: Response;
   try {
-    res = await fetch(`${GRAPH}/${path}`, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: form, signal: AbortSignal.timeout(30_000) });
-  } catch {
-    throw new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.');
+    res = await askOutside('Meta', `${GRAPH}/${path}`, () => fetch(`${GRAPH}/${path}`, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: form, signal: AbortSignal.timeout(30_000) }));
+  } catch (e) {
+    throw orDown(e, new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.'));
   }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) {
@@ -258,14 +261,14 @@ const toDay = (r: any, level: 'adset' | 'ad', currency: string): MetaDay => ({
 async function graphWrite(path: string, body: Record<string, unknown>, token: string, method: 'POST' | 'DELETE' = 'POST'): Promise<any> {
   let res: Response;
   try {
-    res = await fetch(`${GRAPH}/${path}`, {
+    res = await askOutside('Meta', `${GRAPH}/${path}`, () => fetch(`${GRAPH}/${path}`, {
       method,
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ ...body, access_token: token }),
       signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.');
+    }));
+  } catch (e) {
+    throw orDown(e, new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.'));
   }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) throw catalogError(data?.error, res.statusText);
@@ -350,14 +353,14 @@ async function runCatalog(action: string, args: any, token: string, acts: string
     if (!/^\d{5,30}$/.test(catalogId)) throw new AppError('bad_request', 'Catalogue Meta invalide');
     let res: Response;
     try {
-      res = await fetch(`${GRAPH}/${enc(catalogId)}`, {
+      res = await askOutside('Meta', `${GRAPH}/${enc(catalogId)}`, () => fetch(`${GRAPH}/${enc(catalogId)}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ allow_delete_catalog_with_live_product_set: true, access_token: token }),
         signal: AbortSignal.timeout(30_000),
-      });
-    } catch {
-      throw new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.');
+      }));
+    } catch (e) {
+      throw orDown(e, new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.'));
     }
     const data: any = await res.json().catch(() => ({}));
     // « does not exist, cannot be loaded due to missing permissions… » (100 / 33): already deleted (in Meta Business
@@ -391,14 +394,14 @@ async function pcall(path: string, token: string, o: { params?: Record<string, s
   const url = `${GRAPH}/${path}${o.params ? `?${new URLSearchParams(o.params)}` : ''}`;
   let res: Response;
   try {
-    res = await fetch(
+    res = await askOutside('Meta', url, () => fetch(
       url,
       o.body
         ? { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ ...o.body, access_token: token }), signal: AbortSignal.timeout(30_000) }
         : { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) },
-    );
-  } catch {
-    throw new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.');
+    ));
+  } catch (e) {
+    throw orDown(e, new AppError('bad_request', 'Meta injoignable. Réessayez plus tard.'));
   }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) throw partnerError(data?.error, res.statusText);

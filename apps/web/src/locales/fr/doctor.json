@@ -606,7 +606,7 @@
     "okSince": "répond de nouveau depuis {{when}}",
     "day": "{{day}} : {{n}} arrêt(s)",
     "none": "Aucun service arrêté sur 7 jours",
-    "help": "Un transporteur qui ne répond pas 5 fois de suite n’est plus appelé pendant 2 minutes, puis un appel d’essai décide. Le site et le programme de fond comptent chacun leurs arrêts : une même panne peut compter deux fois."
+    "help": "Un service (transporteur, Meta, WhatsApp, TikTok, SMS, Google Sheets, Backblaze) qui ne répond pas 5 fois de suite n’est plus appelé pendant 2 minutes, puis un appel d’essai décide. Le site et le programme de fond comptent chacun leurs arrêts : une même panne peut compter deux fois."
   },
   "queues": {
     "title": "Files d’attente",

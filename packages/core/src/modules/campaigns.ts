@@ -10,6 +10,7 @@ import { ADS_LIMITS, CONF_DONE_BAD, normalizePhone, phoneIntl, WILAYAS, SQL_FOLL
 import { z } from 'zod';
 import { isoDateTime } from '../zodkit';
 import { Db, iso, isoOrNull, num, numOrNull, Where } from '../db';
+import { notAsked } from '../outside';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { getSetting } from '../settings';
 import { dellalSecret, dellalSettings } from './dellal';
@@ -261,6 +262,12 @@ export async function runCampaigns(ctx: Ctx, o: { campaignId?: number } = {}): P
           out.sent++;
         } catch (e: any) {
           const why = String(e?.message ?? e).slice(0, 300);
+          // WhatsApp is known to be down and was not asked (S-14c): this one and the rest wait for the next run
+          if (notAsked(e)) {
+            await db.query(`UPDATE wa_campaign_sends SET status = 'queued', error = $2 WHERE id = $1`, [m.id, why]);
+            budget = 0;
+            break;
+          }
           await db.query(`UPDATE wa_campaign_sends SET status = 'failed', error = $2, sent_at = NULL WHERE id = $1`, [m.id, why]);
           out.failed++;
           // Meta's limit reached (or the number paused): the rest waits for the next run

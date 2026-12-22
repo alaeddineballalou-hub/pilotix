@@ -284,8 +284,8 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
     },
     sheetCsv: async (url) => {
       // only Google (the link was checked by the core); a sheet that is not public answers with a Google sign-in page
-      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(20_000), headers: { Accept: 'text/csv,*/*' } }).catch(() => {
-        throw new core.AppError('bad_request', 'Impossible de lire la feuille Google (délai dépassé ou lien faux)');
+      const res = await core.askOutside('Google Sheets', url, () => fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(20_000), headers: { Accept: 'text/csv,*/*' } })).catch((e) => {
+        throw core.orDown(e, new core.AppError('bad_request', 'Impossible de lire la feuille Google (délai dépassé ou lien faux)'));
       });
       const host = new URL(res.url).hostname;
       if (!/(^|\.)(google\.com|googleusercontent\.com)$/.test(host)) throw new core.AppError('bad_request', 'La feuille Google a renvoyé vers un autre site');

@@ -7,6 +7,7 @@ import { before, test } from 'node:test';
 import { call, Ctx, Db, ServerHooks } from '../index';
 import { captionSystem, cleanCaption, demoCaption, fixCaption, hashtagCount, planError, planProblems, VIDEO_CHUNK } from '../modules/cmplan';
 import { dzEvents, dzYear, faststartPieces, mp4Info, nextSlot, piecesSize, postScore } from '@pilotix/shared';
+import { ServiceDown } from '../outside';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -608,4 +609,33 @@ test('a post that does not go out: its file’s name is kept, and its writer and
   // the menu's red count on Pilot Content: the posts that did not go out
   const c: any = await call('orders.counts', job, {});
   assert.ok(c.ai.posts >= 2);
+});
+
+test('Meta known to be down (S-14c): a planned post keeps its place and goes out once; after a real failure it is not sent again', async () => {
+  await linkPage();
+  const log: { action: string; args: any }[] = [];
+  const good = fakeServer(log);
+  const mk = await as(EMAILS.marketer, good);
+  const asked: string[] = [];
+  const server = (fail: (channel: string) => Error | null) =>
+    ({ ...good, dellal: async (a: string, args: any, c: any) => { const e = a === 'planPublish' ? (asked.push(args.channel), fail(args.channel)) : null; if (e) throw e; return good!.dellal!(a, args, c); } }) as typeof good;
+  const stop = () => new ServiceDown('Facebook injoignable, nouvel essai à 14:32.');
+  const plan = async (caption: string) => {
+    const a: any = await call('cm.plan.photo', mk, { jpeg: JPEG, thumb: JPEG, w: 1080, h: 1080 });
+    return ((await call('cm.plan.save', mk, { caption, photos: [a.id], channels: ['facebook', 'instagram'], publishAt: soon(30), schedule: true })) as any).id as number;
+  };
+  const run = async (s: typeof good, min: number) => call('cm.plan.run', { ...(await as(EMAILS.admin, s)), now: () => Date.now() + min * 60_000 }, {}) as any;
+  const status = async (id: number) => (await db.query(`SELECT status FROM cm_planned WHERE id = $1`, [id]))[0].status;
+  // Facebook out, Instagram not asked: the next run sends Instagram only
+  const id = await plan('Panne');
+  const r = await run(server((c) => (c === 'instagram' ? stop() : null)), 31);
+  assert.equal(r.failed, 0);
+  assert.equal(await status(id), 'scheduled');
+  await run(server(() => null), 32);
+  assert.equal(await status(id), 'published');
+  assert.deepEqual(asked, ['facebook', 'instagram', 'instagram']);
+  // Facebook tried without an answer (it may be out), Instagram not asked: a person looks first, as before
+  const id2 = await plan('Incertain');
+  await run(server((c) => (c === 'facebook' ? new Error('Facebook injoignable. Réessayez plus tard.') : stop())), 63);
+  assert.equal(await status(id2), 'failed');
 });

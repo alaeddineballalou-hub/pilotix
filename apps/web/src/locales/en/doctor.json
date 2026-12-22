@@ -606,7 +606,7 @@
     "okSince": "answering again since {{when}}",
     "day": "{{day}}: {{n}} stop(s)",
     "none": "No service stopped in the last 7 days",
-    "help": "A delivery company that does not answer 5 times in a row is not called for 2 minutes, then one test call decides. The site and the background program each count their own stops: one outage can count twice."
+    "help": "A service (delivery company, Meta, WhatsApp, TikTok, SMS, Google Sheets, Backblaze) that does not answer 5 times in a row is not called for 2 minutes, then one test call decides. The site and the background program each count their own stops: one outage can count twice."
   },
   "queues": {
     "title": "Queues",

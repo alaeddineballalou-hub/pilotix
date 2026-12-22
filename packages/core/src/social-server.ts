@@ -8,6 +8,7 @@
 // (Embedded Signup), opened from the same card of Pilot AI › Comptes.
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { num } from './db';
+import { askOutside, orDown } from './outside';
 import { AppError, Ctx } from './rpc';
 import type { Tenancy } from './platform/tenancy';
 import { getRaw, setRaw } from './modules/admin';
@@ -49,9 +50,9 @@ import {
 async function fetchJson(url: string, init: RequestInit, who: string): Promise<any> {
   let res: Response;
   try {
-    res = await fetch(url, { ...init, headers: { Accept: 'application/json', ...(init.headers ?? {}) }, signal: AbortSignal.timeout(20_000) });
-  } catch {
-    throw new AppError('bad_request', `${who} injoignable. Réessayez dans un moment.`);
+    res = await askOutside(who, url, () => fetch(url, { ...init, headers: { Accept: 'application/json', ...(init.headers ?? {}) }, signal: AbortSignal.timeout(20_000) }));
+  } catch (e) {
+    throw orDown(e, new AppError('bad_request', `${who} injoignable. Réessayez dans un moment.`));
   }
   const data: any = await res.json().catch(() => ({}));
   return { res, data };

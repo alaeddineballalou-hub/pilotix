@@ -15,6 +15,7 @@ import { SCORE_KEYS, ScoreKey, SHOP_PAGES_LIMITS, Slot } from '@pilotix/shared';
 import { z } from 'zod';
 import { isoDateTime } from '../zodkit';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
+import { notAsked } from '../outside';
 import { bad, Ctx, notFound, proc, publicApi } from '../rpc';
 import { getRaw } from './admin';
 import { cmSettings } from './cm';
@@ -563,6 +564,9 @@ async function publishOne(ctx: Ctx, pid: number, alert = false): Promise<PlanSta
   const video = clip ? { url: photoUrl(ctx, clip, false) ?? '', mime: clip.mime ?? 'video/mp4', duration: clip.duration } : undefined;
   const story = r.kind === 'story';
   const acc = await planAccounts(ctx);
+  // S-14c: Meta is known to be down and was not asked, so nothing went out: the post keeps its place, the job tries again
+  let held = false;
+  let refused = false;
   // Facebook first: its post is the quickest
   for (const ch of chans) {
     const col = ch === 'facebook' ? 'fb' : 'ig';
@@ -593,9 +597,17 @@ async function publishOne(ctx: Ctx, pid: number, alert = false): Promise<PlanSta
       await wentOut(ctx, r, ch, acct.id, { id: String(out.id), url: out.url ?? null });
     } catch (e) {
       const msg = planError(e, ch, 'post', !!clip);
+      if (notAsked(e)) held = true;
+      else refused = true;
       await ctx.db.query(`UPDATE cm_planned SET ${col}_error = $2, updated_at = $3 WHERE id = $1`, [pid, msg, stamp(ctx)]);
       r[`${col}_error`] = msg;
     }
+  }
+  // (only a post whose time came, and never when the other network really tried and failed: it may be out already)
+  if (alert && held && !refused && !r.ig_container) {
+    await ctx.db.query(`UPDATE cm_planned SET status = 'scheduled', updated_at = $2 WHERE id = $1`, [pid, stamp(ctx)]);
+    ctx.emit({ type: 'chat', data: { plan: pid } });
+    return 'scheduled';
   }
   return settle(ctx, r, alert);
 }
@@ -610,6 +622,8 @@ async function checkPrepared(ctx: Ctx, r: any): Promise<PlanStatus> {
     else if (Date.parse(iso(r.ig_wait_at ?? r.updated_at)) < ctx.now() - 30 * 60_000) throw bad('Instagram n’a pas fini de préparer la vidéo en 30 minutes. Réessayez plus tard.');
     else return 'publishing';
   } catch (e) {
+    // not asked (S-14c): its prepared video waits for the next look, 30 minutes at most as above
+    if (notAsked(e) && Date.parse(iso(r.ig_wait_at ?? r.updated_at)) >= ctx.now() - 30 * 60_000) return 'publishing';
     const msg = planError(e, 'instagram', 'post', true);
     await ctx.db.query(`UPDATE cm_planned SET ig_error = $2, ig_container = NULL, ig_wait_at = NULL, updated_at = $3 WHERE id = $1`, [num(r.id), msg, stamp(ctx)]);
     r.ig_error = msg;

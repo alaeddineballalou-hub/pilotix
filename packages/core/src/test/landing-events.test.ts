@@ -7,6 +7,7 @@ import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
 import { LANDING_POW_BITS, makeChallenge, sendMetaEvents, VISIT_SEND_DELAY_MS } from '../modules/landing';
 import { BLOCKED_FAKE_AFTER_MS, FAKE_EVENT_DELAY_MS } from '../modules/landingquery';
+import { ServiceDown } from '../outside';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -657,4 +658,34 @@ test('Meta receipt must account for each event and include a trace before rows a
   } finally {
     await call('landing.settings.save', admin, { ...settings, purchaseAt: 'confirmed' });
   }
+});
+
+test('Meta known to be down (S-14c): the event waits without losing a try, and an uncertain receipt stays uncertain', async () => {
+  const t0 = Date.now();
+  await call('landing.settings.save', admin, { pixelId: '', testEventCode: '', purchaseAt: 'confirmed', abandonAfterMin: 20, autoCreate: false, capiToken: 'EAAtest' });
+  await db.query(`UPDATE meta_events SET status = 'sent' WHERE status = 'queued'`);
+  const f = await human({}, testPhone(), t0);
+  await call('landing.submit', admin, f);
+  const o = await orderOf(f.phone);
+  await mine(o.id);
+  await call('orders.setConf', conf, { ids: [Number(o.id)], status: 'confirmed' });
+  const row = async () => (await events(`order_id = $1 AND event_name = 'Purchase'`, [o.id]))[0];
+  await db.query(`UPDATE meta_events SET status = 'sent' WHERE status = 'queued' AND NOT (event_name = 'Purchase' AND order_id = $1 IS TRUE)`, [o.id]);
+  let fail: Error | null = new ServiceDown('Meta injoignable, nouvel essai à 14:32.');
+  const ctx = await as(EMAILS.admin, { ...server, meta: async (a: string, args: any) => { if (fail) throw fail; return server!.meta(a, args, admin); } } as Ctx['server']);
+  for (let i = 0; i < 8; i++) await sendMetaEvents(at(ctx, t0 + (1 + i * 6) * MIN));
+  let e = await row();
+  assert.deepEqual([e.status, Number(e.attempts)], ['queued', 0]);
+  assert.match(e.error, /^Meta injoignable/);
+  // a cut: Meta may have it. Then a stop: still uncertain (sent alone, 24 hours at most), no try lost
+  fail = new Error('Reçu CAPI incertain : Meta injoignable');
+  await sendMetaEvents(at(ctx, t0 + 60 * MIN));
+  fail = new ServiceDown('Meta injoignable, nouvel essai à 14:32.');
+  await sendMetaEvents(at(ctx, t0 + 71 * MIN));
+  e = await row();
+  assert.deepEqual([e.status, Number(e.attempts)], ['queued', 1]);
+  assert.ok(e.error.startsWith(`Reçu CAPI incertain [${t0 + 60 * MIN}]`), e.error);
+  fail = null;
+  await sendMetaEvents(at(ctx, t0 + 80 * MIN));
+  assert.equal((await row()).status, 'sent');
 });
