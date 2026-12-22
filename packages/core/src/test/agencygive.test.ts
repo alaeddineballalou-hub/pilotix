@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { call, Ctx, login, migrate, migrateAll, PCtx, pgliteTenancy, platformCall, seedBase, shopCtx, shopStatus, staffLogin, Tenancy } from '../index';
 import { confirmSignup, loadShop, passwordFromLink, startSignup } from '../platform';
 import { createOrder } from '../modules/orders';
+import { montageProductId } from '../modules/montage';
 
 let phoneN = 0;
 const tph = () => `072${String(++phoneN).padStart(7, '0')}`;
@@ -212,4 +213,55 @@ test('an order one of the agency’s agents has open: its chief and its chefs d�
   // a plain agent never touches another agent's order: it is not given to her
   await assert.rejects(call('orders.setConf', noraC, { ids: [other.id], status: 'no_answer' }), /ne vous est pas donnée/);
   assert.equal(await status(other.id), 'no_answer · 1', 'no call counted');
+});
+
+// « + Montage » was missing in the agency's Confirmation (22 Dec 2026): « catalog.montage » was refused there
+test('an agency agent puts the montage on an order given to him, one seller or all of them, and never changes the shop’s montage', async () => {
+  const { t, p } = await server();
+  const shop = await store(t, p, 'Boutique Montage', 'karim@montage.dz');
+  const other = await store(t, p, 'Boutique Autre', 'karim@autre.dz');
+  const ag = await agency(t, 'The Closer', 'samir@montage.dz');
+  await p('p.agencies.verify', { id: ag.id, verified: true });
+  const chief = await as(t, ag.id, 'samir@montage.dz', PW);
+  await call('agency.prices', chief, { prices: PRICES });
+  const admin = await as(t, shop.id, 'karim@montage.dz', PW);
+  const { id: linkId } = (await call('partners.request', admin, { agencyId: ag.id, tasks: ['confirmation'], products: null })) as any;
+  await call('agency.answer', chief, { id: linkId, accept: true });
+  // Rania works on the Vélo only: its montage is hers too
+  await call('users.create', chief, { phone: tph(), name: 'Rania', email: 'rania@montage.dz', password: PW, roles: ['confirmation'], sellers: [{ store: shop.id, products: [shop.products.VELO] }] });
+  const rania = Number((await shop.db.query('SELECT id FROM profiles WHERE email = $1', ['rania@montage.dz']))[0].id);
+  await shop.db.query(`INSERT INTO product_variants (product_id, title, sku, active) VALUES ($1, '', 'VELO-1', true)`, [shop.products.VELO]);
+  await shop.db.query(`UPDATE products SET montage = '{"price":1000,"cost":200,"wilayas":null}'::jsonb WHERE id = $1`, [shop.products.VELO]);
+  const service = await montageProductId(shop.db);
+  await call('catalog.saveMontage', admin, { wilayas: [31] });
+
+  const o = await order(admin, shop.products.VELO, '0661000101');
+  const free = await order(admin, shop.products.VELO, '0661000102');
+  const at = (c: Ctx, seller: number): Ctx => ({ ...c, seller });
+  await call('orders.assignAgent', at(chief, shop.id), { ids: [o.id], agentId: rania });
+  const raniaAg = await as(t, ag.id, 'rania@montage.dz', PW);
+  const raniaC = at(raniaAg, shop.id);
+
+  const m: any = await call('catalog.montage', raniaC, {});
+  assert.deepEqual(m.wilayas, [31]);
+  assert.equal(m.productId, service);
+  const velo = ((await call('confirmation.catalog', raniaC, {})) as any[]).find((x) => x.id === shop.products.VELO);
+  assert.equal(velo.montage.price, 1000);
+  assert.equal(velo.montage.cost, undefined); // what the montage costs the shop stays the shop's
+
+  const cur: any = await call('orders.get', raniaC, { id: o.id });
+  const items = [...cur.items.map((i: any) => ({ productId: i.productId, variantId: i.variantId, qty: i.qty, unitPrice: i.unitPrice })), { productId: m.productId, variantId: m.variantId, qty: 1, unitPrice: 1000, forProductId: shop.products.VELO }];
+  const saved: any = await call('orders.update', raniaC, { id: o.id, items });
+  assert.equal(saved.subtotal, 10000);
+  // a montage line opens no other product: neither what it mounts nor what it is
+  const pous = { productId: shop.products.POUS, variantId: null, qty: 1 };
+  await assert.rejects(call('orders.update', raniaC, { id: o.id, items: [...items.slice(0, 1), { ...pous, forProductId: shop.products.VELO }] }), /doit être le service/);
+  await assert.rejects(call('orders.update', raniaC, { id: o.id, items: [...items.slice(0, 1), { ...items[1], forProductId: shop.products.POUS }] }), /pas confié/);
+  // not where the shop does not mount
+  await assert.rejects(call('orders.update', raniaC, { id: o.id, wilayaId: 16, items }), /Pas de montage/);
+  // never on an order that is not hers, never the shop's list, never a store the agency does not work for
+  await assert.rejects(call('orders.update', raniaC, { id: free.id, items }), /ne vous est pas donnée/);
+  await assert.rejects(call('catalog.saveMontage', raniaC, { wilayas: [] }));
+  await assert.rejects(call('catalog.saveMontage', at(chief, shop.id), { wilayas: [] }));
+  await assert.rejects(call('catalog.montage', at(raniaAg, other.id), {}));
 });

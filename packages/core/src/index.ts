@@ -85,7 +85,8 @@ const run = async (ctx: Ctx, name: string, input: unknown) => {
     // Utilisateurs › Rôles: the pages, tabs and buttons the person's role was left (or given)
     await rightsGate(n, c, i);
     if (['orders.quote', 'orders.create', 'orders.update'].includes(n) && i.items?.length)
-      await requireAssignedProducts(c, i.items.map((l: any) => l.productId));
+      // a « Montage » line counts as the product it mounts (priceItems refuses anything but the Montage service there)
+      await requireAssignedProducts(c, i.items.map((l: any) => l.forProductId ?? l.productId));
   });
   // Produits › « Prêt »: a change that can make a product ready (or not) puts every product back where it belongs
   if (READY_TOUCH.has(name)) await syncReadiness(ctx);

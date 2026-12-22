@@ -459,6 +459,8 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   // (fixLost reads the order through the same scope as the window), never its agents
   'confirmation.lostFix': lead,
   'confirmation.catalog': free,
+  // « + Montage » on an order: the shop's montage wilayas and its Montage service, read only (saveMontage stays the shop's)
+  'catalog.montage': free,
   'catalog.assigned': free,
   // a product's sales guide during the call (the proc keeps to the agency's products)
   'catalog.guide': free,
