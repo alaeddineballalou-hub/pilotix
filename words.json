@@ -890,6 +890,14 @@
   "S-11e": {
    "hash": "2c7f8b1020e4",
    "words": "Last step: jobs run in their own program on the live server, only with your yes"
+  },
+  "S-11c1": {
+   "hash": "ebf62be15783",
+   "words": "Meta and TikTok messages are saved first: a restart loses none, the AI answers once"
+  },
+  "S-11c2": {
+   "hash": "0de8fde7556c",
+   "words": "Courier and SMS updates are saved first too, then handled, tried again if they fail"
   }
  },
  "decisions": {
