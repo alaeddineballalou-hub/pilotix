@@ -55,7 +55,10 @@ const SAVE_MS = 2000;
 /** A stop does not wait longer than this for the work in progress: it is taken up again at the start. */
 const STOP_MS = 5000;
 /** The failed ones are kept a week (the customers' words are in them), the done ones not at all. */
-const KEPT: JobsOptions = { removeOnComplete: true, removeOnFail: { age: 7 * 86_400, count: 1000 } };
+const KEPT_S = 7 * 86_400;
+const KEPT: JobsOptions = { removeOnComplete: true, removeOnFail: { age: KEPT_S, count: 1000 } };
+/** A job cut by this many restarts in a row is given up (BullMQ's own limit is 1: two updates close together). */
+const CUTS = 5;
 
 /** The items of a webhook for one shop, as jobs (none for an empty list). */
 export function hookJobs(ref: ShopRef, lists: Partial<Record<HookKind, any[]>>, pub = false): HookJob[] {
@@ -94,7 +97,7 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
       this.conns.push(c);
       return c;
     };
-    // saving: said at once when Redis is away, never piled up in memory
+    // saving: said within SAVE_MS when Redis is away
     const save = open({ maxRetriesPerRequest: 1, enableOfflineQueue: false });
     this.hooks = new Queue<HookJob>(HOOK_QUEUE, { connection: save });
     this.answers = new Queue<AnswerJob>(ANSWER_QUEUE, { connection: save });
@@ -102,10 +105,12 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
     if (!works) return;
     const take = open({ maxRetriesPerRequest: null });
     this.workers = [
-      new Worker<HookJob>(HOOK_QUEUE, (job) => this.hookJob(job), { connection: take, concurrency: 10 }),
+      new Worker<HookJob>(HOOK_QUEUE, (job) => this.hookJob(job), { connection: take, concurrency: 25, maxStalledCount: CUTS }),
       // an answer waits for the AI: many at once, so a slow one never holds another customer's
-      new Worker<AnswerJob>(ANSWER_QUEUE, (job) => this.answerJob(job), { connection: take, concurrency: 30 }),
+      new Worker<AnswerJob>(ANSWER_QUEUE, (job) => this.answerJob(job), { connection: take, concurrency: 30, maxStalledCount: CUTS }),
     ];
+    // Redis forgets the old given-up ones only when a new one comes: done at each start too
+    for (const q of [this.hooks, this.answers]) void q.clean(KEPT_S * 1000, 1000, 'failed').catch(() => null);
     for (const w of this.workers) {
       w.on('error', (e) => this.away(e.message));
       w.on('failed', (job, e) => {
@@ -134,13 +139,18 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Written in Redis (all of them or none), or false: not configured, away, or too slow. */
-  private async saved(write: (() => Promise<unknown>) | null): Promise<boolean> {
+  private async saved(write: (() => Promise<Job | Job[]>) | null): Promise<boolean> {
     if (!write) return false;
     let timer: NodeJS.Timeout | undefined;
+    let late = false;
     try {
-      await Promise.race([write(), new Promise((_, no) => (timer = setTimeout(() => no(new Error('no answer')), SAVE_MS)))]);
+      const writing = write();
+      // Redis answered after all, once the work was done without it: taken back
+      writing.then((j) => late && [j].flat().forEach((x) => void x.remove().catch(() => null))).catch(() => null);
+      await Promise.race([writing, new Promise((_, no) => (timer = setTimeout(() => no(new Error('no answer')), SAVE_MS)))]);
       return true;
     } catch (e: any) {
+      late = true;
       this.away(`${e?.message ?? e}: worked without the queue`);
       return false;
     } finally {
@@ -156,7 +166,10 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
     const ok = await this.saved(q ? () => q.addBulk(jobs.map((data) => ({ name: data.kind, data, opts: { ...KEPT, attempts: HOOK_TRIES, backoff: { type: 'exponential', delay: 2000 }, delay: HOOK_WAIT_MS[data.kind] ?? 0 } }))) : null);
     if (ok) return;
     for (const j of jobs) {
-      const go = () => void this.work(j, { again: false, last: true }).catch((e: any) => this.log.warn(`[shop ${j.shop}] ${j.kind}: ${e?.message ?? e}`));
+      const go = () =>
+        void this.work(j, { again: false, last: true })
+          .then((left) => left.forEach((x) => this.log.warn(`[shop ${j.shop}] ${j.kind} lost: ${x.why}`)))
+          .catch((e: any) => this.log.warn(`[shop ${j.shop}] ${j.kind}: ${e?.message ?? e}`));
       const wait = HOOK_WAIT_MS[j.kind];
       if (wait) setTimeout(go, wait);
       else go();
@@ -203,7 +216,8 @@ export class HookQueue implements OnModuleInit, OnModuleDestroy {
           continue;
         }
         left.push({ item, why });
-        if (who) waits.add(who);
+        // (the last try: the next ones are worked anyway, never left without a try)
+        if (who && !t.last) waits.add(who);
       }
     }
     return left;

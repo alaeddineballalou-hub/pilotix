@@ -1888,6 +1888,8 @@ export async function runAgent(
       ? (req) => ctx.server!.dellal!('complete', { ...req, feature: opts.lab ? 'pilot' : 'dellal', pilot: pilotAi }, ctx) as Promise<AiResponse>
       : null;
   await seePhotos(ctx, convId, look, eyes ? { model: 'claude (page)', svg: true } : {}).catch(() => 0);
+  // the customer's newest message this answer reads: marked just before anything leaves for the customer (S-11c)
+  const readTo = num((await ctx.db.query(`SELECT max(id) AS id FROM conv_messages WHERE conversation_id = $1 AND role = 'customer'`, [convId]))[0]?.id);
   const messages = await history(ctx.db, convId);
   if (opts.followUp)
     messages.push({
@@ -2003,6 +2005,10 @@ export async function runAgent(
     return { reply: null, handoff: false, orderRef: null, demo: false, skipped: 'Même relance' };
   }
   const pilotMeta = book ? { pilot: { bookId: book.bookId, version: book.version, arm: book.arm, testId: book.testId, ...(opts.lab ? { lab: opts.lab } : {}) } } : {};
+  // sent first, written in the chat after: a run cut between the two must not be run again (core › answerActed, S-11c).
+  // When this cannot be written, nothing is sent
+  if (!test && !opts.followUp && readTo && ctx.server?.dellal && (outbox.length || reply))
+    await ctx.db.query(`UPDATE conv_messages SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('answering', $2::text) WHERE id = $1`, [readTo, new Date(ctx.now()).toISOString()]);
   // the photos go first (« ha tswira »), then the words that go with them
   if (outbox.length) {
     let sendError: string | null = null;

@@ -52,6 +52,9 @@ test('an answer cut in the middle: run again only when it had not acted', async 
   assert.equal(await answerActed(db, a.conversationId, a.messageId), false, 'a price read, another message of the customer: harmless');
   await row(a.conversationId, 'tool', { tool: 'create_order', result: { ok: true } });
   assert.equal(await answerActed(db, a.conversationId, a.messageId), true, 'the order was made');
+  const f = await fresh();
+  await row(f.conversationId, 'tool', { tool: 'create_order', result: { error: 'Wilaya introuvable' } });
+  assert.equal(await answerActed(db, f.conversationId, f.messageId), false, 'a refused order is not an order');
   const b = await fresh();
   await row(b.conversationId, 'agent');
   assert.equal(await answerActed(db, b.conversationId, b.messageId), true, 'the answer was written');
@@ -62,6 +65,23 @@ test('an answer cut in the middle: run again only when it had not acted', async 
   assert.equal(await answerActed(db, c.conversationId, c.messageId), false, 'an order of before this message does not count');
   await db.query(`UPDATE orders SET created_at = now() + interval '1 second' WHERE id = $1`, [o.id]);
   assert.equal(await answerActed(db, c.conversationId, c.messageId), true, 'an order made since, with no line in the chat yet');
+});
+
+test('an answer sent, then the database away before it is written: never sent a second time', async () => {
+  let sent = 0;
+  const server = { courier: async () => ({}), meta: async () => ({}), hashPassword: async (p: string) => p, dellal: async (action: string) => (action === 'send' ? (sent++, { ok: true }) : {}) } as unknown as ServerHooks;
+  const sys = await as(EMAILS.admin, server);
+  const r: any = await call('dellal.receive', sys, { channel: 'messenger', externalId: 'hq-cut', accountId: 'p1', text: 'Salam', messageId: 'hq-cut-m' });
+  const cut: Db = new Proxy(db, {
+    get(t, k) {
+      if (k === 'query') return (sql: string, p?: any[]) => (/INSERT INTO conv_messages/.test(sql) && p?.includes('agent') ? Promise.reject(new Error('connection lost')) : t.query(sql, p));
+      const v = (t as any)[k];
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+  await assert.rejects(call('dellal.answer', { ...sys, db: cut }, { id: r.conversationId }), /connection lost/);
+  assert.equal(sent, 1, 'the customer has the answer');
+  assert.equal(await answerActed(db, r.conversationId, r.messageId), true, 'so the next try does not run');
 });
 
 test('a « Stop » cut in the middle is done by the next try, never only marked as seen', async () => {

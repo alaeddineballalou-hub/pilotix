@@ -36,13 +36,16 @@ export async function unansweredMessage(db: Db, m: { channel: string; externalId
 }
 
 /**
- * Did an answer cut in the middle already act since this customer message? Something was written to the customer, an
- * order was made in the chat, or a tool that changes something ran. Then it is not run a second time.
+ * Did an answer cut in the middle already act since this customer message? It was about to write to the customer (the
+ * mark `answering` that runAgent puts on the message it answers, just before it sends), something was written to them, an
+ * order was made in the chat, or a tool that changes something worked. Then it is not run a second time.
  */
 export async function answerActed(db: Db, conversationId: number, messageId: number): Promise<boolean> {
   const r = await db.query(
     `SELECT 1 FROM conv_messages WHERE conversation_id = $1 AND id > $2
-        AND (role IN ('agent', 'staff') OR (role = 'tool' AND meta->>'tool' = ANY($3::text[])))
+        AND (role IN ('agent', 'staff') OR (role = 'tool' AND meta->>'tool' = ANY($3::text[]) AND meta->'result'->>'error' IS NULL))
+     UNION ALL
+     SELECT 1 FROM conv_messages WHERE conversation_id = $1 AND id >= $2 AND role = 'customer' AND meta ? 'answering'
      UNION ALL
      SELECT 1 FROM orders o JOIN conv_messages m ON m.id = $2 AND m.conversation_id = $1
       WHERE o.conversation_id = $1 AND o.created_at >= m.created_at

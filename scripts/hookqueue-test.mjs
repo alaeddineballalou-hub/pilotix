@@ -5,7 +5,8 @@
 //   2. real processes on the same database: a message taken with no worker running, the website killed, then worked once
 //      by the worker; the worker killed in the middle of a message, then the message there once; the same call again: once
 //   Redis databases of its own (10 and 11): never the queue of the server on port 3000.
-//   DATABASE_URL=… REDIS_URL=… JWT_SECRET=… node scripts/hookqueue-test.mjs   (after npm run seed:demo)
+//   DATABASE_URL=… REDIS_URL=… JWT_SECRET=… node scripts/hookqueue-test.mjs [1|2]   (after npm run seed:demo; 1 or 2:
+//   that part only, the two can run side by side)
 import { spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -44,6 +45,8 @@ const { HookQueue, hookJobs, HOOK_QUEUE, ANSWER_QUEUE } = require(join(ROOT, 'ap
 const { Queue } = require('bullmq');
 
 // ---------------------------------------------------------------- 1. in-process
+const PART = process.argv[2];
+async function inProcess() {
 const R1 = redisDb(10);
 const r1 = new IORedis(R1, { maxRetriesPerRequest: 1 });
 await r1.flushdb();
@@ -126,6 +129,38 @@ step('an answer cut in the middle');
   await d.onModuleDestroy();
 }
 
+step('a second try knows it is one (a real queue)');
+{
+  // the message stored, the try cut before its answer was planned: found again and answered
+  let n = 0;
+  const c = fakeCore({ 'dellal.receive': () => { if (n++ === 0) throw new Error('cut after it was stored'); return null; } }, async () => [{ id: 70, conversation_id: 6 }]);
+  const d = desk(c);
+  await d.take(hookJobs(c.ref, { incoming: [{ channel: 'tiktok', externalId: 'k', text: 'a', messageId: 'k1' }] }));
+  await until(() => c.of('dellal.answer').length);
+  check(c.of('dellal.receive').length === 2 && c.of('dellal.answer').length === 1, 'stored by the cut try: answered by the next', c.calls);
+  await d.onModuleDestroy();
+  // the answer cut after it acted: its next try (15 s later) leaves it
+  let tries = 0;
+  const c2 = fakeCore({ 'dellal.receive': () => ({ conversationId: 8, messageId: 80 }), 'dellal.answer': () => { tries++; throw new Error('cut after it was sent'); } }, async () => [{ x: 1 }]);
+  const d2 = desk(c2);
+  await d2.take(hookJobs(c2.ref, { incoming: [{ channel: 'tiktok', externalId: 'l', text: 'a', messageId: 'l1' }] }));
+  await until(() => tries);
+  const aq = new Queue(ANSWER_QUEUE, { connection: r1 });
+  const gone = await until(async () => Object.values(await aq.getJobCounts('waiting', 'delayed', 'active', 'failed')).every((x) => x === 0), 25_000);
+  check(gone && tries === 1, 'an answer that acted before the cut is not run by the next try', tries);
+  await aq.close();
+  await d2.onModuleDestroy();
+}
+
+step('the last try leaves no message untried');
+{
+  const c = fakeCore({ 'dellal.receive': (m) => { if (m.text === '1') throw new Error('database away'); return null; } });
+  const d = desk(c, false);
+  const left = await d.work({ shop: 7, kind: 'incoming', list: ['1', '2', '3'].map((text) => ({ channel: 'tiktok', externalId: 'x', text, messageId: text })) }, { again: false, last: true });
+  check(c.of('dellal.receive').length === 3 && left.length === 1, 'the two after a failed one are worked too', c.calls);
+  await d.onModuleDestroy();
+}
+
 step('a website that only saves; the worker works it later');
 {
   const web = fakeCore();
@@ -167,8 +202,11 @@ step('Redis away: worked at once, as before');
 }
 await r1.flushdb();
 await r1.quit();
+}
+if (PART !== '2') await inProcess();
 
 // ---------------------------------------------------------------- 2. real processes
+async function realProcesses() {
 const R2 = redisDb(11);
 const r2 = new IORedis(R2, { maxRetriesPerRequest: 1 });
 await r2.flushdb();
@@ -260,5 +298,7 @@ try {
   await r2.flushdb();
   await r2.quit();
 }
+}
+if (PART !== '1') await realProcesses();
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll webhook queue checks passed');
 process.exit(failed ? 1 : 0);
