@@ -24,7 +24,7 @@ const files = (dir: string, ext: string): string[] =>
   readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.name === 'test' || e.name === 'node_modules' ? [] : e.isDirectory() ? files(`${dir}/${e.name}`, ext) : e.name.endsWith(ext) ? [`${dir}/${e.name}`] : []));
 
 /** What deploy/.env also gives the boxes and is no secret (a new variable goes here, or on the page). */
-const NOT_SECRET = new Set(['DOMAIN', 'PUBLIC_IP', 'APP_VERSION', 'WAL_HOST_DIR', 'PG_ARCHIVE_MODE', 'SMTP_HOST', 'SMTP_PORT', 'MAIL_FROM', 'PLATFORM_TWO_STEP', 'WAL_OFF', 'PLAY_INTEGRITY_MODE', 'PLAY_INTEGRITY_CERTS', 'JWT_SECRET_OLD_UNTIL']);
+const NOT_SECRET = new Set(['DOMAIN', 'PUBLIC_IP', 'APP_VERSION', 'WAL_HOST_DIR', 'PG_ARCHIVE_MODE', 'SMTP_HOST', 'SMTP_PORT', 'MAIL_FROM', 'PLATFORM_TWO_STEP', 'WAL_OFF', 'PLAY_INTEGRITY_MODE', 'PLAY_INTEGRITY_CERTS', 'JWT_SECRET_OLD_UNTIL', 'SERVER_ROLE']);
 
 test('every secret of deploy/.env has its line', () => {
   const vars = all(read('deploy/docker-compose.yml'), /\$\{([A-Z][A-Z0-9_]*)/g);
