@@ -28,7 +28,7 @@ CA="$(openssl x509 -subject_hash_old -noout -in "$T/ca.pem").0"
 
 echo "== the emulator"
 SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
-yes | "$SDK/sdkmanager" --licenses >/dev/null || true
+yes 2>/dev/null | "$SDK/sdkmanager" --licenses >/dev/null || true
 "$SDK/sdkmanager" 'platform-tools' 'emulator' "$IMAGE" >/dev/null
 echo no | "$SDK/avdmanager" create avd -n smoke -k "$IMAGE" --device pixel_5 --force >/dev/null
 "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 >"$LOG" 2>&1 &
@@ -47,14 +47,23 @@ adb root >/dev/null; sleep 3; adb wait-for-device
 printf '127.0.0.1 localhost\n::1 ip6-localhost\n10.0.2.2 pilotix.online direct.pilotix.online\n' > "$T/hosts"
 adb push "$T/hosts" /data/local/tmp/hosts >/dev/null
 adb push "$T/ca.pem" "/data/local/tmp/$CA" >/dev/null
-adb shell "nsenter --mount=/proc/1/ns/mnt sh -c '
-  set -e
-  C=/system/etc/security/cacerts
-  mkdir -p /data/local/tmp/ca && cp \$C/* /data/local/tmp/ca/ && cp /data/local/tmp/$CA /data/local/tmp/ca/
-  mount -t tmpfs tmpfs \$C && cp /data/local/tmp/ca/* \$C/ && chmod 755 \$C && chmod 644 \$C/*
-  chcon u:object_r:system_file:s0 \$C \$C/* /data/local/tmp/hosts
-  chmod 644 /data/local/tmp/hosts
-  mount -o bind /data/local/tmp/hosts /system/etc/hosts'"
+cat > "$T/road.sh" <<EOF
+set -e
+C=/system/etc/security/cacerts
+D=/data/local/tmp
+mkdir -p \$D/ca
+cp \$C/* \$D/$CA \$D/ca/
+mount -t tmpfs tmpfs \$C
+cp \$D/ca/* \$C/
+chmod 755 \$C
+chmod 644 \$C/* \$D/hosts
+chcon u:object_r:system_file:s0 \$C \$C/* \$D/hosts
+mount -o bind \$D/hosts /system/etc/hosts
+echo "trusted certificates: \$(ls \$C | wc -l)"
+EOF
+adb push "$T/road.sh" /data/local/tmp/road.sh >/dev/null
+# in the first process's view of the files, the one every app starts from
+adb shell nsenter -t 1 -m sh /data/local/tmp/road.sh
 for h in pilotix.online direct.pilotix.online; do
   SEEN=$(adb shell "ping -c 1 -W 2 $h" 2>&1 | head -1 | tr -d '\r' || true)
   case "$SEEN" in *"(10.0.2.2)"*) echo "$h → 10.0.2.2" ;; *) echo "::error::the emulator would open the real $h: stopped ($SEEN)"; exit 1 ;; esac
