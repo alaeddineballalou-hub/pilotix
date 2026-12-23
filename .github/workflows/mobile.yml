@@ -19,6 +19,13 @@ concurrency:
 permissions:
   contents: read
 
+# The app's key (the keys' page, §2.1). Changing it is only « A new app key », after a leak: both lines in one change.
+env:
+  # the certificate every app published from main must carry (public: any phone shows it); the only one in this file
+  APP_CERT: 7217a246407e53084e76151f694bbfe9f53f60118fdddc2118a88c7adbe22c7f
+  # the last published version signed with ANOTHER key: phones on it or older install the new app by hand, once
+  APP_KEY_AFTER: 23
+
 jobs:
   android:
     name: Android test app
@@ -90,16 +97,43 @@ jobs:
           SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           GOT=$("$SIGNER" verify --print-certs pilotix-test.apk | grep -m1 -i 'certificate SHA-256 digest' | grep -oE '[0-9a-f]{64}' | head -1)
           echo "the app is signed by the certificate $GOT"
-          if [[ "$GITHUB_REF" == refs/heads/main && "$GOT" != 7217a246407e53084e76151f694bbfe9f53f60118fdddc2118a88c7adbe22c7f ]]; then
-            echo "::error::Signer differs from published build 24. Restore the original key."; exit 1
+          echo "the same for PLAY_INTEGRITY_CERTS: $(node -p 'Buffer.from(process.argv[1], "hex").toString("base64url")' "$GOT")"
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GOT" != "$APP_CERT" ]]; then
+            echo "::error::the app is not signed with the app's key (APP_CERT). Restore the original key, or after a leak: the keys' page, « A new app key »."; exit 1
           fi
           if [ -n "${KEY_SHA256:-}" ]; then
             if [ "$GOT" != "$KEY_SHA256" ]; then echo "::error::the app is not signed with the fixed key"; exit 1; fi
             echo "the fixed key: yes"
             echo "FIXED_KEY=true" >> "$GITHUB_ENV"
           fi
-      - name: Verify in-place Android upgrade from the published APK
+      # Same key as the published app: the next step installs the new app over it. Another key: only right after a change of
+      # key said in APP_KEY_AFTER (exactly the published version), so it works once: the version published next has the new key.
+      - name: The published app's key
         if: github.ref == 'refs/heads/main'
+        run: |
+          PAGE=https://github.com/alaeddineballalou-hub/pilotix/releases/download/app-test
+          curl -fLsS --retry 3 "$PAGE/pilotix-test.apk" -o "$RUNNER_TEMP/previous.apk"
+          curl -fLsS --retry 3 "$PAGE/app-version.json" -o "$RUNNER_TEMP/previous.json"
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          WAS=$("$SIGNER" verify --print-certs "$RUNNER_TEMP/previous.apk" | grep -m1 -i 'certificate SHA-256 digest' | grep -oE '[0-9a-f]{64}' | head -1)
+          LAST=$(grep -oE '"build":[0-9]+' "$RUNNER_TEMP/previous.json" | cut -d: -f2)
+          echo "published: version $LAST, certificate $WAS"
+          if ! [[ "$WAS" =~ ^[0-9a-f]{64}$ && "$LAST" =~ ^[0-9]+$ && "$APP_KEY_AFTER" =~ ^[0-9]+$ ]]; then
+            echo "::error::the published app's key or version could not be read"; exit 1
+          fi
+          if [ "$WAS" = "$APP_CERT" ]; then
+            if [ "$LAST" -le "$APP_KEY_AFTER" ]; then
+              echo "::error::APP_KEY_AFTER is $APP_KEY_AFTER, but version $LAST already has this key: its phones would be told to install by hand"; exit 1
+            fi
+            echo "INSTALL_OVER=yes" >> "$GITHUB_ENV"
+          elif [ "$LAST" -eq "$APP_KEY_AFTER" ]; then
+            echo "::warning::A new app key: phones on version $LAST or older remove the app and install the new one by hand, once. The install over the published app is not tested this time."
+            echo "INSTALL_OVER=no" >> "$GITHUB_ENV"
+          else
+            echo "::error::version $LAST is signed with another key, and APP_KEY_AFTER says $APP_KEY_AFTER. After a leak: write $LAST (the keys' page, « A new app key »). Otherwise restore the original APP_CERT and key."; exit 1
+          fi
+      - name: Verify in-place Android upgrade from the published APK
+        if: github.ref == 'refs/heads/main' && env.INSTALL_OVER != 'no'
         run: |
           # adb (platform-tools) is not on the runner's PATH: without this every adb call is « command not found »
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -107,7 +141,6 @@ jobs:
           # does); before, the emulator never answered adb within 300 s and the cause was not shown
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          curl -fLsS --retry 3 https://github.com/alaeddineballalou-hub/pilotix/releases/download/app-test/pilotix-test.apk -o "$RUNNER_TEMP/previous.apk"
           # GitHub's way to let the emulator use the processor's virtualisation (KVM)
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules
@@ -136,11 +169,12 @@ jobs:
           adb shell run-as com.pilotix.app touch files-upgrade-marker
           adb install -r pilotix-test.apk
           adb shell run-as com.pilotix.app test -f files-upgrade-marker
-      # the app's version card: its build, commit, date, size, and whether it has the fixed key (only then can it replace
-      # the app on a phone; before, Android refuses and the phones are not asked to update)
+      # the app's version card: its build, commit, date, size, whether it has the fixed key (only then can it replace
+      # the app on a phone; before, Android refuses and the phones are not asked to update), and the last version signed
+      # with another key (its phones are told to install by hand)
       - name: Version card
         run: |
-          printf '{"build":%s,"sha":"%s","date":"%s","size":%s,"fixedKey":%s}\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(stat -c %s pilotix-test.apk)" "${FIXED_KEY:-false}" > app-version.json
+          printf '{"build":%s,"sha":"%s","date":"%s","size":%s,"fixedKey":%s,"keyAfter":%s}\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(stat -c %s pilotix-test.apk)" "${FIXED_KEY:-false}" "$APP_KEY_AFTER" > app-version.json
           cat app-version.json
       - uses: actions/upload-artifact@v4
         with:
@@ -155,6 +189,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES="Test version of the Pilotix Android app, version ${GITHUB_RUN_NUMBER}, from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}), $(date -u '+%Y-%m-%d %H:%M') UTC.
-          To install: open this page on the Android phone, tap pilotix-test.apk, then Install (allow Chrome to install apps if the phone asks)."
+          To install: open this page on the Android phone, tap pilotix-test.apk, then Install (allow Chrome to install apps if the phone asks).
+          If the Pilotix app on the phone is version ${APP_KEY_AFTER} or older: remove it first (Android refuses to replace it), then install this one."
           gh release delete app-test --yes --cleanup-tag || true
           gh release create app-test pilotix-test.apk app-version.json --target "$GITHUB_SHA" --prerelease --title "Pilotix app (test version)" --notes "$NOTES"

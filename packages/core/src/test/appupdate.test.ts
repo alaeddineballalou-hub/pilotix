@@ -2,7 +2,7 @@
 // « Mise à jour obligatoire ».
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { APP_RELEASE_URL, appUpdateNeed, parseAppCard } from '@pilotix/shared';
+import { APP_RELEASE_URL, appByHand, appUpdateNeed, parseAppCard } from '@pilotix/shared';
 import { migrate, migrateAll, PCtx, pgliteTenancy, platformCall, seedBase, staffLogin } from '../index';
 import { forgetLatestApp, keepLatestApp, latestApp } from '../platform/appUpdate';
 
@@ -30,6 +30,20 @@ test('what a phone shows: nothing, an offer, or a required update', () => {
   assert.equal(appUpdateNeed(18, { latest: { ...latest, fixedKey: false }, minBuild: 21 }), 'none', 'without the fixed key it could not replace the app');
   assert.equal(appUpdateNeed(18, { latest: null, minBuild: 21 }), 'none', 'GitHub out of reach');
   assert.equal(appUpdateNeed(18, null), 'none');
+});
+
+test('a new app key: phones on the old key install the new app by hand, once', () => {
+  const today = parseAppCard(card)!;
+  assert.equal(today.keyAfter, 23, 'a card that does not say it: the first fixed key');
+  const old = parseAppCard({ ...card, build: 86 })!;
+  assert.equal(appByHand(23, old), true, 'signed with a key made for that build only');
+  assert.equal(appByHand(24, old), false, 'as before');
+  const changed = parseAppCard({ ...card, build: 87, keyAfter: 86 })!;
+  assert.equal(appByHand(86, changed), true, 'the last app with the old key');
+  assert.equal(appByHand(24, changed), true);
+  assert.equal(appByHand(87, changed), false, 'the first app with the new key updates by itself again');
+  assert.equal(appUpdateNeed(86, { latest: changed, minBuild: 87 }), 'required', 'still told about it');
+  for (const bad of ['86', -1, 0, 2.5, null, 87, 500]) assert.equal(parseAppCard({ ...card, build: 87, keyAfter: bad })?.keyAfter, 23, String(bad));
 });
 
 test('the card from GitHub: read once and kept 5 minutes; GitHub out of reach is no new app', async () => {

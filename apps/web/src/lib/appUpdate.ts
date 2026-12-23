@@ -2,9 +2,10 @@
 // with Pilotix's fixed key so it can replace it, the page offers « Nouvelle version de l'app »; from the build the
 // control room made « obligatoire » it asks for it before anything else. The app downloads it and Android asks
 // « Mettre à jour cette application ? » (one tap): mobile/android/…/AppUpdatePlugin.java. An app made before the
-// updater existed can't replace itself: it shows how to install the new app once, by hand.
+// updater existed, or signed with another key than the new one (a key changed after a leak), can't replace itself: it
+// shows how to install the new app once, by hand.
 // (The website itself needs none of this: it moves to each new version by itself, lib/freshness.)
-import { AppInfo, appUpdateNeed, LatestApp } from '@pilotix/shared';
+import { appByHand, AppInfo, appUpdateNeed, LatestApp } from '@pilotix/shared';
 import { atLocalMidnight } from './midnight';
 import { appBridgeKnown, appBridgeReady } from './appBridge';
 import i18n from './i18n';
@@ -23,7 +24,7 @@ const native = <T>(method: string, options: object = {}) => cap()!.nativePromise
 export type Phase = 'ask' | 'allow' | 'download' | 'failed';
 export interface AppUpdateState {
   need: 'offer' | 'required';
-  /** an app without the updater: the new one is installed by hand, once */
+  /** an app without the updater, or signed with another key: the new one is installed by hand, once */
   old: boolean;
   latest: LatestApp;
   phase: Phase;
@@ -87,7 +88,7 @@ async function check() {
       if (state?.phase === 'ask') show(null);
       return;
     }
-    show({ need, old: !updater || installed < 24, latest: info.latest!, phase: 'ask', loaded: 0, total: info.latest!.size });
+    show({ need, old: !updater || appByHand(installed, info.latest!), latest: info.latest!, phase: 'ask', loaded: 0, total: info.latest!.size });
   } catch {
     /* the app did not answer: nothing offered */
   } finally {

@@ -1,6 +1,7 @@
 // Control room › Réglages › App Android: the latest phone app GitHub made (its version, when, its size, whether it is
 // signed with Pilotix's fixed key, without which it can't replace the app on a phone) and « Mise à jour obligatoire »:
 // phones with an older app must update before anything else (lib/appUpdate). « Ne plus obliger » lets them wait again.
+import { FIRST_KEY_AFTER } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
 import { shortWhen } from '../../lib/format';
 import { usePAction, usePRpc } from '../../lib/platform';
@@ -29,6 +30,7 @@ export function AppBox({ owner }: { owner: boolean }) {
             <div>
               <b>{latest ? t('platform.app.latest', { build: latest.build, when: shortWhen(latest.date), size: mb(latest.size) }) : t('platform.app.unknown')}</b>
               {latest && <small className={latest.fixedKey ? '' : 'form-err'}>{latest.fixedKey ? t('platform.app.keyOk') : t('platform.app.keyMissing')}</small>}
+              {latest && latest.keyAfter > FIRST_KEY_AFTER && <small className="form-err">{t('platform.app.keyChanged', { build: latest.keyAfter })}</small>}
               <small className="muted">{d.minBuild > 0 ? t('platform.app.requiredFrom', { build: d.minBuild }) : t('platform.app.notRequired')}</small>
             </div>
           </div>

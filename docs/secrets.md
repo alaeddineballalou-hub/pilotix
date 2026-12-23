@@ -232,12 +232,30 @@ else echo "NOT THE APP'S KEY: nothing to paste, change nothing"; exit 1; fi
 From then on the app no longer depends on `DEPLOY_SSH_KEY`. Back: delete the secret (only while `DEPLOY_SSH_KEY` is still
 the old one).
 
-**A new app key** (gap R-11f, not possible today without a code change). It needs: the new certificate written in `mobile.yml` and
-the install-over test skipped that once; if the key is a keystore of its own, PKCS12, alias `androiddebugkey`, password `android`,
-in base64 in `ANDROID_TEST_KEYSTORE_BASE64`; the new certificate added to
-`PLAY_INTEGRITY_CERTS` in `deploy/.env` if that line is set. Pushing the `mobile.yml` change to `main` **runs « Pilotix app » and
-publishes to the phones by itself**: the owner's yes comes before the push. Then every phone removes the old app and installs the
-new one, only from Pilotix's own download page.
+**A new app key** (R-11f). Only after a leak of `DEPLOY_SSH_KEY` or of the keystore. Android refuses to put an app signed by another
+key over the one on a phone, so **every phone removes the old app and installs the new one by hand, once**.
+
+1. `DEPLOY_SSH_KEY` first: the steps below (« On the server as root »), 1 to 3. Also when only the keystore leaked: while it is
+   today's app key it was made from this key. Then **delete** the secret `ANDROID_TEST_KEYSTORE_BASE64` if it exists: GitHub makes the new
+   app key from the new deploy key, nobody handles it.
+2. The new certificate: Actions › « Pilotix app » › Run workflow, on **a branch that is not `main`**. Its log says « app key: made
+   from DEPLOY_SSH_KEY », then « the app is signed by the certificate … ». It must **not** be the one in `mobile.yml`
+   (`APP_CERT`): the same = still the leaked key, go back to 1.
+3. The version published today: `"build"` in
+   <https://github.com/alaeddineballalou-hub/pilotix/releases/download/app-test/app-version.json>.
+4. On a branch, in `.github/workflows/mobile.yml`, two lines and nothing else: `APP_CERT` = the certificate of 2, `APP_KEY_AFTER` =
+   the version of 3.
+5. If `PLAY_INTEGRITY_CERTS` is set in `deploy/.env`: the certificate in its other writing (same log, « the same for
+   PLAY_INTEGRITY_CERTS ») added after a comma, then the server restarted. The old one is taken out once the phones have moved.
+6. **The owner's yes**, then that change on `main`: the push **runs « Pilotix app » and publishes to the phones by itself**. The test
+   « install over the published app » is left out that once: only while the published version is exactly `APP_KEY_AFTER`. Another app
+   published in between stops it and says which number to write. From the next app on, the test runs again.
+7. The phones: those on the old key see « Nouvelle app Pilotix à installer » (never the update in one tap, which Android would
+   refuse). The team is told: send what is waiting, remove the old app, install the new one **only from Pilotix's own download
+   page**, log in again. Then control room › Réglages › App Android › « Rendre … obligatoire ».
+
+A false app signed with the leaked key can still replace an **old** app: the danger ends on a phone when it has the new one.
+There is no way back to the leaked key.
 
 On the server as root:
 
@@ -342,7 +360,7 @@ Caddy's HTTPS certificates and their keys (volume `caddydata`) are made and rene
 | Row | Gap |
 |---|---|
 | R-11c | The lines that save today's phone app key on its own are written and rehearsed (§2.1). **Not done yet on GitHub**: only the owner can put the secret (decision D46) |
-| R-11f | A new phone app key cannot be published: `mobile.yml` accepts only today's certificate and tests the install over the published app. After a leak of `DEPLOY_SSH_KEY` or of the keystore, the phones stay on the leaked key |
+| R-11f | A new phone app key after a leak: the way is written (§2.1) and `mobile.yml` accepts it once. Rehearsed with made-up apps only: no real app was built with another key |
 
 ## Rehearsal
 

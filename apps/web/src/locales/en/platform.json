@@ -2105,6 +2105,7 @@
     "unknown": "Latest app: unknown right now (GitHub doesn't answer).",
     "keyOk": "Signed with the fixed key: it replaces the app on phones without uninstalling.",
     "keyMissing": "Without the fixed key: it can't replace the app on phones. GitHub makes the key from the secret DEPLOY_SSH_KEY: check that it exists.",
+    "keyChanged": "The key changed: a phone on version {{build}} or older must uninstall the old app, then install this one by hand, once.",
     "requiredFrom": "Required from version {{build}}.",
     "notRequired": "Not required: everyone can say « Later ».",
     "require": "Make version {{build}} required",
