@@ -1006,6 +1006,10 @@
   "R-07d": {
    "hash": "8b47e2b57d30",
    "words": "Too-old phone apps must update, only once a newer one is ready; login always works"
+  },
+  "R-10b": {
+   "hash": "b1c65e7b02ed",
+   "words": "The 29 problems the check found get fixed: pale texts easier to read, buttons named right"
   }
  },
  "decisions": {
