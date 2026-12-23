@@ -139,8 +139,8 @@ function run(space: string, profileId: number): () => void {
 /** Sends now (Mon profil › Appels, « Envoyer maintenant »). */
 export const syncNow = () => round();
 
-/** The round stops, nothing counted: no answer, the session to renew, the shop locked for a while. */
-const stop = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || e.status === 401 || e.status === 402;
+/** The round stops, nothing counted: no answer, the session to renew, the shop locked for a while, the app to update first (426). */
+const stop = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || e.status === 401 || e.status === 402 || e.status === 426;
 /** The server's own problem (its storage, the bucket) or a clash: tried again many times; any other refusal 3 times. */
 const serverSide = (e: unknown) => e instanceof ApiError && (e.status === 409 || e.status >= 500);
 const TRIES = { refused: 3, server: 20 } as const;

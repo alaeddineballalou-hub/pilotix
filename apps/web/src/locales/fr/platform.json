@@ -2100,7 +2100,7 @@
   },
   "app": {
     "title": "App Android",
-    "help": "L'app Pilotix des téléphones. GitHub en fait une nouvelle chaque fois que le code de l'app change ; les téléphones la proposent à l'ouverture (« Nouvelle version de l'app »). Obligatoire : ils doivent la mettre à jour avant tout le reste.",
+    "help": "L'app Pilotix des téléphones. GitHub en fait une nouvelle chaque fois que le code de l'app change ; les téléphones la proposent à l'ouverture (« Nouvelle version de l'app »). Obligatoire : ils doivent la mettre à jour avant tout le reste, et le serveur refuse leurs actions jusque-là. Avant, regardez dans Doctor › « App Android : versions utilisées » combien sont encore sur une ancienne.",
     "latest": "Dernière app : version {{build}} · {{when}} · {{size}} Mo",
     "unknown": "Dernière app : inconnue pour le moment (GitHub ne répond pas).",
     "keyOk": "Signée avec la clé fixe : elle remplace l’app des téléphones sans la désinstaller.",

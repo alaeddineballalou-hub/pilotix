@@ -1,7 +1,7 @@
 import { noteCall, noteNetFail, noteNetOk, type ClientReport } from './watch';
 import type { BoutiqueAllOut, REGISTRY } from '@pilotix/core';
 import { withRobotCheck } from './robot';
-import { appBuildHeader } from './appBuild';
+import { appBuildHeader, noteAppRefused } from './appBuild';
 import { appProofHeader } from './appProof';
 import type { Business, Session, AppInfo } from '@pilotix/shared';
 import { TRAP_WEB_KEY, TRAP_WEB_PATH } from '@pilotix/shared';
@@ -330,6 +330,7 @@ class RemoteBackend implements Backend {
     if (res.ok && (path === '/rpc/me.password' || path === '/auth/twostep/confirm') && typeof (data as any)?.token === 'string') this.keep((data as any).token);
     if (res.status === 401) this.unauthorized(sent, path === '/rpc/me.get');
     if (res.status === 402 && this.token && this.token === sent) this.onLocked();
+    noteAppRefused(res.status);
     if (!res.ok) throw new ApiError(res.status, (data as any)?.message || res.statusText, data);
     return data as T;
   }
@@ -347,6 +348,7 @@ class RemoteBackend implements Backend {
     const data = await res.json().catch(() => undefined);
     this.renewed(res, sent);
     if (res.status === 401) this.unauthorized(sent, false);
+    noteAppRefused(res.status);
     if (!res.ok) throw new ApiError(res.status, (data as any)?.message || res.statusText, data);
     return data;
   }

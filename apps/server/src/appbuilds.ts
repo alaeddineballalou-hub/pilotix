@@ -1,7 +1,8 @@
 // Who is still on an old phone app, as a number (ledger R-07b; docs/old-apps.md). The app's pages send the app's build in
 // the X-Pilotix-App header (web lib/appBuild.ts); the sign-in check (api.ts › AuthGuard) hands it here. No AI, no customer
 // data: one mark per login session and day, the build only, under a fingerprint that cannot be turned back into the
-// session. It is only a count: nothing is allowed or refused with it.
+// session. It is only a count: nothing is allowed or refused with it
+// (the minimum build: oldapp.ts).
 //   - Kept 30 days in Redis, one hash per day (session → build), added every minute and when the server stops. A mark is
 //     a plain « this session has this build »: written twice, or by two copies of the server, it is still one.
 //   - A session counts under the last build it was seen with: a phone that updated leaves its old build at once.

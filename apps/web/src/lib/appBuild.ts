@@ -19,5 +19,13 @@ export async function learnAppBuild(ask: () => Promise<unknown>) {
   }
 }
 
+let refused: () => void = () => {};
+/** What to do when the server refuses this app as too old (426, R-07d): lib/appUpdate shows « Mise à jour obligatoire ». */
+export const onAppRefused = (f: () => void) => void (refused = f);
+/** Told of every answer to this page's calls (lib/backend). */
+export const noteAppRefused = (status: number) => {
+  if (status === 426) refused();
+};
+
 /** The header of this page's calls, or nothing (a browser, or an app that has not answered yet). */
 export const appBuildHeader = (): Record<string, string> => (build === null ? {} : { [HEADER]: String(build) });

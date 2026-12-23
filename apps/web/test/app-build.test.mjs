@@ -43,3 +43,19 @@ test('the page asks the app at its start, only inside the app, and both kinds of
   assert.match(read('appUpdate.ts'), /export function startAppUpdates\(\) \{\n  if \(!inApp\(\)\) return;\n[^\n]*\n  void learnAppBuild\(\(\) => native\('info'\)\);/);
   assert.equal(read('backend.ts').match(/\.\.\.appBuildHeader\(\)/g)?.length, 2, 'actions and uploads');
 });
+
+test('R-07d: the server refuses this app as too old (426): the page is told, and only then', async () => {
+  const m = await fresh();
+  m.noteAppRefused(426); // before anybody listens: nothing, never an error
+  let told = 0;
+  m.onAppRefused(() => told++);
+  for (const s of [200, 201, 400, 401, 402, 403, 409, 429, 500, 503]) m.noteAppRefused(s);
+  assert.equal(told, 0);
+  m.noteAppRefused(426);
+  assert.equal(told, 1);
+  const read = (f) => readFileSync(new URL(`../src/lib/${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(read('backend.ts').match(/\n    noteAppRefused\(res\.status\);\n    if \(!res\.ok\) throw/g)?.length, 2, 'actions and uploads');
+  assert.match(read('appUpdate.ts'), /\n  onAppRefused\(\(\) => \{\n    if \(state\?\.need !== 'required' && [^\n]*\) void check\(\);/);
+  // a call recording waiting on the phone: kept for after the update, never counted as refused (3 refusals drop it)
+  assert.match(read('callSync.ts'), /const stop = [^\n]*e\.status === 426;/);
+});

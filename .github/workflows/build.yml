@@ -182,6 +182,8 @@ jobs:
         run: node scripts/apistats-test.mjs
       - name: Which phone app each login has, once per session and day, kept in Redis (R-07b)
         run: node scripts/appbuilds-test.mjs
+      - name: An app older than the required build is asked to update, nobody else is refused (R-07d)
+        run: node scripts/oldapp-test.mjs
       - name: Landing pages' rate limits shared by every server copy in Redis, kept across a restart (S-04a)
         run: node scripts/ratelimit-test.mjs
       - name: A planned change of JWT_SECRET, the old key only reads and only until its date (scripts/loginkeys-test.mjs)

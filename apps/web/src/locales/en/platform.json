@@ -2100,7 +2100,7 @@
   },
   "app": {
     "title": "Android app",
-    "help": "The Pilotix phone app. GitHub makes a new one each time the app’s code changes; phones offer it when they open (« New version of the app »). Required: they must update before anything else.",
+    "help": "The Pilotix phone app. GitHub makes a new one each time the app’s code changes; phones offer it when they open (« New version of the app »). Required: they must update before anything else, and the server refuses their actions until then. First look in Doctor › « Android app: versions in use » how many are still on an old one.",
     "latest": "Latest app: version {{build}} · {{when}} · {{size}} MB",
     "unknown": "Latest app: unknown right now (GitHub doesn't answer).",
     "keyOk": "Signed with the fixed key: it replaces the app on phones without uninstalling.",

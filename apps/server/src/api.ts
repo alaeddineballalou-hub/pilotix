@@ -57,6 +57,7 @@ import { recordCut } from './cuts';
 import { mapPlaces, siteMaps } from './sourcemaps';
 import { noteRequestWho } from './apistats';
 import { noteAppBuild } from './appbuilds';
+import { refuseOldApp } from './oldapp';
 import { sendSpyVideo, sendVideo, writePart } from './media';
 
 /** the Pilotix icon (apps/web/public/icon.svg): the pages' tab icon when the shop has no logo */
@@ -1714,6 +1715,7 @@ class ApiController {
   async videoPart(@Param('id') idp: string, @Param('key') key: string, @Query('part') part: string, @Body() body: unknown, @Req() req: ShopRequest) {
     if (!/^\d+$/.test(idp) || !/^[a-f0-9]{24}$/.test(key) || !/^\d{1,4}$/.test(String(part ?? ''))) throw new core.AppError('not_found', 'Vidéo inconnue');
     if (!Buffer.isBuffer(body) || !body.length) throw new core.AppError('bad_request', 'Morceau de vidéo vide');
+    await this.oldApp('cm.video.part', req);
     if (req.shop.shop.demo) throw new core.AppError('forbidden', 'Pas dans la boutique démo');
     // the Planner's videos, or Pilot Ads' (a plan with Publicité and no Planner)
     const allowed = core.shopAllows(req.shop.rules, 'cm.plan.videoStart');
@@ -1724,11 +1726,17 @@ class ApiController {
     return writePart(req.shop.shop.schema, { id: Number(idp), key, ext: v.ext, size: v.size, chunk: v.chunk }, Number(part), body);
   }
 
+  /** The phone app around this page is older than the build made « obligatoire »: 426 (R-07d, oldapp.ts). */
+  private oldApp(action: string, req: ShopRequest) {
+    return refuseOldApp(req.headers, action, async () => (await this.core.settings()).app.minBuild);
+  }
+
   // ---------------------------------------------------------------- the shops' actions
   @Post('rpc/:name')
   async rpc(@Param('name') name: string, @Body() body: unknown, @Req() req: ShopRequest) {
     // names like orders.list, and grouped ones like dellal.settings.get or cm.settings.save
     if (!/^[a-z]+(\.[a-zA-Z0-9]+){1,3}$/.test(name)) throw new core.AppError('not_found', 'Action inconnue');
+    await this.oldApp(name, req);
     if (req.shop.shop.demo && NOT_IN_DEMO.has(name)) throw new core.AppError('forbidden', 'Pas dans la boutique démo : ses comptes sont partagés par tous les visiteurs');
     if (TEAM_ACTIONS.has(name)) await this.teamRules(name, body as any, req);
     if (name.startsWith('archive.') && !req.shop.shop.demo) return this.archive(name, body as any, req);

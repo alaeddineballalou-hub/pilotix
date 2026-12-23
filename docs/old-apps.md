@@ -51,7 +51,7 @@ Each part is its own ledger row, built before the first store release.
 |---|---|---|
 | **R-07b** ✅ | Who is still on an old app, as a number | Built 23 Dec 2026, see « The number » below |
 | **R-07c** ✅ | The app people really have, tried against each new server | Built 23 Dec 2026, see « The published app, tried » below |
-| **R-07d** | A minimum build the server accepts | Today only the page asks for the required update. The server would answer 426 to a shop call only when `appUpdateNeed(build, info)` says `required` (so never when the required build is newer than the newest app: an updated phone would stay locked out), and the page shows its « Nouvelle version de l'app » screen. Never refused: login, `/api/app`, the notification answer, a call without the header (a browser), or anyone while the download page has no newer app with the fixed key. Needs R-07b's numbers first, so nobody is locked out by surprise |
+| **R-07d** ✅ | A minimum build the server accepts | Built 23 Dec 2026, see « The minimum build » below. Before it only the page asked for the required update. The server answers 426 to a shop call only when `appUpdateNeed(build, info)` says `required` (so never when the required build is newer than the newest app: an updated phone would stay locked out), and the page shows its « Nouvelle version de l'app » screen. Never refused: login, `/api/app`, the notification answer, a call without the header (a browser), or anyone while the download page has no newer app with the fixed key. Look at R-07b's numbers before making a build « obligatoire », so nobody is locked out by surprise |
 
 ## The number (R-07b)
 
@@ -92,6 +92,22 @@ version card, its apk, and the code it was made from (the tag `app-test`). The t
 - To try it whatever its code: GitHub › Actions › Android smoke test › Run workflow › « Try the app of the download page ».
 
 It is the newest published app only: an older one still on a phone is not kept anywhere, so it cannot be tried.
+
+## The minimum build (R-07d)
+
+Control room › Réglages › App Android › « Rendre la version … obligatoire » (the owner only). Until he presses it, nobody is
+refused. « Ne plus obliger » lets everybody in again within 15 seconds.
+
+- The server (`apps/server/src/oldapp.ts`) answers 426 to a shop action (`/api/rpc/…`, a piece of a video) when the build
+  in the header is older than the required one, by the page's own rule (`appUpdateNeed`). The action has not run.
+- The page then asks at once what the newest app is and shows « Mise à jour obligatoire », which nothing closes. An app
+  without the updater shows how to install the new one by hand.
+- Never refused: a call without the header; login and everything that is not a shop action; `me.get`, with which a page
+  opened again finds its login; the control room; anybody while the newest app is unknown, has no fixed key, or is older
+  than the required build.
+- The newest app is read from GitHub beside the calls: no call waits for it. After a start of the server or 10 quiet
+  minutes, the first call of an old app goes through and the next ones are refused.
+- A call recording waiting on the phone is kept and sent after the update (`callSync.ts`).
 
 ## Limits
 
