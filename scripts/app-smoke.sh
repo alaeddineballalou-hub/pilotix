@@ -45,7 +45,12 @@ SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
 yes 2>/dev/null | "$SDK/sdkmanager" --licenses >/dev/null || true
 "$SDK/sdkmanager" 'platform-tools' 'emulator' "$IMAGE" >/dev/null
 echo no | "$SDK/avdmanager" create avd -n smoke -k "$IMAGE" --device pixel_5 --force >/dev/null
-"$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 >"$LOG" 2>&1 &
+if [ -n "${EMU_BUILD:-}" ]; then
+  curl -fsS --retry 3 -o "$T/emu.zip" "https://dl.google.com/android/repository/emulator-linux_x64-$EMU_BUILD.zip"
+  rm -rf "$ANDROID_HOME/emulator"; unzip -q "$T/emu.zip" -d "$ANDROID_HOME"; rm "$T/emu.zip"
+fi
+"$ANDROID_HOME/emulator/emulator" -version | head -1
+"$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -noaudio -no-boot-anim -gpu "${EMU_GPU:-swiftshader_indirect}" -no-snapshot -memory 3072 ${EMU_ARGS:-} >"$LOG" 2>&1 &
 EMU=$!
 finish() {
   local code=$?
