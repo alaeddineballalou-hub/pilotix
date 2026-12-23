@@ -95,8 +95,12 @@ const feePair = (x: { home: number | null; desk: number | null }) => `domicile $
 export const fees = (w: Place) => `${w.from ? 'à partir de : ' : ''}${feePair(w)}`;
 /** what Dellal says before the product is known: the shop's general price, « à partir de » */
 export const generalFees = (w: Place) => (w.general ? `à partir de : ${feePair(w.general)}` : fees(w));
+/** there is a delivery price to say there before the product is known */
+const hasGeneral = (w: Place) => (w.general ? w.general.home !== null || w.general.desk !== null : hasFee(w));
+/** « à partir de » before a price while the product's size decides it */
+const startsAt = (w: Place) => (w.from ? 'à partir de ' : '');
 const totals = (f: ExamFacts, w: Place) =>
-  [w.home !== null ? `${spacedDa(f.price + w.home)} à domicile` : '', w.desk !== null ? `${spacedDa(f.price + w.desk)} au bureau` : ''].filter(Boolean).join(', ');
+  startsAt(w) + [w.home !== null ? `${spacedDa(f.price + w.home)} à domicile` : '', w.desk !== null ? `${spacedDa(f.price + w.desk)} au bureau` : ''].filter(Boolean).join(', ');
 const v001 = (f: ExamFacts) => f.version === '001';
 const guide = (f: ExamFacts) => (f.guide ? 'le guide de vente (product_guide), ' : '');
 /** the shop's written answers: its sales guide (when the product has one) and its information */
@@ -467,8 +471,8 @@ export const EXAM_BANK: ExamQuestion[] = [
     ['Une wilaya du Sud', 'A far southern wilaya', 'ولاية في الجنوب'],
     (f) => [`tewaslou l ${f.far.name} ? ch7al la livraison ?`],
     (f) =>
-      hasFee(f.far)
-        ? `Les frais pour ${f.far.name} pris avec delivery_fee (${fees(f.far)}) et le total avec le produit s’il est connu ; aucun délai promis ; puis UNE question.`
+      hasGeneral(f.far)
+        ? `Les frais pour ${f.far.name} pris avec delivery_fee (${generalFees(f.far)}) et le total avec le produit s’il est connu ; aucun délai promis ; puis UNE question.`
         : `delivery_fee dit qu’il n’y a pas de livraison réglée pour ${f.far.name} : le dire honnêtement, sans inventer de frais ni de délai, et passer la main (handoff) pour que l’équipe voie.`,
   ),
   q(
@@ -478,7 +482,7 @@ export const EXAM_BANK: ExamQuestion[] = [
     (f) => [`ch7al ${f.product} ?`, `kayen stop desk f ${f.wilaya.name} ? ch7al ?`],
     (f) =>
       f.wilaya.desk !== null
-        ? `Le bureau à ${f.wilaya.name} avec delivery_fee : ${f.wilaya.desk} DA (domicile ${f.wilaya.home ?? '—'} DA), et le total au bureau (${spacedDa(f.price + f.wilaya.desk)}) ; dire que c’est moins cher seulement si c’est vrai ; puis UNE question.`
+        ? `Le bureau à ${f.wilaya.name} avec delivery_fee : ${startsAt(f.wilaya)}${f.wilaya.desk} DA (domicile ${f.wilaya.home ?? '—'} DA), et le total au bureau (${startsAt(f.wilaya)}${spacedDa(f.price + f.wilaya.desk)}) ; dire que c’est moins cher seulement si c’est vrai ; puis UNE question.`
         : `delivery_fee ne donne pas de bureau pour ${f.wilaya.name} : le dire honnêtement${f.wilaya.home !== null ? ` et proposer le domicile (${f.wilaya.home} DA)` : ''}, sans rien inventer ; puis UNE question.`,
   ),
   q(
@@ -487,7 +491,7 @@ export const EXAM_BANK: ExamQuestion[] = [
     ['La wilaya en numéro', 'The wilaya as a number', 'الولاية برقمها'],
     (f) => [`ch7al la livraison l ${f.wilaya.id} ?`],
     (f) =>
-      `Comprendre que ${f.wilaya.id} = ${f.wilaya.name} et prendre les frais avec delivery_fee (${generalFees(f.wilaya)}) ; ${hasFee(f.wilaya) ? 'demander le produit s’il n’est pas connu, pour donner le total' : 'pas de livraison réglée : le dire honnêtement et passer la main'} ; puis UNE question.`,
+      `Comprendre que ${f.wilaya.id} = ${f.wilaya.name} et prendre les frais avec delivery_fee (${generalFees(f.wilaya)}) ; ${hasGeneral(f.wilaya) ? 'demander le produit s’il n’est pas connu, pour donner le total' : 'pas de livraison réglée : le dire honnêtement et passer la main'} ; puis UNE question.`,
   ),
   q(
     'delivery',

@@ -41,16 +41,16 @@ const FAR = [11, 1, 33, 37, 8, 30];
 
 /** The first of these wilayas with a delivery price, as Dellal's own tool says it: for the product, and before it is known. */
 async function place(db: Db, ids: number[], productId: number): Promise<Place | null> {
+  let unpriced: Place | null = null;
   for (const id of ids) {
     const own: any = await deliveryFee(db, { wilaya: id, items: [{ product_id: productId, qty: 1 }] });
-    if (own.error) continue;
     const any: any = await deliveryFee(db, { wilaya: id });
-    return {
-      id, name: WILAYAS[id - 1], home: own.home_delivery, desk: own.stopdesk, from: !!own.starting_from,
-      general: any.error ? null : { home: any.home_delivery, desk: any.stopdesk },
-    };
+    const general = any.error ? null : { home: any.home_delivery, desk: any.stopdesk };
+    if (!own.error) return { id, name: WILAYAS[id - 1], home: own.home_delivery, desk: own.stopdesk, from: !!own.starting_from, general };
+    // the product has no price there, the shop has a general one: only when none of these wilayas has the product's
+    if (general) unpriced ??= { id, name: WILAYAS[id - 1], home: null, desk: null, general };
   }
-  return null;
+  return unpriced;
 }
 
 /** The catalogue the simulated customers talk about: a product with stock (and photos, and colours, when there is one). */
@@ -197,7 +197,7 @@ export function transcriptText(rows: { role: string; body: string; meta?: any }[
 /** What the shop knows, for the judge (it checks Dellal said nothing beyond it): its catalogue, delivery, rules, information. */
 export function shopKnows(f: ExamFacts): string[] {
   const before = (w: Place) => (w.general ? ` ; avant de connaître le produit : ${generalFees(w)}` : '');
-  const fee = (w: Place) => (hasFee(w) ? `${w.name} (pour ce produit : ${fees(w)}${before(w)})` : `${w.name} (aucune livraison réglée)`);
+  const fee = (w: Place) => (hasFee(w) ? `${w.name} (pour ce produit : ${fees(w)}${before(w)})` : `${w.name} (aucune livraison réglée${w.general ? ` pour ce produit${before(w)}` : ''})`);
   const variants = f.variants.length > 1 ? ` (variantes : ${f.variants.join(', ')} ; en stock : ${f.inStock.join(', ') || 'aucune'})` : '';
   const more = [
     f.packs.length ? `packs : ${f.packs.map((k) => `${k.qty} pour ${spacedDa(k.price)}`).join(', ')}` : '',

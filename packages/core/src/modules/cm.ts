@@ -461,7 +461,7 @@ export interface CmFacts {
   catalog: ProductInfo[];
   /** a price written in the post that its Pilotix product does not have (unconfirmedPrice) */
   postPrice?: number | null;
-  place: { wilayaId: number; wilaya: string; commune: string | null; wilayaAr: string; communeAr: string | null; home: number | null; desk: number | null; /** the lowest price: the product, or its size, decides (said « à partir de ») */ from?: boolean } | null;
+  place: { wilayaId: number; wilaya: string; commune: string | null; wilayaAr: string; communeAr: string | null; home: number | null; desk: number | null; /** the lowest price: the product, or its size, decides (said « à partir de ») */ from?: boolean; /** the price of one piece: more pieces cost more to deliver */ onePiece?: boolean } | null;
   phone: string | null;
   alreadyPrivate: boolean;
   alreadyPublic: boolean;
@@ -514,6 +514,7 @@ async function gatherFacts(ctx: Ctx, c: CommentLike): Promise<CmFacts> {
         home: fee?.home_delivery ?? null,
         desk: fee?.stopdesk ?? null,
         from: !!fee?.starting_from,
+        onePiece: !!fee?.per_quantity,
       }
     : null;
   const alreadyPrivate =
@@ -615,9 +616,9 @@ function salesMessage(f: CmFacts): string {
   const feeText = !fees
     ? ''
     : {
-        dz: `La livraison l ${where} : ${pl!.from ? 'à partir de ' : ''}${[pl!.home !== null ? `${money(pl!.home)} DA l dar` : '', pl!.desk !== null ? `${money(pl!.desk)} DA f le bureau` : ''].filter(Boolean).join(' wela ')}, w tkhallsou ki testalmou.`,
-        ar: `التوصيل لـ ${where}: ${pl!.from ? 'ابتداء من ' : ''}${[pl!.home !== null ? `${money(pl!.home)} دج للدار` : '', pl!.desk !== null ? `${money(pl!.desk)} دج في البيرو` : ''].filter(Boolean).join(' ولا ')}، والخلاص كي تستلمو.`,
-        fr: `Livraison à ${where} : ${pl!.from ? 'à partir de ' : ''}${[pl!.home !== null ? `${money(pl!.home)} DA à domicile` : '', pl!.desk !== null ? `${money(pl!.desk)} DA au bureau` : ''].filter(Boolean).join(' ou ')}, paiement à la livraison.`,
+        dz: `La livraison l ${where} : ${pl!.from ? 'à partir de ' : ''}${[pl!.home !== null ? `${money(pl!.home)} DA l dar` : '', pl!.desk !== null ? `${money(pl!.desk)} DA f le bureau` : ''].filter(Boolean).join(' wela ')}${pl!.onePiece ? ' (1 pièce)' : ''}, w tkhallsou ki testalmou.`,
+        ar: `التوصيل لـ ${where}: ${pl!.from ? 'ابتداء من ' : ''}${[pl!.home !== null ? `${money(pl!.home)} دج للدار` : '', pl!.desk !== null ? `${money(pl!.desk)} دج في البيرو` : ''].filter(Boolean).join(' ولا ')}${pl!.onePiece ? ' (حبة وحدة)' : ''}، والخلاص كي تستلمو.`,
+        fr: `Livraison à ${where} : ${pl!.from ? 'à partir de ' : ''}${[pl!.home !== null ? `${money(pl!.home)} DA à domicile` : '', pl!.desk !== null ? `${money(pl!.desk)} DA au bureau` : ''].filter(Boolean).join(' ou ')}${pl!.onePiece ? ' (pour 1 pièce)' : ''}, paiement à la livraison.`,
       }[L];
   const kinds = titles.length > 1;
   const head = {
@@ -876,7 +877,7 @@ export function cmSystem(f: CmFacts, s: CmSettings, lahja: { all: LahjaWord[]; o
       ? `- Guide de vente de ce produit (écrit par l’équipe : ce sont les vraies informations de la boutique ; dis-les avec tes mots, court ; ne promets jamais ce que « À ne jamais promettre » interdit) :\n${f.productGuide}`
       : '',
     f.place
-      ? `- Livraison pour ${f.place.commune ?? f.place.wilaya} (${f.place.wilaya}) : ${f.place.from ? 'à partir de (le prix exact dépend du produit et de sa taille : dis bien « à partir de ») : ' : ''}${f.place.home !== null ? `${f.place.home} DA à domicile` : 'pas à domicile'}, ${f.place.desk !== null ? `${f.place.desk} DA au bureau (stop desk)` : 'pas de bureau'}. Paiement à la livraison.`
+      ? `- Livraison pour ${f.place.commune ?? f.place.wilaya} (${f.place.wilaya}) : ${f.place.from ? 'à partir de (le prix exact dépend du produit et de sa taille : dis bien « à partir de ») : ' : ''}${f.place.home !== null ? `${f.place.home} DA à domicile` : 'pas à domicile'}, ${f.place.desk !== null ? `${f.place.desk} DA au bureau (stop desk)` : 'pas de bureau'}${f.place.onePiece ? ' (pour 1 pièce : dis-le, avec plus de pièces la livraison coûte plus cher)' : ''}. Paiement à la livraison.`
       : '- Livraison : la wilaya n’est pas dans le commentaire (demande-la en privé). Paiement à la livraison partout.',
     f.parent ? `- Ce commentaire répond à : « ${f.parent.slice(0, 300)} »` : '',
     s.notes.trim() ? `- Règles de la boutique pour les commentaires :\n${s.notes.trim()}` : '',

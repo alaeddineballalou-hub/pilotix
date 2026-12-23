@@ -741,40 +741,43 @@ type FeeLine = { productId: number; variantId: number | null; qty: number };
 
 /**
  * The products a delivery price is asked for, one list per price they can have: a line whose size or colour is not known
- * yet counts once for each of its sizes that can cost another delivery (its own price grid or weight). `all`: every
- * line is a product of the shop. No known product: no list.
+ * yet counts once for each of its sizes that can cost another delivery (its own price grid or weight). `missing`: a line
+ * is not a product of the shop (or the list is too long); `cut`: more prices than looked at. No known product: no list.
  */
-async function feeChoices(db: Db, raw: unknown): Promise<{ choices: FeeLine[][]; all: boolean }> {
-  const asked = (Array.isArray(raw) ? raw : []).slice(0, 20).map((i: any) => ({ productId: Number(i?.product_id) || 0, variantId: Number(i?.variant_id) || null, qty: Math.max(1, Math.min(99, Number(i?.qty) || 1)) }));
+async function feeChoices(db: Db, raw: unknown): Promise<{ choices: FeeLine[][]; missing: boolean; cut: boolean }> {
+  const given = Array.isArray(raw) ? raw : [];
+  const asked = given.slice(0, 20).map((i: any) => ({ productId: Number(i?.product_id) || 0, variantId: Number(i?.variant_id) || null, qty: Math.max(1, Math.min(99, Number(i?.qty) || 1)) }));
   const ids = [...new Set(asked.map((l) => l.productId).filter((id) => Number.isSafeInteger(id) && id > 0))];
-  if (!ids.length) return { choices: [], all: false };
+  if (!ids.length) return { choices: [], missing: true, cut: false };
   const known = new Set((await db.query('SELECT id FROM products WHERE id = ANY($1) AND active AND NOT is_service', [ids])).map((r: any) => num(r.id)));
-  const vars = await db.query('SELECT id, product_id, fee_grid, weight_kg FROM product_variants WHERE product_id = ANY($1) AND active ORDER BY id', [ids]);
+  // the lightest first: the ones kept when there are too many
+  const vars = await db.query('SELECT id, product_id, fee_grid, weight_kg FROM product_variants WHERE product_id = ANY($1) AND active ORDER BY weight_kg NULLS FIRST, id', [ids]);
   const lines = asked.filter((l) => known.has(l.productId));
-  if (!lines.length) return { choices: [], all: false };
+  if (!lines.length) return { choices: [], missing: true, cut: false };
   let choices: FeeLine[][] = [[]];
-  let all = lines.length === asked.length;
+  let cut = false;
   for (const l of lines) {
     const own = vars.filter((v: any) => num(v.product_id) === l.productId);
     const said = own.find((v: any) => num(v.id) === l.variantId);
     const kinds = said ? [said] : [...new Map(own.map((v: any) => [`${v.fee_grid ?? ''}|${v.weight_kg ?? ''}`, v])).values()];
     const next = choices.flatMap((c) => (kinds.length ? kinds.map((v: any) => num(v.id)) : [null]).map((variantId) => [...c, { ...l, variantId }]));
     // a long list of products without their sizes: some of the prices are enough to say « à partir de »
-    if (next.length > 24) all = false;
+    if (next.length > 24) cut = true;
     choices = next.slice(0, 24);
   }
-  return { choices, all };
+  return { choices, missing: lines.length < given.length, cut };
 }
 
 /**
  * What Dellal says a delivery costs (D43, the owner, 22 Dec 2026): once the products are known, the price their order will
  * have (orders.ts › customerFee: the product's own price grid, the weight); before that, or while the size that decides
- * is not known, the lowest price, said « à partir de » (`starting_from`): never a surprise at the door.
+ * is not known, the lowest price, said « à partir de » (`starting_from`): never a surprise at the door. `per_quantity`:
+ * the price is for these quantities, more pieces cost more to deliver (the weight).
  */
 export async function deliveryFee(db: Db, input: { wilaya?: string | number; commune?: string; stopdesk?: boolean; items?: unknown }) {
   const place = findPlace(String(input.wilaya ?? '')) ?? (input.commune ? findPlace(input.commune) : null);
   if (!place) return { error: 'Wilaya introuvable : demande la wilaya au client (nom ou numéro).' };
-  const { choices, all } = await feeChoices(db, input.items);
+  const { choices, missing, cut } = await feeChoices(db, input.items);
   const homes: (number | null)[] = [];
   const desks: (number | null)[] = [];
   for (const items of choices) {
@@ -788,9 +791,16 @@ export async function deliveryFee(db: Db, input: { wilaya?: string | number; com
   const lowest = (xs: (number | null)[]) => xs.reduce((m, x) => (x !== null && (m === null || x < m) ? x : m), null);
   const home = lowest(homes);
   const desk = lowest(desks);
-  const from = !all || new Set(homes).size > 1 || new Set(desks).size > 1;
+  const from = missing || cut || new Set(homes).size > 1 || new Set(desks).size > 1;
   if (home === null && desk === null) return { wilaya_id: place.wilayaId, wilaya: place.wilaya, error: 'Pas de livraison configurée pour cette wilaya : passe la main à l’équipe.' };
-  return { wilaya_id: place.wilayaId, wilaya: place.wilaya, commune: place.commune, home_delivery: home, stopdesk: desk, ...(from ? { starting_from: true } : {}), note: `Paiement à la livraison. Frais en DA. ${from ? FEE_FROM[choices.length ? 'size' : 'product'] : 'C’est le prix exact de la commande pour ces produits.'}` };
+  let more = false;
+  if (!from) {
+    const k = home === null;
+    const ten = (await customerFee(db, place.wilayaId, k, choices[0].map((l) => ({ ...l, qty: l.qty * 10 })))).fee;
+    more = ten !== null && ten > (k ? desk : home)!;
+  }
+  const exact = `C’est le prix exact de la commande pour ces produits, dans ces quantités.${more ? ' Avec plus de pièces, la livraison coûte plus cher : tant que la quantité n’est pas sûre, dis pour combien de pièces est ce prix, et rappelle l’outil si elle change.' : ''}`;
+  return { wilaya_id: place.wilayaId, wilaya: place.wilaya, commune: place.commune, home_delivery: home, stopdesk: desk, ...(from ? { starting_from: true } : {}), ...(more ? { per_quantity: true } : {}), note: `Paiement à la livraison. Frais en DA. ${from ? FEE_FROM[missing ? 'product' : 'size'] : exact}` };
 }
 
 async function customerSummary(db: Db, phone: string | null) {

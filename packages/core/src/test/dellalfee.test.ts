@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db, ServerHooks } from '../index';
 import { deliveryFee } from '../modules/dellal';
-import { fees, generalFees } from '../modules/pilotexambank';
+import { EXAM_BY_ID, fees, generalFees } from '../modules/pilotexambank';
 import { examFacts, shopKnows } from '../modules/pilotexam';
 import { getSetting, setSetting } from '../settings';
 import { EMAILS, setup } from './harness';
@@ -79,13 +79,24 @@ test('the size decides and is not known yet: the lowest price, « à partir de �
   assert.match(r.note, /demande laquelle/);
   // a size of another product is not taken for one of its own
   assert.equal((await said([{ product_id: sized.id, variant_id: own.v[0], qty: 1 }])).starting_from, true);
-  // one product of the list unknown: not a firm price
+  // one product of the list unknown, or more lines than read: not a firm price
+  assert.equal((await said([...Array.from({ length: 20 }, () => one(plain)), one(own)])).starting_from, true);
+  assert.match((await said([one(plain), { product_id: 999999, qty: 1 }])).note, /Il dépend du produit/);
   assert.equal((await said([one(plain), { product_id: 999999, qty: 1 }])).starting_from, true);
 });
 
 test('a product whose own grid has no price there: the team answers, never a price the order would not have', async () => {
   const r = await said([one(own)], 'Blida');
   assert.match(r.error, /Pas de livraison configurée/);
+});
+
+test('more pieces cost more to deliver: the price says it is for this quantity', async () => {
+  const r = await said([one(plain)]); // 1 kg: ten of them pass the 5 kg
+  assert.equal(r.per_quantity, true);
+  assert.match(r.note, /pour combien de pièces/);
+  await setSetting(db, 'weightFees', { fromKg: 5, perKg: 0 });
+  assert.equal((await said([one(plain)])).per_quantity, undefined, 'no weight price: the same for any quantity');
+  await setSetting(db, 'weightFees', { fromKg: 5, perKg: 50 });
 });
 
 /** The AI answers with a scripted list; what each tool gave it is kept. */
@@ -142,7 +153,7 @@ test('the demo seller: the product’s delivery in the answer and the recap; « 
 test('a comment: the private answer says the product’s delivery, « à partir de » while the size decides', async () => {
   const conf = await as(EMAILS.conf);
   const reply = async (body: string) => ((await call('cm.test', conf, { body })) as any).decision.privateReply as string;
-  assert.match(await reply('Khzana Test ch7al la livraison l Oran ?'), /1 500 DA/);
+  assert.match(await reply('Khzana Test ch7al la livraison l Oran ?'), /1 500 DA l dar wela 1 200 DA f le bureau \(1 pièce\)/);
   assert.match(await reply('Qiyas Test ch7al la livraison l Oran ?'), /à partir de 650 DA/);
 });
 
@@ -155,6 +166,12 @@ test('the exam expects what Dellal’s tool says: the product’s price, and the
     assert.equal(f.productId, own.id);
     assert.deepEqual([f.wilaya.id, f.wilaya.home, f.wilaya.desk, f.wilaya.from], [31, 1500, 1200, false]);
     assert.equal(fees(f.wilaya), 'domicile 1500 DA, bureau 1200 DA');
+    // no product in these questions: the general price is the right answer
+    for (const [id, w] of [['del_far', f.far], ['del_number', f.wilaya]] as const) assert.ok(EXAM_BY_ID.get(id)!.aim(f).includes(generalFees(w)), id);
+    // the size decides: never a firm total
+    const unsure = { ...f, wilaya: { ...f.wilaya, from: true } };
+    assert.match(EXAM_BY_ID.get('price_total')!.aim(unsure), /\(à partir de 6 500 DA à domicile/);
+    assert.match(EXAM_BY_ID.get('del_desk')!.aim(unsure), /delivery_fee : à partir de 1200 DA .*total au bureau \(à partir de 6 200 DA\)/);
     assert.equal(generalFees(f.wilaya), 'à partir de : domicile 650 DA, bureau 450 DA');
     assert.match(shopKnows(f)[0], /Oran \(pour ce produit : domicile 1500 DA, bureau 1200 DA ; avant de connaître le produit : à partir de : domicile 650 DA/);
   } finally {
