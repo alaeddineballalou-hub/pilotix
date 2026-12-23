@@ -47,7 +47,7 @@ SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
 yes 2>/dev/null | "$SDK/sdkmanager" --licenses >/dev/null || true
 "$SDK/sdkmanager" 'platform-tools' 'emulator' "$IMAGE" >/dev/null
 echo no | "$SDK/avdmanager" create avd -n smoke -k "$IMAGE" --device pixel_5 --force >/dev/null
-ulimit -c 0 # no core file: writing 3 GB of it kept a crashed emulator « alive » for minutes (P3-07b)
+ulimit -c 0 # no core file: while it was written, a crashed emulator still looked alive and the test said red (P3-07b)
 "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -noaudio -no-boot-anim -gpu swangle_indirect -no-snapshot -memory 3072 >"$LOG" 2>&1 &
 EMU=$!
 finish() {
