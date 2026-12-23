@@ -970,6 +970,14 @@
   "R-11f": {
    "hash": "4dd257fdc62d",
    "words": "If the app key leaks: a ready way to move phones to a new key; only with your yes"
+  },
+  "P2-09a": {
+   "hash": "c033bef0e12e",
+   "words": "Tool that lists old stock and money gaps, fixes nothing (waits for your D48 answer)"
+  },
+  "P2-09b": {
+   "hash": "a3465848b9a0",
+   "words": "The real report, run in your own chat on your PC; gaps go to your « À faire » page"
   }
  },
  "decisions": {
