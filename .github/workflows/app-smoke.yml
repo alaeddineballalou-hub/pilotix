@@ -86,13 +86,21 @@ jobs:
           for i in $(seq 1 40); do curl -fs http://localhost:3000/api/health && exit 0; sleep 1; done
           tail -40 server.log; exit 1
       - name: The app on Android's emulator
+        shell: bash # with pipefail: the test's own answer, not tee's
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo chmod 666 /dev/kvm
           sudo sysctl -q -w net.ipv4.ip_unprivileged_port_start=443
-          bash scripts/app-smoke.sh mobile/android/app/build/outputs/apk/debug/app-debug.apk "$PILOTIX_BUILD"
+          mkdir -p .staging/app-smoke
+          bash scripts/app-smoke.sh mobile/android/app/build/outputs/apk/debug/app-debug.apk "$PILOTIX_BUILD" 2>&1 | tee .staging/app-smoke/smoke.log
+      # on the run's page, without opening the log
+      - name: Where it stopped
+        if: failure()
+        run: |
+          [ -f .staging/app-smoke/smoke.log ] || exit 0
+          echo "::error title=Where the smoke test stopped::$(tail -25 .staging/app-smoke/smoke.log | sed 's/^::error:://; s/%/%25/g' | tr -d '\r' | awk '{printf "%s%%0A", $0}')"
       - name: The server's last words
         if: failure()
         run: tail -60 server.log
