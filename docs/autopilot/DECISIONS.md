@@ -707,7 +707,7 @@ The next run applies it.
   has not looked at it again. With A, it looks once more, and the tool goes on `main` only if it says yes. With B, the tool
   stays aside and the old mistakes stay as they are. Nothing changes for the shops today, A or B.
 - Options: A) one more check, then on `main` if the second AI says yes (recommended)  B) leave it aside
-- Answer:
+- Answer: A — one more check, then on `main` if the second AI says yes. 23 Dec 2026 09:41 (the owner on the Development Pilotix page)
 
 ### D49 — May Phase 3 start while the old differences wait?
 - Status: closed
