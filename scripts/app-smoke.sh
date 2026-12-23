@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Android smoke test (ledger P3-07): the real Pilotix app, unchanged, on Android's emulator, against the test server that
+# already runs on API_PORT (the demo shop) and the website in apps/web/dist. Workflow: .github/workflows/app-smoke.yml.
+#
+#   bash scripts/app-smoke.sh <the app's apk> <its build number>       (Linux with KVM and the Android SDK)
+#
+# The app opens https://pilotix.online and nothing else. Inside this throw-away emulator only, that name is this computer
+# (the emulator's hosts file) and a certificate made for this run is trusted. When the emulator does not see it so, the
+# test stops before the app is opened: it never reaches the live site.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+APK=${1:?the apk}
+export APP_BUILD=${2:?its build number}
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+T=$(mktemp -d)
+export CERT_DIR="$T" OUT_DIR="${OUT_DIR:-$PWD/.staging/app-smoke}"
+mkdir -p "$OUT_DIR" "$ANDROID_AVD_HOME"
+IMAGE='system-images;android-33;google_apis;x86_64' # Android 13: the last one that reads its trusted certificates from /system
+LOG="$OUT_DIR/emulator.log"
+
+echo "== a certificate for this run"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Pilotix smoke test' -keyout "$T/ca.key" -out "$T/ca.pem" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj '/CN=pilotix.online' -keyout "$T/site.key" -out "$T/site.csr" 2>/dev/null
+printf 'subjectAltName=DNS:pilotix.online,DNS:direct.pilotix.online\nextendedKeyUsage=serverAuth\n' > "$T/ext"
+openssl x509 -req -in "$T/site.csr" -CA "$T/ca.pem" -CAkey "$T/ca.key" -CAcreateserial -days 2 -extfile "$T/ext" -out "$T/site.pem" 2>/dev/null
+CA="$(openssl x509 -subject_hash_old -noout -in "$T/ca.pem").0"
+
+echo "== the emulator"
+SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+yes | "$SDK/sdkmanager" --licenses >/dev/null || true
+"$SDK/sdkmanager" 'platform-tools' 'emulator' "$IMAGE" >/dev/null
+echo no | "$SDK/avdmanager" create avd -n smoke -k "$IMAGE" --device pixel_5 --force >/dev/null
+"$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 >"$LOG" 2>&1 &
+trap 'adb emu kill >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
+booted() { [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+for i in $(seq 1 120); do
+  if booted; then echo "started in about $((i * 5)) s"; break; fi
+  if ! pgrep -f 'avd smoke' >/dev/null; then echo "::error::the Android emulator stopped by itself"; tail -40 "$LOG"; exit 1; fi
+  sleep 5
+done
+booted || { echo "::error::the Android emulator did not start in 10 minutes"; tail -60 "$LOG"; exit 1; }
+for i in $(seq 1 30); do adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
+
+echo "== in this emulator, pilotix.online is this computer"
+adb root >/dev/null; sleep 3; adb wait-for-device
+printf '127.0.0.1 localhost\n::1 ip6-localhost\n10.0.2.2 pilotix.online direct.pilotix.online\n' > "$T/hosts"
+adb push "$T/hosts" /data/local/tmp/hosts >/dev/null
+adb push "$T/ca.pem" "/data/local/tmp/$CA" >/dev/null
+adb shell "nsenter --mount=/proc/1/ns/mnt sh -c '
+  set -e
+  C=/system/etc/security/cacerts
+  mkdir -p /data/local/tmp/ca && cp \$C/* /data/local/tmp/ca/ && cp /data/local/tmp/$CA /data/local/tmp/ca/
+  mount -t tmpfs tmpfs \$C && cp /data/local/tmp/ca/* \$C/ && chmod 755 \$C && chmod 644 \$C/*
+  chcon u:object_r:system_file:s0 \$C \$C/* /data/local/tmp/hosts
+  chmod 644 /data/local/tmp/hosts
+  mount -o bind /data/local/tmp/hosts /system/etc/hosts'"
+for h in pilotix.online direct.pilotix.online; do
+  SEEN=$(adb shell "ping -c 1 -W 2 $h" 2>&1 | head -1 | tr -d '\r' || true)
+  case "$SEEN" in *"(10.0.2.2)"*) echo "$h → 10.0.2.2" ;; *) echo "::error::the emulator would open the real $h: stopped ($SEEN)"; exit 1 ;; esac
+done
+
+echo "== the app"
+adb install "$APK"
+node scripts/app-smoke.mjs
+
+echo "== an API of the app gone on purpose: the test must be red"
+if BREAK=/api/auth/login WAIT_MS=25000 node scripts/app-smoke.mjs > "$OUT_DIR/broken.log" 2>&1; then
+  cat "$OUT_DIR/broken.log"; echo "::error::the login API was taken away and the smoke test stayed green"; exit 1
+fi
+if ! grep -q 'not seen in 25 s: Accueil or the Confirmation list' "$OUT_DIR/broken.log"; then
+  sed 's/::error:://' "$OUT_DIR/broken.log"; echo "::error::red for another reason than the missing API"; exit 1
+fi
+echo "red, as it must be"
