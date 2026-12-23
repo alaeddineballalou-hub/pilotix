@@ -694,3 +694,30 @@ The next run applies it.
 - Options: A) after 22:00, open a Claude chat on the PC and say « push R-11f »: it rebases the branch on `main`, reruns
   the checks and pushes it (recommended)  B) keep it on its branch until the day it is needed
 - Answer:
+
+### D48 — The report of the old stock and money mistakes: one more check by the second AI?
+- Status: open
+- Holds: P2-09a, P2-09b, P2-09
+- Why it needs you: a stock or money change needs the yes of another AI model, in 3 tries at most (RUNNER §5). It said no
+  3 times, so the autopilot stops and asks you.
+- In simple words: the robot built a tool that lists every old mistake in the stock and the money, shop by shop, with a
+  correction to choose. It only reads and corrects nothing. The second AI found the lists right, but some advice was wrong,
+  and each time it was repaired. Its last objection: for an old versement with no caisse written, the report said « caisse
+  not noted », but it means « Caisse principale ». That is repaired on the branch `preview/ap-P2-09a`, but the second AI
+  has not looked at it again. With A, it looks once more, and the tool goes on `main` only if it says yes. With B, the tool
+  stays aside and the old mistakes stay as they are. Nothing changes for the shops today, A or B.
+- Options: A) one more check, then on `main` if the second AI says yes (recommended)  B) leave it aside
+- Answer:
+
+### D49 — May Phase 3 start while the old differences wait?
+- Status: open
+- Holds: P3-01 (and every task after it: P3-07, R-07, R-09, R-10, Phase 4, S-06, S-03, S-02…)
+- Why it needs you: Phase 3 starts only when Phase 2 is finished, and P2-09 (the old mistakes) will need your choices one by
+  one. No other task can start. Changing the plan's order is your choice (as for D42).
+- In simple words: the robot has finished the rest of Phase 2. What is left is the list of old mistakes, which needs you
+  and can take days. The next phase adds automatic tests that stop a bad change before it reaches the shops; it does not
+  need the old mistakes to be corrected first. With A, the robot starts it at its next run and the old mistakes wait
+  apart. With B, the robot waits until they are all decided.
+- Options: A) start Phase 3 now: « P2 done » means every P2 row done except P2-09, P2-09a and P2-09b (recommended)
+  B) wait until P2-09 is finished
+- Answer:
