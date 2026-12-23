@@ -679,3 +679,18 @@ The next run applies it.
 - Options: A) yes, I do it, and I write here « done » once the test of step 3 shows the right certificate (recommended)
   B) not now
 - Answer:
+
+### D47 — A new key for the phone app after a theft (R-11f): who puts the branch on `main`?
+- Status: open
+- Holds: R-11f
+- Why it needs you: this change touches the file that builds the phone app: putting it on `main` publishes an app to the
+  phones by itself. Ready on the branch `preview/ap-R-11f`, reviewed by another AI model.
+- In simple words: the app on the phones is signed with a key, like a stamp. If someone steals that key, they can make a
+  false Pilotix app. Today we could not change the stamp: GitHub refuses any app with another one. This change prepares
+  the way out, for that day only. Nothing is stolen today, and the key does not change now. With A, the way is ready in
+  advance: the phones see one ordinary « Nouvelle version de l'app », one tap, nothing else. With B, it stays aside, and
+  on the day of a theft it must first be brought up to date, so we lose time. On that day (A or B), each person will
+  have to remove the old app and install the new one by hand, once.
+- Options: A) after 22:00, open a Claude chat on the PC and say « push R-11f »: it rebases the branch on `main`, reruns
+  the checks and pushes it (recommended)  B) keep it on its branch until the day it is needed
+- Answer:
