@@ -89,13 +89,14 @@ export function HistoryTab({ orderId, refLabel, anchor, onClose }: { orderId: nu
   );
 }
 
-/** A button that opens the history tab of one order. */
+/** A button that opens the history tab of one order. Its name is the words written in it (« Numéro erroné »), as a person
+ *  who speaks to the screen says them; `title` comes after, or is the name of a button with only an icon. */
 export function HistoryButton({ orderId, refLabel, className, children, title }: { orderId: number; refLabel: string; className: string; children: React.ReactNode; title: string }) {
   const [el, setEl] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" ref={setEl} className={`${className} ${open ? 'on' : ''}`} aria-expanded={open} aria-label={title} title={title} onClick={(e) => (e.stopPropagation(), setOpen((v) => !v))}>
+      <button type="button" ref={setEl} className={`${className} ${open ? 'on' : ''}`} aria-expanded={open} title={title} onClick={(e) => (e.stopPropagation(), setOpen((v) => !v))}>
         {children}
       </button>
       {open && el && <HistoryTab orderId={orderId} refLabel={refLabel} anchor={el} onClose={() => setOpen(false)} />}

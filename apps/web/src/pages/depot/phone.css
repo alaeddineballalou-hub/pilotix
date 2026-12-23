@@ -98,6 +98,7 @@ html:root[data-theme="dark"] .pxd-tabs button:not(.on) b { background: rgba(255,
 .pk-var.has { background: var(--sw); }
 .pk-var.has.light { color: #fff; }
 .pk-var.has.dark { color: #1B2A47; }
+.pk-var.has.black { color: #000; }
 .pk-var.has.edge { box-shadow: inset 0 0 0 1px rgba(15, 26, 46, .2); }
 .pxd-tabs button b.late { background: var(--c-bad-ink); color: #fff; }
 /* computers: the cards side by side */

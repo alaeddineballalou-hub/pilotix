@@ -31,54 +31,25 @@ The rows of a list repeat the same problem: it is counted once per list, as in i
 
 | Page | Phone | Computer |
 |---|---:|---:|
-| Confirmation › Nouvelle commande | 1 | 0 |
-| Confirmation › Nouvelles commandes | 2 | 2 |
-| Confirmation › une commande ouverte | 2 | 3 |
+| Confirmation › Nouvelle commande | 0 | 0 |
+| Confirmation › Nouvelles commandes | 0 | 0 |
+| Confirmation › une commande ouverte | 0 | 0 |
 | Connexion | 0 | 0 |
-| Dépôt › À attribuer | 1 | 2 |
-| Dépôt › À préparer | 2 | 3 |
-| Suivi › Alertes | 1 | 2 |
-| Suivi › En cours | 0 | 2 |
+| Dépôt › À attribuer | 0 | 0 |
+| Dépôt › À préparer | 0 | 0 |
+| Suivi › Alertes | 0 | 0 |
+| Suivi › En cours | 0 | 0 |
 | Suivi › Rappel | 0 | 0 |
-| Suivi › une alerte ouverte | 2 | 4 |
+| Suivi › une alerte ouverte | 0 | 0 |
 
 | Page | Size | Rule | Where | Count |
 |---|---|---|---|---:|
-| Confirmation › Nouvelle commande | phone | `keyboard-order` | `div.modal.wide > div.modal-foot > button.btn.primary` | 1 |
-| Confirmation › Nouvelles commandes | phone | `color-contrast` | `span.cf-sc > span.cf-sc-new.cs-chip.cs-new.short > small.ltr` | 1 |
-| Confirmation › Nouvelles commandes | phone | `nested-interactive` | `div.card.px-d-m.qcard > ul.pxp-list > div.pxp-card` | 1 |
-| Confirmation › Nouvelles commandes | computer | `color-contrast` | `span.cf-sc > span.cf-sc-new.cs-chip.cs-new.short > small.ltr` | 1 |
-| Confirmation › Nouvelles commandes | computer | `label-content-name-mismatch` | `header.topbar > div.px-me > button.px-me-btn` | 1 |
-| Confirmation › une commande ouverte | phone | `color-contrast` | `span.cf-sc > span.cf-sc-new.cs-chip.cs-new.short > small.ltr` | 1 |
-| Confirmation › une commande ouverte | phone | `nested-interactive` | `div.card.px-d-m.qcard > ul.pxp-list > div.pxp-card` | 1 |
-| Confirmation › une commande ouverte | computer | `color-contrast` | `span.cf-sc > span.cf-sc-new.cs-chip.cs-new.short > small.ltr` | 1 |
-| Confirmation › une commande ouverte | computer | `label-content-name-mismatch` | `div.qd6-pn > div.qd6-meta > button.qd6-var` | 1 |
-| Confirmation › une commande ouverte | computer | `label-content-name-mismatch` | `header.topbar > div.px-me > button.px-me-btn` | 1 |
-| Dépôt › À attribuer | phone | `color-contrast` | `div.content > div.pxda-ask > button` | 1 |
-| Dépôt › À attribuer | computer | `color-contrast` | `div.content > div.pxda-ask > button` | 1 |
-| Dépôt › À attribuer | computer | `label-content-name-mismatch` | `header.topbar > div.px-me > button.px-me-btn` | 1 |
-| Dépôt › À préparer | phone | `color-contrast` | `button.pxd-top > span.pk.pxd-pn > span.dark.has.pk-var` | 1 |
-| Dépôt › À préparer | phone | `color-contrast` | `div.content > div.pxda-ask > button` | 1 |
-| Dépôt › À préparer | computer | `color-contrast` | `button.pxd-top > span.pk.pxd-pn > span.dark.has.pk-var` | 1 |
-| Dépôt › À préparer | computer | `color-contrast` | `div.content > div.pxda-ask > button` | 1 |
-| Dépôt › À préparer | computer | `label-content-name-mismatch` | `header.topbar > div.px-me > button.px-me-btn` | 1 |
-| Suivi › Alertes | phone | `label-content-name-mismatch` | `div.svc-card-m > div.svc-card-s > button.svc-zr.z-red` | 1 |
-| Suivi › Alertes | computer | `label-content-name-mismatch` | `header.topbar > div.px-me > button.px-me-btn` | 1 |
-| Suivi › Alertes | computer | `label-content-name-mismatch` | `td.svc-c-zr > span.svc-zrc > button.svc-zr.z-red` | 1 |
-| Suivi › En cours | computer | `label-content-name-mismatch` | `header.topbar > div.px-me > button.px-me-btn` | 1 |
-| Suivi › En cours | computer | `label-content-name-mismatch` | `td.svc-c-zr > span.svc-zrc > button.svc-zr.z-red` | 1 |
-| Suivi › une alerte ouverte | phone | `color-contrast` | `div.pxp-order.pxs-page > div.pxs-bar.svc-pbar.two > button.svc-reliv` | 1 |
-| Suivi › une alerte ouverte | phone | `label-content-name-mismatch` | `div.svc-card-m > div.svc-card-s > button.svc-zr.z-red` | 1 |
-| Suivi › une alerte ouverte | computer | `color-contrast` | `div.svc-panel > section.svc-pl > span.svc-pzr.z-red` | 1 |
-| Suivi › une alerte ouverte | computer | `label-content-name-mismatch` | `header.topbar > div.px-me > button.px-me-btn` | 1 |
-| Suivi › une alerte ouverte | computer | `label-content-name-mismatch` | `section.svc-pr > div.svc-ph > button.svc-hall` | 1 |
-| Suivi › une alerte ouverte | computer | `label-content-name-mismatch` | `td.svc-c-zr > span.svc-zrc > button.svc-zr.z-red` | 1 |
 
 <!-- written by scripts/a11y.mjs: end -->
 
 « Connexion » is drawn by chance among its designs: the form of every design is looked at, each kind counted as in its worst design. The
 moving pictures beside the form are left out (hidden from screen readers): the contrast of the words
-drawn in them is not checked, and design 8 has a pale one (`pxn08-chip`, seen 23 Dec 2026).
+drawn in them is not checked (design 8 had a pale one, `pxn08-chip`, fixed with the 29 problems of the first count: R-10b, 24 Dec 2026).
 
 ## What it does not see
 

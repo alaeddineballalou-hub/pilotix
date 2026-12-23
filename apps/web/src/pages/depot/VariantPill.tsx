@@ -16,8 +16,12 @@ function lum(hex: string): number {
   const lin = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
 }
-/** Black or white words on a colour: the one that reads best (WCAG contrast with white vs our ink). */
-const inkOn = (hex: string): 'dark' | 'light' => (1.05 / (lum(hex) + 0.05) >= (lum(hex) + 0.05) / 0.074 ? 'light' : 'dark');
+/** The words on a colour: white or our ink when it reads well (WCAG: 4.5 to 1), black on the colours in between (a red,
+ *  a mid grey), where neither does. */
+const inkOn = (hex: string): 'light' | 'dark' | 'black' => {
+  const l = lum(hex) + 0.05;
+  return 1.05 / l >= 4.5 ? 'light' : l / 0.0735 >= 4.5 ? 'dark' : 'black';
+};
 /** The variant in a pill of its colour (a size, or a colour we do not know: a plain pill). */
 export function VariantPill({ r }: { r: Look }) {
   const hex = r.look.color?.hex ?? null;

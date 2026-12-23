@@ -164,12 +164,13 @@ html[data-skin][data-theme] .px-paycell .chip { border-radius: 12px; }
    long ad name ends with « … » inside its own chip (orders.css) instead of being cut by the column */
 .tbl td.px-c-source .px-ocs { margin: 0; }
 /* the order form on a phone: « Créer & marquer confirmé » on its own line on top, « Fermer » and « Créer la commande »
-   side by side under it — every button's words on one line (they broke onto two lines, three in a row) */
+   side by side under it — every button's words on one line (they broke onto two lines, three in a row). The form writes
+   them in that order on a phone (OrderForm.tsx), so the Tab key follows what is drawn */
 @media (max-width: 760px) {
   html body :is(dialog.modal, .modal-wrap .modal):has(.pxo) .modal-foot:has(> .btn:nth-child(3)) { flex-wrap: wrap; row-gap: 8px; }
-  html body :is(dialog.modal, .modal-wrap .modal):has(.pxo) .modal-foot:has(> .btn:nth-child(3)) > .btn.primary:last-child { order: -1; flex: 1 1 100%; }
+  html body :is(dialog.modal, .modal-wrap .modal):has(.pxo) .modal-foot:has(> .btn:nth-child(3)) > .btn.primary:first-child { flex: 1 1 100%; }
   html body :is(dialog.modal, .modal-wrap .modal):has(.pxo) .modal-foot:has(> .btn:nth-child(3)) > .btn { white-space: nowrap; font-size: 14.5px; }
-  html body :is(dialog.modal, .modal-wrap .modal):has(.pxo) .modal-foot:has(> .btn:nth-child(3)) > .btn:first-child { flex: 0 0 auto; padding: 0 18px; }
+  html body :is(dialog.modal, .modal-wrap .modal):has(.pxo) .modal-foot:has(> .btn:nth-child(3)) > .btn:nth-child(2) { flex: 0 0 auto; padding: 0 18px; }
 }
 /* the pages bar under the lists (‹ 1 / 49 › · 20 / page · Aller à): nothing is squeezed — « 1 / 49 » stays on one line,
    the rows-per-page list shows its number; on a narrow screen the bar goes onto two lines instead */

@@ -1,7 +1,7 @@
 /* The customer's score out of 100 (ui/clientScore.tsx): one hue per level, the number in ink */
 .cs-chip { display: inline-flex; align-items: baseline; gap: 2px; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700; white-space: nowrap; flex: none; background: var(--raise); color: var(--muted); border: 1px solid var(--line); }
 .cs-chip b { font-size: 13.5px; font-weight: 900; font-variant-numeric: tabular-nums; }
-.cs-chip small { font-size: 11px; opacity: 0.75; }
+.cs-chip small { font-size: 11px; }
 .cs-chip span { margin-inline-start: 6px; }
 .cs-chip.cs-top { background: var(--ok-soft); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
 .cs-chip.cs-good { background: var(--sky-soft); color: var(--navy); border-color: color-mix(in srgb, var(--navy) 22%, transparent); }

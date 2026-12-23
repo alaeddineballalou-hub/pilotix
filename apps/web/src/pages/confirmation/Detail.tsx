@@ -1244,7 +1244,7 @@ function VariantMenu({ product, value, lines, lineIndex, disabled, onPick }: { p
   const cur = product.variants.find((v) => v.id === value);
   return (
     <>
-      <button type="button" ref={btn} className={`qd6-var ${open ? 'on' : ''}`} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={t('confirmation.d.variant')} onClick={() => setOpen((o) => !o)}>
+      <button type="button" ref={btn} className={`qd6-var ${open ? 'on' : ''}`} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={[t('confirmation.d.variant'), cur?.title].filter(Boolean).join(' : ')} onClick={() => setOpen((o) => !o)}>
         {cur?.title || '—'}
         <Icon name="chevron" />
       </button>

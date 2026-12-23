@@ -4,7 +4,7 @@ import { CANCEL_REASONS, type Order, WHY_MIN_WORDS, whyOk } from '@pilotix/share
 import { WhyBox } from './WhyBox';
 import { useQueryClient } from '@tanstack/react-query';
 import { LastCallCell } from '../../ui/LastCallCell';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DoublonFlag } from '../../ui/doublon';
 import { da, when, wilayaName } from '../../lib/format';
@@ -200,16 +200,21 @@ export function PhoneCards({ rows, empty, onOpen, pick, showAgent, rowKey, edit,
             <li key={key}>
               <div
                 className={`pxp-card${o.old ? ' is-old' : ''}${pick ? ' is-pick' : ''}${on ? ' is-on' : ''}`}
-                role={pick ? 'checkbox' : 'button'}
-                aria-checked={pick ? on : undefined}
-                tabIndex={0}
+                {...(pick ? { role: 'checkbox', 'aria-checked': on, tabIndex: 0, onKeyDown: (e: ReactKeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), tap()) } : {})}
                 onClick={tap}
-                onKeyDown={(e) => (e.key === 'Enter' || (pick && e.key === ' ')) && (e.preventDefault(), tap())}
               >
                 {pick && <span className="pxp-tick" aria-hidden="true" />}
                 <div className="pxp-main">
                   <div className="pxp-top">
-                    <b className="pxp-name">{o.customerName}</b>
+                    {/* the whole card answers a tap; for the keyboard and a screen reader the name is the button (its click goes
+                        up to the card): a card that is itself a button would hide the call button in it */}
+                    {pick ? (
+                      <b className="pxp-name">{o.customerName}</b>
+                    ) : (
+                      <button type="button" className="pxp-name pxp-open" aria-label={o.customerName ? undefined : o.ref}>
+                        {o.customerName}
+                      </button>
+                    )}
                     {o.possibleDuplicate && <DoublonFlag o={o} label={t('confirmation.dup')} />}
                     {o.deadline && <Countdown d={o.deadline} short />}
                   </div>

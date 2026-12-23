@@ -195,6 +195,7 @@
 .svc-pzr { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 800; background: #FCE7E5; }
 .svc-pzr.z-blue { background: #EEF3FB; }
 .svc-pzr.z-orange { background: #FFF0DC; }
+[data-theme='light'] .svc-pzr.z-red { color: var(--c-bad-ink); }
 .svc-pzr .bji { width: 14px; height: 14px; }
 .svc-pl .pxs-tip { margin: 0; }
 .svc-pbar { position: relative; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -204,7 +205,7 @@
 .svc-stat > .bji:last-child { transform: rotate(180deg); transition: transform .15s; }
 .svc-stat[aria-expanded='true'] > .bji:last-child { transform: none; }
 .svc-cur { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .16); font-size: 11.5px; font-weight: 700; }
-.svc-reliv { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 16px; border-radius: 12px; background: #12A150; color: #fff; font-size: 13.5px; font-weight: 800; cursor: pointer; }
+.svc-reliv { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 16px; border-radius: 12px; background: var(--c-ok-fill); color: #fff; font-size: 13.5px; font-weight: 800; cursor: pointer; }
 .svc-reliv.pc { background: var(--c-accent-grad, #F7A823); color: var(--c-on-accent, #1B2A47); }
 .svc-reliv .bji { width: 15px; height: 15px; }
 .svc-pinfo { color: var(--muted); font-size: 12px; }

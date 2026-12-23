@@ -9,6 +9,7 @@ import { da, n, when } from '../../lib/format';
 import type { OrderFormOpts } from '../../lib/modals';
 import { useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useIsPhone } from '../../lib/useMedia';
 import { useQueryClient } from '@tanstack/react-query';
 import { ErrorBox, Field, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
@@ -442,19 +443,23 @@ function Form({ data, order, original, title, onClose, onSaved, prefill }: Order
       ].filter(([, v]) => v) as [string, string][])
     : [];
 
+  // on a phone it is drawn first, on its own line (ux.css): written first too, so the Tab key follows
+  const onPhone = useIsPhone();
+  const confirmButton = canConf && (
+    <button className="btn primary" type="button" disabled={busy} onClick={() => save(true)}>
+      {isEdit ? t('orders.form.saveConfirm') : t('orders.form.createConfirm')}
+    </button>
+  );
   const footer = (
     <>
+      {onPhone && confirmButton}
       <button className="btn" type="button" onClick={onClose}>
         {t('orders.form.close')}
       </button>
       <button className={`btn${canConf ? '' : ' primary'}`} type="button" disabled={busy} onClick={() => save(false)}>
         {isEdit ? t('orders.form.save') : t('orders.form.create')}
       </button>
-      {canConf && (
-        <button className="btn primary" type="button" disabled={busy} onClick={() => save(true)}>
-          {isEdit ? t('orders.form.saveConfirm') : t('orders.form.createConfirm')}
-        </button>
-      )}
+      {!onPhone && confirmButton}
     </>
   );
 
