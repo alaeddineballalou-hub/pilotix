@@ -77,13 +77,14 @@ The rows of a list repeat the same problem: it is counted once per list, as in i
 <!-- written by scripts/a11y.mjs: end -->
 
 « Connexion » is drawn by chance among its designs: the form of every design is looked at, each kind counted as in its worst design. The
-moving pictures beside the form are left out: drawings only, hidden from screen readers.
+moving pictures beside the form are left out (hidden from screen readers): the contrast of the words
+drawn in them is not checked, and design 8 has a pale one (`pxn08-chip`, seen 23 Dec 2026).
 
 ## What it does not see
 
 - Only these pages, in the state the journeys leave them, in French, in light colours.
 - axe-core takes a `title` or a `placeholder` for a name; a real label is better. It leaves out the contrast it cannot
-  work out (a text over a picture).
+  work out (a text over a picture or a gradient).
 - The keyboard part reads the page, it does not press Tab: a window that lets the Tab key out behind it, or a focus that
   cannot be seen, is not found. An element that answers a click and holds a button of its own, or
   sits inside one, is left out.

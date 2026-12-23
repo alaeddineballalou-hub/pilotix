@@ -148,7 +148,7 @@ keys:        node scripts/keys-rehearsal.mjs   (after staging: changing JWT_SECR
 journey:     npm run test:journey  (create + confirm an order, checked in the database)
 journeys:    npm run test:journeys (the 8 critical journeys of CI, ~2 min; list and planted breakages: scripts/critical-journeys.mjs;
              a line it breaks on purpose was rewritten → node scripts/critical-journeys-test.mjs says so: point `find` at the new line)
-browser:     node scripts/browser-journeys.mjs   (5 journeys clicked in a real Chrome, phone + computer, ~20 s; needs staging --keep and
+browser:     node scripts/browser-journeys.mjs   (5 journeys clicked in a real Chrome, phone + computer, ~25 s; needs staging --keep and
              the website built for it: top of the script; --broken: each button made dead must turn red; --repeat 10;
              the accessibility problems of their pages may not go up: docs/accessibility.md, fewer → --write)
 lint:        npm run lint         (ESLint, eslint.config.mjs: unused names, floating promises, `any`; warnings only

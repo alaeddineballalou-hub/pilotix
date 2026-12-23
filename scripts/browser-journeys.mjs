@@ -6,7 +6,7 @@
 //
 //   bash scripts/staging-local.sh --keep                the demo shop, server on :3100
 //   (cd apps/web && MSYS_NO_PATHCONV=1 VITE_API_URL=http://pilotix.localhost:3200 VITE_BASE=/ VITE_DEMO=0 npx vite build --outDir ../../.staging/web)
-//   node scripts/browser-journeys.mjs                   the 5 journeys × 2 sizes, about 15 s
+//   node scripts/browser-journeys.mjs                   the 5 journeys × 2 sizes, about 25 s
 //   node scripts/browser-journeys.mjs --repeat 10       10 times in a row, stops at the first red one (more than about 15 in
 //                                                       10 minutes meets the server's own limit per person: 429)
 //   node scripts/browser-journeys.mjs --broken          each journey's button made dead: every journey must turn red
