@@ -24,7 +24,7 @@ const yml = readFileSync(join(ROOT, '.github', 'workflows', 'build.yml'), 'utf8'
 const job = yml.match(/\n {2}journeys:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n|$)/)?.[1] ?? '';
 check(/^ +run: node scripts\/critical-journeys\.mjs$/m.test(job), 'build.yml: the job « journeys » runs all the journeys', job);
 check(/^ +run: node scripts\/critical-journeys-test\.mjs$/m.test(job), 'build.yml: the job « journeys » runs this test', job);
-check(!/continue-on-error|^ +if:/m.test(job), 'build.yml: the job « journeys » is never skipped and never forgiven', job);
+check(!/continue-on-error|^ *(- +)?(if|needs):/m.test(job), 'build.yml: the job « journeys » is never skipped and never forgiven', job);
 const deploy = readFileSync(join(ROOT, '.github', 'workflows', 'deploy.yml'), 'utf8');
 check(/--workflow build\.yml/.test(deploy) && /"\$CI" != "completed success"/.test(deploy), 'deploy.yml: the night update needs Pilotix CI green');
 
@@ -41,7 +41,10 @@ const broken = (j) =>
     p.stderr.on('data', (d) => (out += d));
     p.on('close', (code) => ok({ code, out }));
   });
-const queue = [...JOURNEYS];
+const road = JOURNEYS.find((j) => j.id === 'whole-road');
+const LATE = 'crashes after the answer';
+// the last one: every check of the journey passes, then the code crashes (found by the review of P3-01)
+const queue = [...JOURNEYS, { ...road, broken: { ...road.broken, put: `setTimeout(() => { throw new Error('${LATE}'); }, 0); ${road.broken.find}` }, says: LATE }];
 await Promise.all(
   Array.from({ length: Math.min(4, availableParallelism()) }, async () => {
     for (let j = queue.shift(); j; j = queue.shift()) {

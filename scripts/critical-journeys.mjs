@@ -101,27 +101,37 @@ export const JOURNEYS = [
 /** Runs these journeys; for each: null when every one of its tests ran and passed, else why not. */
 export async function runJourneys(list) {
   const seen = new Map(); // « file › test name » → 'pass', or why it did not
-  const orphans = new Map(); // a file that broke outside its tests
+  const broke = new Map(); // a file that broke outside its tests (a hook, a crash after the answer…): all its journeys are red
   const files = [...new Set(list.map((j) => join(TESTS, `${j.file}.test.js`)))];
   for (const f of files) if (!existsSync(f)) throw new Error(`${f} does not exist: build @pilotix/shared and @pilotix/core first, or the journey's file is gone`);
   const names = list.flatMap((j) => j.tests).map((t) => new RegExp(`^${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
   const stream = run({ files, testNamePatterns: names, concurrency: Math.min(4, availableParallelism()) });
   const at = (d) => `${resolve(d.file ?? '')} › ${d.name}`;
-  stream.on('test:pass', (d) => seen.set(at(d), d.skip !== undefined ? 'skipped' : d.todo !== undefined ? 'marked « todo »' : 'pass'));
+  const ours = new Set(list.flatMap((j) => j.tests.map((t) => `${resolve(TESTS, `${j.file}.test.js`)} › ${t}`)));
+  const note = (d, result) => {
+    const key = at(d);
+    // a test's worst result counts (two tests of one name); anything else that goes wrong in the file breaks the file
+    if (d.nesting === 0 && ours.has(key)) seen.set(key, seen.has(key) && seen.get(key) !== 'pass' ? seen.get(key) : result);
+    else if (result !== 'pass' && !(d.nesting === 0 && d.skip !== undefined)) broke.set(resolve(d.file ?? ''), `${d.name}: ${result}`);
+  };
+  stream.on('test:pass', (d) => note(d, d.skip !== undefined ? 'skipped' : d.todo !== undefined ? 'marked « todo »' : 'pass'));
   stream.on('test:fail', (d) => {
     const e = d.details?.error;
-    const why = String(e?.cause?.stack ?? e?.cause ?? e?.stack ?? e ?? 'failed');
-    seen.set(at(d), d.todo !== undefined ? `marked « todo »: ${why}` : why);
-    if (d.file) orphans.set(resolve(d.file), why);
+    note(d, String(e?.cause?.stack ?? e?.cause ?? e?.stack ?? e ?? 'failed'));
   });
+  // node says what crashed outside a test in a diagnostic line, not in the failure itself
+  const said = [];
+  stream.on('test:diagnostic', (d) => /error/i.test(d.message) && said.push(d.message));
   stream.resume();
   await new Promise((ok, ko) => stream.on('end', ok).on('error', ko));
   return list.map((j) => {
     const f = resolve(TESTS, `${j.file}.test.js`);
     const bad = j.tests.flatMap((t) => {
       const r = seen.get(`${f} › ${t}`);
-      return r === 'pass' ? [] : [`« ${t} »: ${r ?? `did not run (renamed, removed, or its file broke)${orphans.has(f) ? `\n${orphans.get(f)}` : ''}`}`];
+      return r === 'pass' ? [] : [`« ${t} »: ${r ?? 'did not run (renamed, removed, or its file broke)'}`];
     });
+    if (broke.has(f)) bad.push([`its file broke outside this test: ${broke.get(f)}`, ...said].join('\n'));
+    if (broke.has('') || broke.has(resolve(''))) bad.push(`something broke outside every file: ${broke.get('') ?? broke.get(resolve(''))}`);
     return { id: j.id, title: j.title, why: bad.length ? bad.join('\n') : null };
   });
 }
