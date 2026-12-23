@@ -693,7 +693,7 @@ The next run applies it.
   have to remove the old app and install the new one by hand, once.
 - Options: A) after 22:00, open a Claude chat on the PC and say « push R-11f »: it rebases the branch on `main`, reruns
   the checks and pushes it (recommended)  B) keep it on its branch until the day it is needed
-- Answer:
+- Answer: A — after 22:00, open a Claude chat on the PC and say « push R-11f »: it rebases the branch on `main`, reruns the checks and pushes it. 23 Dec 2026 09:41 (the owner on the Development Pilotix page)
 
 ### D48 — The report of the old stock and money mistakes: one more check by the second AI?
 - Status: open
