@@ -56,7 +56,7 @@ finish() {
   if [ "$code" != 0 ]; then for i in $(seq 1 10); do kill -0 "$EMU" 2>/dev/null || break; sleep 1; done; fi
   if [ "$code" != 0 ] && ! kill -0 "$EMU" 2>/dev/null; then echo "the emulator is dead"; tail -5 "$LOG"; code=$CRASHED; fi
   # the phone's own log, kept with the run's files: why the app did not answer
-  if [ "$code" != 0 ] && [ "$code" != "$CRASHED" ]; then 
+  if [ "$code" != 0 ] && [ "$code" != "$CRASHED" ]; then
     timeout 30 adb logcat -b all -d > "$OUT_DIR/logcat.txt" 2>/dev/null || true
     # and on the run's page: when the app started, and what ended it (P3-07c)
     grep -aE 'am_(proc_start|proc_died|kill|crash|anr).*com\.pilotix\.app|FATAL EXCEPTION|Fatal signal' "$OUT_DIR/logcat.txt" | cut -c1-220 | tail -10 || true
