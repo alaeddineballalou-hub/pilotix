@@ -17,7 +17,9 @@ command -v cygpath >/dev/null && ENVF=$(cygpath -m "$ENVF")
 printf 'POSTGRES_PASSWORD=ci\nJWT_SECRET=workerbox-%s\nDOMAIN=pilotix.invalid\nWAL_HOST_DIR=/tmp/pilotix-wbox-wal\n' "$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')wboxwboxwboxwbox" > "$DIR/ci.env"
 C="docker compose -p $P -f deploy/docker-compose.yml --env-file $ENVF"
 failed=0
-check() { if [ "$1" = 0 ]; then echo "✓ $2"; else echo "✗ $2"; failed=1; fi; }
+# (a failed check shows on GitHub's page too: the job's log needs a login)
+check() { if [ "$1" = 0 ]; then echo "✓ $2"; else echo "✗ $2"; failed=1; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error title=Worker box::$2"; fi; }
+trap 'echo "✗ stopped at line $LINENO"; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error title=Worker box::stopped at line $LINENO"' ERR
 end() { [ "$failed" = 0 ] || { $C logs --no-color --tail 40 server worker || true; }; $C down -v --remove-orphans >/dev/null 2>&1 || true; rm -rf "$DIR" deploy/docker-compose.wbox-old.yml; }
 trap end EXIT
 HEALTH="fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
