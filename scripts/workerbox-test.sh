@@ -38,7 +38,10 @@ check "$(is says worker 'The worker waits for the site')" "the worker waited for
 a=$(first server 'Server ready'); b=$(first worker 'Worker ready')
 check "$([ -n "$a" ] && [ -n "$b" ] && [[ "$a" < "$b" ]] && echo 0 || echo 1)" "the worker started after the site ($a, $b)"
 check "$(is says server 'no job runs here')" "the server runs no job"
-check "$([ -z "$($C port worker 3000 2>/dev/null | grep -v '^:0$')" ] && echo 0 || echo 1)" "the worker opens no port"
+# (asked of Docker itself: « docker compose port » words « none » differently from one version to the next)
+open_ports() { docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{$p}} {{end}}{{end}}{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' "$1"; }
+w=$($C ps -q worker)
+check "$([ -n "$w" ] && [ -z "$(open_ports "$w" | tr -d ' ')" ] && echo 0 || echo 1)" "the worker opens no port"
 sleep 2
 ran() { [ -n "$($C exec -T redis redis-cli get pilotix:doctor:worker | grep -o '"runs":[1-9]' | head -1)" ]; }
 check "$(is wait_for ran)" "jobs run in the worker (its Doctor copy)"
