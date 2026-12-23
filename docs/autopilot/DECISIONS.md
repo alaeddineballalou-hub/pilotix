@@ -736,3 +736,17 @@ The next run applies it.
 - Options: A) only the list, no advice, then one check by the second AI (recommended)  B) repair the advice and check again
   C) leave it aside
 - Answer:
+
+### D51 — May the next tasks start before Node 22 is on your PC?
+- Status: open
+- Holds: S-06, S-03, S-02, R-03, R-04, R-05 (and every task after them)
+- Why it needs you: the next tasks start only when Phase 3 is finished. One piece of it is left, P3-04b (Node 22 on this
+  PC, your D40 answer), and only you can install it. Changing the plan's order is your choice (as for D42 and D49).
+- In simple words: the robot has finished the rest of Phase 3. What is left is a program to install on your PC, three lines
+  to paste (see D40). The next tasks make Pilotix faster: the slow searches, the grey boxes while a page loads, the big
+  lists. They do not need that program: GitHub already checks everything with the right version before anything goes live.
+  With A, the robot starts them at its next run, and you install the program when you want. With B, the robot waits until
+  it is installed, and does nothing else until then.
+- Options: A) start now: « P3 done » means every P3 row done except P3-04 and P3-04b (recommended)  B) wait until Node 22 is
+  on the PC
+- Answer:
