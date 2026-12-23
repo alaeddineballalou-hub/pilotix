@@ -50,6 +50,7 @@ export * from './platform';
 export { landingCommunes, mobileOf } from './modules/landing';
 export { findBySku } from './modules/catalog';
 export { reconcileFrom, reconcileItem, reconcileShop, type ReconcileReport } from './modules/reconcile';
+export { reconcileMarkdown, reconcileTotals } from './modules/reconcilereport';
 export { HD_MIN_WIDTH, READY_CHECKS, readinessOf, syncReadiness, type ReadyCheck } from './modules/readiness';
 export { photoPageHtml } from './modules/photoshare';
 export { fromLibrary, linkTypeOf, NICHE_OTHER, pricesIn, SPY_SORTS } from './modules/spy';

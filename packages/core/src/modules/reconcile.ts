@@ -39,6 +39,8 @@ export interface ReconcileFinding {
   gap: number;
   /** the first ones: order refs, « n° 12 [its first orders] » for a versement, the product with its two numbers for a stock */
   refs: string[];
+  /** every one of them with its own gap: only when asked (`full`, the report of the old differences, P2-09) */
+  items?: { label: string; gap: number }[];
 }
 export interface ReconcileMonth {
   month: string;
@@ -57,8 +59,8 @@ const monthOf = (col: string) => `to_char(${col} AT TIME ZONE 'Africa/Algiers', 
 /** The first day (Algiers) of the oldest month looked at; $1 = now, $2 = months. */
 const SINCE = `(date_trunc('month', $1::timestamptz AT TIME ZONE 'Africa/Algiers') - make_interval(months => $2::int - 1)) AT TIME ZONE 'Africa/Algiers'`;
 
-/** Rows of one check → one finding per month. */
-function byMonth(check: ReconcileCheck, rows: { month: string | null; label: string; gap: number }[]): ReconcileFinding[] {
+/** Rows of one check → one finding per month (`full`: every row kept). */
+function byMonthOf(full: boolean, check: ReconcileCheck, rows: { month: string | null; label: string; gap: number }[]): ReconcileFinding[] {
   const out = new Map<string | null, ReconcileFinding>();
   for (const r of rows) {
     let f = out.get(r.month);
@@ -66,12 +68,18 @@ function byMonth(check: ReconcileCheck, rows: { month: string | null; label: str
     f.n++;
     f.gap += Math.abs(r.gap);
     if (f.refs.length < REFS) f.refs.push(r.label);
+    if (full) (f.items ??= []).push({ label: r.label, gap: r.gap });
   }
   return [...out.values()];
 }
 
-/** One shop's stock and money compared. Each comparison is one statement, so it sees one moment of the shop. */
-export async function reconcileShop(db: Db, o: { now?: number; months?: number } = {}): Promise<ShopReconcile> {
+/**
+ * One shop's stock and money compared. Each comparison is one statement, so it sees one moment of the shop.
+ * `full`: every difference named, not only the first ones (never at night: the report of P2-09, on a restored copy).
+ */
+export async function reconcileShop(db: Db, o: { now?: number; months?: number; full?: boolean } = {}): Promise<ShopReconcile> {
+  const full = o.full === true;
+  const byMonth = (check: ReconcileCheck, rows: { month: string | null; label: string; gap: number }[]) => byMonthOf(full, check, rows);
   const p = [new Date(o.now ?? Date.now()).toISOString(), o.months ?? RECONCILE_MONTHS];
   return db.tx(async (tx) => {
     // the database itself refuses any write in this transaction
@@ -90,7 +98,7 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number }
         ORDER BY abs(d.qty - d.mqty) + abs(d.broken - d.mbroken) DESC, d.variant_id, d.warehouse_id`,
     );
     // the ones named (the biggest): the orders that left with this product and no movement of it, a likely cause
-    for (const r of stock.slice(0, REFS) as any[])
+    for (const r of (full ? stock : stock.slice(0, REFS)) as any[])
       r.orders = (
         await tx.query(
           `SELECT DISTINCT o.ref, o.shipped_at, o.id FROM order_items i JOIN orders o ON o.id = i.order_id
@@ -248,7 +256,7 @@ export function reconcileFrom(x: unknown): ReconcileReport | null {
 }
 
 /** (French, like the control room's other labels: watchers.ts › DATA_LABEL) */
-const LABEL: Record<ReconcileCheck, string> = {
+export const RECONCILE_LABEL: Record<ReconcileCheck, string> = {
   stock: 'stock différent de ses mouvements',
   lots: 'lots plus grands que le stock',
   shipped: 'colis partis sans la bonne sortie de stock',
@@ -260,7 +268,7 @@ const LABEL: Record<ReconcileCheck, string> = {
   versement: 'versements différents de leurs commandes',
   transfer: 'transferts entre caisses déséquilibrés',
 };
-const MONEY: ReconcileCheck[] = ['nowhere', 'twice', 'notDelivered', 'versement', 'transfer'];
+export const RECONCILE_MONEY: ReconcileCheck[] = ['nowhere', 'twice', 'notDelivered', 'versement', 'transfer'];
 /** a night missed: the report is told as old after this */
 export const RECONCILE_STALE_MS = 50 * 3_600_000;
 
@@ -275,9 +283,9 @@ export function reconcileItem(r: ReconcileReport | null, now: number): DoctorIte
     ...[...r.findings]
       .sort((a, b) => (b.month ?? '9999').localeCompare(a.month ?? '9999') || b.gap - a.gap)
       .map((f) => ({
-        label: `${f.shop} · ${f.month ? `${f.month.slice(5)}/${f.month.slice(0, 4)} · ` : ''}${LABEL[f.check]} (${f.n}) : ${f.refs.join(', ')}${f.n > f.refs.length ? '…' : ''}`,
+        label: `${f.shop} · ${f.month ? `${f.month.slice(5)}/${f.month.slice(0, 4)} · ` : ''}${RECONCILE_LABEL[f.check]} (${f.n}) : ${f.refs.join(', ')}${f.n > f.refs.length ? '…' : ''}`,
         n: f.gap,
-        unit: MONEY.includes(f.check) ? ('da' as const) : ('n' as const),
+        unit: RECONCILE_MONEY.includes(f.check) ? ('da' as const) : ('n' as const),
       })),
   ];
   if (now - r.at > RECONCILE_STALE_MS) return { id: 'reconcileOld', level: 'warn', area: 'data', params: { hours: Math.round((now - r.at) / 3_600_000) }, ...(list.length ? { list: list.slice(0, LINES) } : {}) };

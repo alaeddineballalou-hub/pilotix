@@ -5,6 +5,7 @@ import { before, test } from 'node:test';
 import { call, Ctx, Db, migrate, migrateAll, pgliteTenancy, seedBase } from '../index';
 import { num } from '../db';
 import { RECONCILE_STALE_MS, reconcileFrom, reconcileItem, reconcileShop, type ReconcileCheck } from '../modules/reconcile';
+import { RECONCILE_PROPOSAL, reconcileMarkdown, reconcileTotals } from '../modules/reconcilereport';
 import { provisionShop } from '../platform/shops';
 import { EMAILS, setup } from './harness';
 
@@ -197,6 +198,39 @@ test('money: in no versement, counted twice, not delivered any more, a versement
   await db.query(`UPDATE cash_moves SET cancelled_at = now() WHERE kind = 'transfer' AND amount > 0 AND cancelled_at IS NULL`);
   assert.deepEqual((await all()).map((f) => [f.check, f.gap]), [['transfer', 1000]]);
   await db.query(`UPDATE cash_moves SET cancelled_at = now() WHERE kind = 'transfer'`);
+});
+
+test('the full report (P2-09): every difference named with its own gap, the night keeps its first five', async () => {
+  const ids: number[] = [];
+  for (let k = 0; k < 7; k++) ids.push(await parcel('delivered', 1));
+  const h = await receive(ids);
+  await db.query('UPDATE cash_handovers SET cancelled_at = now() WHERE id = $1', [h]);
+  await db.query('UPDATE stock SET qty = qty + 4 WHERE variant_id = $1 AND warehouse_id = $2', [prod.vid, prod.wh]);
+  const orders = await Promise.all(ids.map(order));
+
+  const night = await reconcileShop(db);
+  assert.ok(night.findings.every((f) => f.items === undefined && f.refs.length <= 5), 'the night’s result is not longer than before');
+  const r = await reconcileShop(db, { full: true });
+  assert.deepEqual(r.findings.map(({ items, ...f }) => f), night.findings, 'the same differences');
+  const nowhere = r.findings.find((f) => f.check === 'nowhere')!;
+  assert.deepEqual(new Map(nowhere.items!.map((i) => [i.label, i.gap])), new Map(orders.map((o) => [o.ref, num(o.total)])));
+  assert.equal(nowhere.items!.reduce((n, i) => n + i.gap, 0), nowhere.gap);
+  assert.deepEqual(reconcileTotals(r.findings), { n: 8, pieces: 4, da: nowhere.gap });
+
+  const md = reconcileMarkdown('Maison | Sara', r, { at: '2026-12-23 05:00', source: 'Copie' });
+  assert.match(md, /^# Maison \\\| Sara : /, 'a name cannot break the table');
+  assert.match(md, /rien n’a été corrigé/);
+  for (const o of orders) assert.equal(md.split('\n').filter((l) => l.includes(`| ${o.ref} |`)).length, 1, o.ref);
+  assert.ok(md.includes(RECONCILE_PROPOSAL.nowhere) && md.includes(RECONCILE_PROPOSAL.stock) && !md.includes(RECONCILE_PROPOSAL.twice), 'a proposal for what was found, only');
+  // private, but still: no customer in it
+  for (const o of orders) assert.ok(!md.includes(o.phone) && !md.includes(o.customer_name));
+  assert.throws(() => reconcileMarkdown('x', night, { at: '', source: '' }), /not complete/, 'a shortened result never passes for the full one');
+
+  await db.query('UPDATE cash_handovers SET cancelled_at = NULL WHERE id = $1', [h]);
+  await db.query('UPDATE stock SET qty = qty - 4 WHERE variant_id = $1 AND warehouse_id = $2', [prod.vid, prod.wh]);
+  const none = await reconcileShop(db, { full: true });
+  assert.deepEqual(none.findings, []);
+  assert.match(reconcileMarkdown('Sara', none, { at: '', source: '' }), /Aucun écart/);
 });
 
 test('months are Algiers months, and only the last ones are looked at', async () => {

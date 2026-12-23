@@ -36,6 +36,14 @@ return fees are inside that amount; a shop that is locked (unpaid) or archived; 
 real content written by « Recommander », an SAV exchange or a swap in its history, for its own pieces only (its product's total
 is still compared).
 
+**The old differences, all of them (P2-09).** The Doctor names the first ones of the last 12 months. The full report, every
+month and every order, with a correction *proposed* for each kind, is made on a restored copy on the owner's PC, never on
+the server: `bash scripts/restore-rehearsal.sh <backup>`, then `npm run reconcile:report -w @pilotix/server`, then
+`bash scripts/restore-rehearsal.sh --drop`. One file per shop in `.staging/reconcile/` (ignored by git: a shop's stock and
+money never go in this public repo), locked and archived shops too. The address is fixed in the code (this PC's staging
+PostgreSQL) and the database refuses any write. It corrects nothing: each correction is the owner's decision, then a dated
+entry beside the originals (AGENTS.md §8). Try it on made-up data: `-- --staging` after `scripts/staging-local.sh`.
+
 ## Tested on staging (2 Dec 2026)
 
 `scripts/alerts-test.mjs` on local staging (`scripts/staging-local.sh --keep`, demo shop, mails to the test mailbox):
