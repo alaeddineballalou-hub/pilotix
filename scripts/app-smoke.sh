@@ -64,8 +64,14 @@ EOF
 adb push "$T/road.sh" /data/local/tmp/road.sh >/dev/null
 # in the first process's view of the files, the one every app starts from
 adb shell nsenter -t 1 -m sh /data/local/tmp/road.sh
+# the network comes up a little after the start; any other address than 10.0.2.2 stops the test at once
 for h in pilotix.online direct.pilotix.online; do
-  SEEN=$(adb shell "ping -c 1 -W 2 $h" 2>&1 | head -1 | tr -d '\r' || true)
+  SEEN=''
+  for i in $(seq 1 45); do
+    SEEN=$(adb shell "ping -c 1 -W 2 $h" 2>&1 | head -1 | tr -d '\r' || true)
+    case "$SEEN" in PING*) break ;; esac
+    sleep 2
+  done
   case "$SEEN" in *"(10.0.2.2)"*) echo "$h → 10.0.2.2" ;; *) echo "::error::the emulator would open the real $h: stopped ($SEEN)"; exit 1 ;; esac
 done
 
