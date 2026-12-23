@@ -3,6 +3,7 @@
 // No customer goes to Meta before the owner turns one on; the phones are hashed on the server (SHA-256) before they
 // leave. Two more lists are Meta's own (« events »): the browsers behind fake orders and competitors, which Meta fills
 // from the landing pages' events. Nothing is uploaded for them, so they are on unless the owner turns them off.
+// « Acheteurs par produit »: who received a product is left out of that product's ads only, and its own lookalike.
 // « Pubs faites à la main »: an ad set made in Meta's Ads Manager gets the lists from Pilotix while it is new.
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +12,7 @@ import { useAction, useRpc } from '../../../lib/query';
 import { ErrorBox, Icon, Loading } from '../../../ui/kit';
 import { adStatusLabel } from '../adStatus';
 import { metaText } from '../metaText';
+import { SearchBox } from '../../ai/agent';
 
 const ICON: Record<string, string> = { returners: 'undo', fake: 'ban', fakeorder: 'shield', competitor: 'eye', buyers: 'checkcircle', lookalike: 'users' };
 
@@ -74,6 +76,7 @@ export function Audiences() {
           </article>
         ))}
       </div>
+      <ProductsCard />
       <HandCard />
       <p className="note pa-privacy">
         <Icon name="info" /> {t('pilotads.aud.where')}
@@ -82,6 +85,78 @@ export function Audiences() {
         <Icon name="lock" /> {t('pilotads.aud.privacy')}
       </p>
     </div>
+  );
+}
+
+/** how many products show before « Voir tout » */
+const PRODUCTS_SHOWN = 6;
+
+/**
+ * « Acheteurs par produit »: two switches a product. Its buyers left out of its own ads (they still see the others'),
+ * and new people who look like them. Under `min` buyers Meta makes no lookalike: the row says how many are missing.
+ */
+function ProductsCard() {
+  const { t } = useTranslation();
+  const q = useRpc('ads.aud.products', {});
+  const save = useAction('ads.aud.saveProduct', { success: t('pilotads.aud.saved') });
+  const [all, setAll] = useState(false);
+  const [search, setSearch] = useState('');
+  if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
+  const d = q.data;
+  if (!d) return <Loading />;
+  const s = search.trim().toLowerCase();
+  const found = s ? d.list.filter((p) => p.name.toLowerCase().includes(s)) : d.list;
+  const shown = all || s ? found : found.slice(0, PRODUCTS_SHOWN);
+  return (
+    <section className="card pa-hand pa-byprod" aria-labelledby="pa-byprod-title">
+      <header>
+        <span className="pa-aud-ico">
+          <Icon name="package" />
+        </span>
+        <div>
+          <h3 id="pa-byprod-title">{t('pilotads.aud.byProduct.title')}</h3>
+          <p>{t('pilotads.aud.byProduct.sub')}</p>
+        </div>
+      </header>
+      {d.list.length > PRODUCTS_SHOWN && <SearchBox value={search} onChange={setSearch} placeholder={t('pilotads.aud.byProduct.search')} />}
+      {!found.length && <p className="pa-hand-off">{t(s ? 'pilotads.aud.byProduct.notFound' : 'pilotads.aud.byProduct.none')}</p>}
+      <ul className="pa-byprod-list">
+        {shown.map((p) => (
+          <li key={p.id}>
+            <span className="pa-prod-pic">{p.photo ? <img src={p.photo} alt="" /> : <Icon name="package" />}</span>
+            <span className="pa-hand-name">
+              <b>{p.name}</b>
+              <small>{t('pilotads.aud.byProduct.count', { count: p.buyers, n: n(p.buyers) })}</small>
+            </span>
+            {(['buyers', 'lookalike'] as const).map((kind) => {
+              const a = kind === 'buyers' ? p.leaveOut : p.lookalike;
+              const label = t(`pilotads.aud.byProduct.${kind}`);
+              const few = kind === 'lookalike' && p.buyers < d.min;
+              return (
+                <div key={kind} className="pa-byprod-opt">
+                  <label className="pa-switch" title={d.owner ? '' : t('pilotads.pilot.ownerOnly')}>
+                    <input type="checkbox" role="switch" checked={a.on} disabled={!d.owner || save.isPending} onChange={(e) => save.mutate({ productId: p.id, kind, on: e.target.checked })} aria-label={`${label} · ${p.name}`} />
+                    <i aria-hidden />
+                  </label>
+                  <span>
+                    <b>{label}</b>
+                    {a.on && !(few && a.status === 'small') && <span className={`pa-aud-st s-${a.status}`}>{t(`pilotads.aud.st.${a.status}`, { defaultValue: a.status })}</span>}
+                    {few && a.status !== 'ready' && <small>{t('pilotads.aud.byProduct.few', { n: n(d.min - p.buyers) })} {a.on && t(d.allOn ? 'pilotads.aud.byProduct.useAll' : 'pilotads.aud.byProduct.allOff')}</small>}
+                    {a.error && <small className="pa-err">{metaText(t, a.error)}</small>}
+                  </span>
+                </div>
+              );
+            })}
+          </li>
+        ))}
+      </ul>
+      {!s && found.length > PRODUCTS_SHOWN && (
+        <button type="button" className="btn small ghost pa-hand-more" onClick={() => setAll(!all)}>
+          {all ? t('pilotads.hand.less') : t('pilotads.hand.more', { n: n(found.length - PRODUCTS_SHOWN) })}
+        </button>
+      )}
+      <p className="pa-hand-hint">{t('pilotads.aud.byProduct.note')}</p>
+    </section>
   );
 }
 

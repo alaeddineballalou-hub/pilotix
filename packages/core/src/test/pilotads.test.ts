@@ -21,6 +21,8 @@ let db: Db;
 let as: (email: string, server?: Ctx['server']) => Promise<Ctx>;
 before(async () => {
   ({ db, as } = await setup(220));
+  // the demo's own lists per product are productaudiences.test's subject
+  await db.query(`DELETE FROM ad_product_audiences`);
 });
 const owner = () => as(EMAILS.vendeur);
 const mk = () => as(EMAILS.marketer);

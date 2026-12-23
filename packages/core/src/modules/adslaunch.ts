@@ -14,7 +14,7 @@ import { bad, Ctx, forbidden, notFound, proc, publicApi, withActionLock } from '
 import { getSetting } from '../settings';
 import { getRaw, setRaw } from './admin';
 import { addDays, fxTable, isOwner, moneyOf, ordersOf, visibleAdsets } from './ads';
-import { audienceIds, ensureEventAudiences, pilotSettings, wilayaRates, type AccountHealth } from './adsmgr';
+import { audienceIds, ensureEventAudiences, pilotSettings, productAudiencesOn, wilayaRates, type AccountHealth } from './adsmgr';
 import { B64, mediaOf, mediaView, PLAN_LIMITS, VIDEO_CHUNK, VIDEO_TYPES, type MediaRow } from './cmplan';
 import { aiKeyed, dellalSettings, PILOT_CHEAP_MODEL, pilotOn, type AiResponse } from './dellal';
 import { fieldOf } from './leads';
@@ -273,6 +273,8 @@ async function options(ctx: Ctx, contentId: string | null = null) {
     posts,
     wilayas,
     audiences: aud.list,
+    /** the products with a list of their own on (Audiences › « Acheteurs par produit ») */
+    productAudiences: await productAudiencesOn(ctx.db, products.map((p) => p.id)),
     guard: s.guard,
     /** Pilote auto's « Arrêter les pertes »: the launch window promises only what it does (auto, suggest or off) */
     stopRule: s.rules.stop,
@@ -590,7 +592,7 @@ async function inputOf(
   const lm: LaunchMedia[] = media.map((m, n) => ({ kind: m.kind, mediaId: m.id, url: m.kind === 'video' ? (videoAddress(ctx, m) ?? null) : null, name: `${m.kind === 'video' ? 'Vidéo' : 'Photo'} ${n + 1}` }));
   const pixelId = spec.pixelId ?? target?.landing?.pixelId ?? (await pixelsOf(ctx))[0]?.id ?? null;
   const phone = spec.phone ? (normalizePhone(spec.phone) ? `+213${normalizePhone(spec.phone)!.slice(1)}` : spec.phone) : null;
-  const aud = spec.useAudiences ? await audienceIds(ctx.db) : { exclude: [], include: [] };
+  const aud = spec.useAudiences ? await audienceIds(ctx.db, spec.productId) : { exclude: [], include: [] };
   const input: LaunchInput = {
     goal: spec.goal,
     name: spec.name,
@@ -715,7 +717,7 @@ async function go(ctx: Ctx, id: number, approved = false) {
       // this launch already leaves them out. Only here: the check above (« ads.launch.check ») sends nothing to Meta.
       if (spec.useAudiences && ctx.server) {
         await ensureEventAudiences(ctx);
-        const aud = await audienceIds(ctx.db);
+        const aud = await audienceIds(ctx.db, spec.productId);
         input.excludeAudiences = aud.exclude;
         input.includeAudiences = aud.include;
       }

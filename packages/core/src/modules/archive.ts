@@ -160,6 +160,7 @@ export const PRODUCT_REFS: readonly Ref[] = [
   ['wa_campaigns', 'product_id', 'marketing'],
   ['meta_catalog_list_products', 'product_id', 'marketing'],
   ['ad_launches', 'product_id', 'marketing'],
+  ['ad_product_audiences', 'product_id', 'marketing'],
   ['landing_leads', 'product_id', 'pages'],
   ['landing_submits', 'product_id', 'pages'],
   ['landing_blocked', 'product_id', 'pages'],

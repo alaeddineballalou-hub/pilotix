@@ -593,9 +593,14 @@ export async function pilotRun(ctx: Ctx) {
   else if (ctx.server && (!s.audiencesTry || ctx.now() - Date.parse(s.audiencesTry) > 3_600_000)) {
     const list = await audienceRows(ctx.db);
     const late = list.filter((a) => a.on && (a.status === 'late' || a.status === 'failed')).map((a) => a.kind);
+    const lateProducts = [...(await productLists(ctx.db))].filter(([, p]) => [p.buyers, p.lookalike].some((x) => x.on && ['late', 'failed', 'waiting'].includes(x.status))).map(([id]) => id);
     // the lookalike is made from the delivered customers' list: that one first, when Meta does not have it yet
     if (late.includes('lookalike') && !list.find((a) => a.kind === 'buyers')?.metaId) late.push('buyers');
     if (late.length) await syncAudiences(ctx, late).catch(() => null);
+    if (lateProducts.length) {
+      await syncProducts(ctx, lateProducts).catch(() => null);
+      await setRaw(ctx.db, KEY, { ...(await getRaw(ctx.db, KEY, {})), audiencesTry: stamp(ctx) });
+    }
   }
   return { checked: stats.length, open: num((await ctx.db.query(`SELECT count(*) AS n FROM ad_suggestions WHERE status = 'open'`))[0]?.n), acted: acted.length };
 }
@@ -716,6 +721,11 @@ const metaLinked = async (db: Db) => !!(await getSetting(db, 'meta')).adAccountI
 /** the lists of phones: Pilotix's own orders of the last year, and the numbers the owner added himself in the last year */
 const LIST_KINDS = ['returners', 'fake', 'buyers'] as const satisfies readonly ListKind[];
 const LIST_DAYS = 365;
+/** the numbers of the « team »: in no list at all, they still see the ads (to test) */
+async function teamPhones(db: Db): Promise<Set<string | null>> {
+  const sw = await listSwitches(db);
+  return new Set(sw.team ? [...(await listPhones(db, 'team', sw))].map((p) => metaPhone(p)) : []);
+}
 async function phonesOf(db: Db, kind: ListKind, now: number): Promise<string[]> {
   const since = new Date(now - LIST_DAYS * 86_400_000).toISOString();
   const rows = await db.query(`SELECT DISTINCT phone FROM sales WHERE ${AUDIENCE_SQL[kind]} AND created_at >= $1`, [since]);
@@ -724,7 +734,7 @@ async function phonesOf(db: Db, kind: ListKind, now: number): Promise<string[]> 
   // numéros »), and the team's numbers are in no list at all — never left out of the ads (they still see them, to test)
   const sw = await listSwitches(db);
   const suppliers = kind === 'fake' && sw.suppliers ? [...(await listPhones(db, 'supplier', sw))].map((p) => metaPhone(p)) : [];
-  const team = new Set(sw.team ? [...(await listPhones(db, 'team', sw))].map((p) => metaPhone(p)) : []);
+  const team = await teamPhones(db);
   return [...new Set([...rows.map((r: any) => metaPhone(r.phone)), ...added.map((r: any) => String(r.phone)), ...suppliers].filter((p): p is string => !!p && !team.has(p)))];
 }
 /** how many numbers the owner added to each list himself and that still count */
@@ -780,6 +790,7 @@ async function syncAudiencesNow(ctx: Ctx, only?: readonly AudienceKind[]) {
   const out: { kind: string; size: number; status: string }[] = [];
   let buyersId: string | null = rows.find((x) => x.kind === 'buyers')?.metaId ?? null;
   const lookalikeOn = !!rows.find((x) => x.kind === 'lookalike')?.on;
+  if (!only) await syncProductsNow(ctx);
   for (const a of list) {
     // the delivered customers go to Meta for the lookalike only when it is on (its seed), never on their own
     if (!a.on && !(a.kind === 'buyers' && lookalikeOn)) continue;
@@ -860,12 +871,153 @@ export async function ensureEventAudiences(ctx: Ctx): Promise<void> {
 /** Meta has this list and it works: up to date, or as it was before a sending that failed */
 const inUse = (a: { metaId: string | null; status: string }) => !!a.metaId && (a.status === 'ready' || a.status === 'late');
 
-/** the audiences a launch uses: Meta ids of those on (exclusions) and the lookalike (inclusion) */
-export async function audienceIds(db: Db): Promise<{ exclude: string[]; include: string[]; list: Awaited<ReturnType<typeof audienceRows>> }> {
-  const list = await audienceRows(db);
+// ---------------------------------------------------------------- the lists of one product
+/**
+ * Per product (the owner's choice 1, 23 Dec 2026): « buyers », the people who received it, left out of ITS ads only;
+ * « lookalike », people who look like them, targeted by its ads. Under LOOKALIKE_MIN buyers Meta makes no lookalike:
+ * the product's ads then take the one of all the buyers, when it is on.
+ */
+export const PRODUCT_AUDIENCES = ['buyers', 'lookalike'] as const;
+export type ProductAudience = (typeof PRODUCT_AUDIENCES)[number];
+export const LOOKALIKE_MIN = 100;
+interface ProductList {
+  on: boolean;
+  metaId: string | null;
+  size: number;
+  status: string;
+  error: string | null;
+  syncedAt: string | null;
+}
+const NO_LIST: ProductList = { on: false, metaId: null, size: 0, status: 'off', error: null, syncedAt: null };
+async function productLists(db: Db): Promise<Map<number, Record<ProductAudience, ProductList>>> {
+  const out = new Map<number, Record<ProductAudience, ProductList>>();
+  for (const r of await db.query(`SELECT * FROM ad_product_audiences`)) {
+    const id = num((r as any).product_id);
+    const p = out.get(id) ?? { buyers: NO_LIST, lookalike: NO_LIST };
+    p[(r as any).kind as ProductAudience] = {
+      on: !!(r as any).is_on,
+      metaId: (r as any).meta_id ?? null,
+      size: num((r as any).size),
+      status: (r as any).is_on ? String((r as any).status) : 'off',
+      error: (r as any).is_on ? ((r as any).error ?? null) : null,
+      syncedAt: (r as any).synced_at ? new Date((r as any).synced_at).toISOString() : null,
+    };
+    out.set(id, p);
+  }
+  return out;
+}
+/** who received this product in the last year (each number once, the team's left out) */
+async function productPhones(db: Db, productId: number, now: number): Promise<string[]> {
+  const rows = await db.query(
+    `SELECT DISTINCT s.phone FROM sales s WHERE s.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND s.created_at >= $2
+       AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = s.id AND i.product_id = $1 AND i.qty > 0)`,
+    [productId, new Date(now - LIST_DAYS * 86_400_000).toISOString()],
+  );
+  const team = await teamPhones(db);
+  return [...new Set(rows.map((r: any) => metaPhone(r.phone)).filter((p): p is string => !!p && !team.has(p)))];
+}
+
+/** The lists of the products (all those on, or `only`) sent to Meta. Called inside the audiences' lock. */
+async function syncProductsNow(ctx: Ctx, only?: readonly number[]) {
+  const lists = await productLists(ctx.db);
+  const ids = [...lists].filter(([id, p]) => (p.buyers.on || p.lookalike.on) && (!only || only.includes(id))).map(([id]) => id);
+  if (!ids.length) return;
+  const names = new Map((await ctx.db.query(`SELECT id, name FROM products WHERE id = ANY($1)`, [ids])).map((r: any) => [num(r.id), String(r.name)]));
+  const write = (id: number, kind: ProductAudience, on: boolean, x: { metaId: string | null; size: number; status: string; error: string | null }) =>
+    ctx.db.query(
+      // is_on is the owner's: a switch pressed while Meta answers is never put back
+      `INSERT INTO ad_product_audiences (product_id, kind, is_on, meta_id, size, status, error, synced_at) VALUES ($1,$2,$3,$4,$5,$6,$7, CASE WHEN $8 THEN now() END)
+       ON CONFLICT (product_id, kind) DO UPDATE SET meta_id = EXCLUDED.meta_id, size = EXCLUDED.size, status = EXCLUDED.status, error = EXCLUDED.error, synced_at = coalesce(EXCLUDED.synced_at, ad_product_audiences.synced_at)`,
+      [id, kind, on, x.metaId, x.size, x.status, x.error, x.status === 'ready'],
+    );
+  for (const id of ids) {
+    const p = lists.get(id)!;
+    const name = names.get(id);
+    if (!name) continue;
+    const phones = await productPhones(ctx.db, id, ctx.now());
+    const size = phones.length;
+    const failed = (metaId: string | null, e: any) => ({ metaId, size, status: metaId ? 'late' : 'failed', error: String(e?.message ?? e).slice(0, 300) });
+    // the buyers' list is also what the lookalike starts from: sent for it when it can be made, even when not left out
+    let seed = p.buyers.metaId;
+    if (p.buyers.on || size >= LOOKALIKE_MIN) {
+      let b = { metaId: seed, size, status: size || seed ? 'ready' : 'small', error: null as string | null };
+      if (ctx.server && size)
+        try {
+          const r = (await ctx.server.meta('audience', { name: `Pilotix · acheteurs · ${name}`, metaId: seed, phones }, ctx)) as { id: string; busy?: boolean };
+          b.metaId = seed = r.id;
+          if (r.busy) b = { ...b, status: 'late', error: 'Meta n’a pas fini la dernière mise à jour de cette liste : Pilotix la renvoie à la prochaine mise à jour.' };
+        } catch (e) {
+          b = failed(seed, e);
+        }
+      await write(id, 'buyers', p.buyers.on, b);
+    }
+    if (p.lookalike.on) {
+      let l = { metaId: p.lookalike.metaId, size, status: size < LOOKALIKE_MIN && !p.lookalike.metaId ? 'small' : 'ready', error: null as string | null };
+      if (ctx.server && l.status === 'ready' && !l.metaId)
+        try {
+          if (!seed) throw new Error('Meta n’a pas encore la liste des acheteurs de ce produit.');
+          l.metaId = String(((await ctx.server.meta('lookalike', { seedId: seed, ratio: 0.01, name: `Pilotix · comme les acheteurs · ${name}` }, ctx)) as { id: string }).id);
+        } catch (e) {
+          l = failed(null, e);
+        }
+      await write(id, 'lookalike', true, l);
+    }
+  }
+}
+const syncProducts = (ctx: Ctx, only: readonly number[]) =>
+  withActionLock(ctx.db, 'ads:audiences', me(ctx), 'Les audiences sont déjà en cours de mise à jour : réessayez dans un instant.', () => syncProductsNow(ctx, only));
+
+/** What the page shows: the products someone received or with a list on, the most bought first. */
+async function productAudienceView(ctx: Ctx) {
+  const lists = await productLists(ctx.db);
+  const on = [...lists].filter(([, p]) => p.buyers.on || p.lookalike.on).map(([id]) => id);
+  const rows = await ctx.db.query(
+    `SELECT p.id, p.name, p.photo, coalesce(b.n, 0) AS n FROM products p
+       LEFT JOIN (SELECT i.product_id, count(DISTINCT s.phone) AS n FROM sales s JOIN order_items i ON i.order_id = s.id AND i.qty > 0
+                   WHERE s.follow_status IN (${SQL_FOLLOW_DELIVERED}) AND s.created_at >= $1 GROUP BY i.product_id) b ON b.product_id = p.id
+      WHERE NOT p.is_service AND ((p.active AND p.archived_at IS NULL AND b.n > 0) OR p.id = ANY($2))
+      ORDER BY coalesce(b.n, 0) DESC, lower(p.name), p.id LIMIT 300`,
+    [new Date(ctx.now() - LIST_DAYS * 86_400_000).toISOString(), on],
+  );
+  // a marketer partner's person: the products the store gave them only
+  const prof = ctx.session.profile;
+  const given = prof.agencyId && prof.agencyProducts ? new Set(prof.agencyProducts) : null;
+  const all = (await audienceRows(ctx.db)).find((a) => a.kind === 'lookalike');
   return {
-    exclude: list.filter((a) => a.on && a.kind !== 'lookalike' && inUse(a)).map((a) => a.metaId!),
-    include: list.filter((a) => a.on && a.kind === 'lookalike' && inUse(a)).map((a) => a.metaId!),
+    owner: isOwner(ctx),
+    min: LOOKALIKE_MIN,
+    /** the lookalike of all the buyers is on: a product with too few buyers uses it */
+    allOn: !!all?.on,
+    list: rows
+      .filter((r: any) => !given || given.has(num(r.id)))
+      .map((r: any) => {
+        const { buyers, lookalike } = lists.get(num(r.id)) ?? { buyers: NO_LIST, lookalike: NO_LIST };
+        const show = ({ on: isOn, status, error, syncedAt }: ProductList) => ({ on: isOn, status, error, syncedAt });
+        return { id: num(r.id), name: String(r.name), photo: r.photo && String(r.photo).length < 200_000 ? String(r.photo) : null, buyers: num(r.n), leaveOut: show(buyers), lookalike: show(lookalike) };
+      }),
+  };
+}
+/** which of these products' ads leave their buyers out, or use their own lookalike (the launcher says it) */
+export async function productAudiencesOn(db: Db, ids: number[]): Promise<{ id: number; leaveOut: boolean; lookalike: boolean }[]> {
+  const lists = await productLists(db);
+  return ids.map((id) => ({ id, leaveOut: !!lists.get(id)?.buyers.on && inUse(lists.get(id)!.buyers), lookalike: !!lists.get(id)?.lookalike.on && inUse(lists.get(id)!.lookalike) })).filter((x) => x.leaveOut || x.lookalike);
+}
+/** the buyers' lists ready to be left out, by product */
+async function productExclusions(db: Db): Promise<Map<number, string>> {
+  return new Map([...(await productLists(db))].filter(([, p]) => p.buyers.on && inUse(p.buyers)).map(([id, p]) => [id, p.buyers.metaId!]));
+}
+
+/**
+ * The audiences a launch uses: Meta ids of those on (exclusions) and the lookalike (inclusion). `productId`: the one
+ * product the ad sells: its buyers are left out too, and its own lookalike takes the place of the one of all the
+ * buyers. An ad of a group of products has none: a buyer of one of them may still want another.
+ */
+export async function audienceIds(db: Db, productId?: number | null): Promise<{ exclude: string[]; include: string[]; list: Awaited<ReturnType<typeof audienceRows>> }> {
+  const list = await audienceRows(db);
+  const own = productId ? (await productLists(db)).get(productId) : undefined;
+  return {
+    exclude: [...list.filter((a) => a.on && a.kind !== 'lookalike' && inUse(a)).map((a) => a.metaId!), ...(own?.buyers.on && inUse(own.buyers) ? [own.buyers.metaId!] : [])],
+    include: own?.lookalike.on && inUse(own.lookalike) ? [own.lookalike.metaId!] : list.filter((a) => a.on && a.kind === 'lookalike' && inUse(a)).map((a) => a.metaId!),
     list,
   };
 }
@@ -878,7 +1030,8 @@ export async function audienceIds(db: Db): Promise<{ exclude: string[]; include:
  * one made less than HAND_FIX_H hours ago that misses a list gets it from Pilotix — it is new, its learning loses
  * nothing. An older one is never touched (a list added to an ad set that runs restarts its learning): it is only listed
  * for the owner. The people inside a list change every night without restarting anything (Meta's « replace »).
- * The lists are those a launch from Pilotix leaves out (audienceIds). Ad sets Pilotix launched with « Utiliser les
+ * The lists are those a launch from Pilotix leaves out (audienceIds): the shop's, and for an ad set known to sell one
+ * product only (its ads' page, ./adlinks.ts), that product's buyers. Ad sets Pilotix launched with « Utiliser les
  * audiences » unticked are the owner's choice: left alone. On unless the owner turns it off.
  */
 const HAND_KEY = 'pilot_ads_hand';
@@ -956,7 +1109,8 @@ async function handRunNow(ctx: Ctx): Promise<HandState> {
     return next;
   };
   const exclude = (await audienceIds(ctx.db)).exclude;
-  if (!exclude.length) return save({ ...s, checkedAt: stamp(ctx), error: null, lists: 0, missing: [], tries: {} });
+  const byProduct = await productExclusions(ctx.db);
+  if (!exclude.length && !byProduct.size) return save({ ...s, checkedAt: stamp(ctx), error: null, lists: 0, missing: [], tries: {} });
   let adsets: MetaHandAdset[];
   try {
     adsets = ((await ctx.server.meta('handAdsets', {}, ctx)) as { adsets: MetaHandAdset[] }).adsets ?? [];
@@ -965,6 +1119,9 @@ async function handRunNow(ctx: Ctx): Promise<HandState> {
     return save({ ...s, checkedAt: stamp(ctx), error: String(e?.message ?? e).slice(0, 300) });
   }
   const skip = await launchedWithoutLists(ctx.db);
+  const sells = new Map<string, number>();
+  if (byProduct.size)
+    for (const r of await ctx.db.query(`SELECT id, product_ids FROM adsets WHERE id = ANY($1) AND group_id IS NULL AND cardinality(product_ids) = 1`, [adsets.map((a) => a.id)])) sells.set(String((r as any).id), num((r as any).product_ids[0]));
   const now = ctx.now();
   const fixed = [...s.fixed];
   const tries: HandState['tries'] = {};
@@ -972,7 +1129,8 @@ async function handRunNow(ctx: Ctx): Promise<HandState> {
   let later: string | null = null;
   for (const a of adsets) {
     if (skip.has(a.id)) continue;
-    const lacks = exclude.filter((id) => !a.excluded.includes(id) && !a.included.includes(id));
+    const own = byProduct.get(sells.get(a.id) ?? 0);
+    const lacks = [...exclude, ...(own ? [own] : [])].filter((id) => !a.excluded.includes(id) && !a.included.includes(id));
     if (!lacks.length) continue;
     const born = a.created ? Date.parse(a.created) : NaN;
     const young = Number.isFinite(born) && now - born <= HAND_FIX_H * 3_600_000;
@@ -998,7 +1156,7 @@ async function handRunNow(ctx: Ctx): Promise<HandState> {
   }
   const running = (m: HandMissing) => (m.status === 'ACTIVE' ? 0 : 1);
   missing.sort((x, y) => running(x) - running(y) || String(y.created ?? '').localeCompare(String(x.created ?? '')));
-  return save({ on: true, checkedAt: stamp(ctx), error: later, lists: exclude.length, fixed: fixed.slice(0, 30), missing, tries });
+  return save({ on: true, checkedAt: stamp(ctx), error: later, lists: exclude.length || byProduct.size, fixed: fixed.slice(0, 30), missing, tries });
 }
 
 /** What the card shows: a marketer sees only his own ad sets (as everywhere in Publicité). */
@@ -1253,7 +1411,23 @@ export const adsMgrProcs = {
   'ads.aud.list': proc(['marketer'], z.object({}), async (ctx) => ({ owner: isOwner(ctx), demo: !ctx.server, list: await audienceRows(ctx.db), added_by_kind: await addedCounts(ctx.db, ctx.now()), syncedAt: (await pilotSettings(ctx.db)).audiencesAt })),
   'ads.aud.save': proc(['vendeur'], z.object({ kind: z.enum(AUDIENCE_KINDS), on: z.boolean() }), async (ctx, i) => {
     await ctx.db.query(`INSERT INTO ad_audiences (kind, is_on) VALUES ($1,$2) ON CONFLICT (kind) DO UPDATE SET is_on = EXCLUDED.is_on`, [i.kind, i.on]);
+    // turned on: sent now. Until 23 Dec 2026 it stayed « En attente · 0 » up to the next day (the owner: « why there is
+    // nothing ?? »). Refused or busy: the card says so and Pilote auto sends it again.
+    if (i.on && ctx.server && !isEventAudience(i.kind)) await syncAudiences(ctx, i.kind === 'lookalike' ? ['buyers', 'lookalike'] : [i.kind]).catch(() => null);
     return { list: await audienceRows(ctx.db) };
+  }),
+  /** « Acheteurs par produit »: each product's buyers, left out of its ads or not, and its own lookalike */
+  'ads.aud.products': proc(['marketer'], z.object({}), (ctx) => productAudienceView(ctx)),
+  'ads.aud.saveProduct': proc(['vendeur'], z.object({ productId: z.number().int().positive(), kind: z.enum(PRODUCT_AUDIENCES), on: z.boolean() }), async (ctx, i) => {
+    if (!(await ctx.db.query(`SELECT 1 FROM products WHERE id = $1 AND NOT is_service`, [i.productId])).length) throw notFound('Produit introuvable');
+    await ctx.db.query(
+      `INSERT INTO ad_product_audiences (product_id, kind, is_on) VALUES ($1,$2,$3)
+       ON CONFLICT (product_id, kind) DO UPDATE SET is_on = EXCLUDED.is_on, status = CASE WHEN EXCLUDED.is_on AND ad_product_audiences.meta_id IS NULL THEN 'waiting' ELSE ad_product_audiences.status END`,
+      [i.productId, i.kind, i.on],
+    );
+    // sent to Meta at once; when another update runs, it waits (« En attente ») for Pilote auto's next run
+    if (i.on) await syncProducts(ctx, [i.productId]).catch(() => null);
+    return productAudienceView(ctx);
   }),
   /**
    * The owner adds phone numbers to a list himself (pasted, or a file read in the browser): a start for a shop whose

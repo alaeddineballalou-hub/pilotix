@@ -991,9 +991,9 @@ export async function runMeta(action: string, args: unknown, ctx: Ctx): Promise<
 
   /** people who look like the shop's delivered customers (1 % of Algeria by default) */
   if (action === 'lookalike') {
-    const a = (args ?? {}) as { seedId?: string; ratio?: number };
+    const a = (args ?? {}) as { seedId?: string; ratio?: number; name?: string };
     if (!a.seedId) throw new AppError('bad_request', 'Audience de départ manquante');
-    const r = await post(`${acts[0]}/customaudiences`, { name: 'Pilotix · comme mes clients livrés', subtype: 'LOOKALIKE', origin_audience_id: a.seedId, lookalike_spec: { country: 'DZ', ratio: Math.min(0.2, Math.max(0.01, a.ratio ?? 0.01)) } }, token);
+    const r = await post(`${acts[0]}/customaudiences`, { name: String(a.name ?? 'Pilotix · comme mes clients livrés').slice(0, 100), subtype: 'LOOKALIKE', origin_audience_id: a.seedId, lookalike_spec: { country: 'DZ', ratio: Math.min(0.2, Math.max(0.01, a.ratio ?? 0.01)) } }, token);
     return { id: String(r.id) };
   }
 

@@ -17,6 +17,8 @@ before(async () => {
   // the shop's ad account and its connection (Pilot AI › Comptes)
   await setRaw(db, META_TOKEN_KEY, 'tok');
   await setRaw(db, 'meta', { adAccountId: '123', hasToken: true });
+  // the demo's own lists per product are productaudiences.test's subject
+  await db.query(`DELETE FROM ad_product_audiences`);
 });
 const owner = (server?: Ctx['server']) => as(EMAILS.vendeur, server);
 

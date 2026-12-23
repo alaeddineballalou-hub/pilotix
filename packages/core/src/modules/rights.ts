@@ -451,6 +451,7 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'ads.ctl.stopAll': 'act:ads.owner',
   'ads.pilot.save': 'act:ads.owner',
   'ads.aud.save': 'act:ads.owner',
+  'ads.aud.saveProduct': 'act:ads.owner',
   'ads.launch.approve': 'act:ads.owner',
   'campaigns.save': 'act:campaigns.send',
   'campaigns.submit': 'act:campaigns.send',

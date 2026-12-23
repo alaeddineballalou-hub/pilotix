@@ -201,6 +201,19 @@ export async function seed(db: Db, users: Record<string, number>, now: number): 
     [await count(`follow_status IN ('returned','lost')`), await count(`conf_status IN ('fake','wrong_number')`), await count(`follow_status IN (${SQL_FOLLOW_DELIVERED})`), iso(5 * H)],
   );
 
+  // « Acheteurs par produit »: the two most delivered products, their buyers left out of their own ads; the first one's
+  // lookalike too (the demo has too few buyers: it says how many are missing)
+  const top = await db.query(
+    `SELECT i.product_id AS id, count(DISTINCT s.phone) AS n FROM sales s JOIN order_items i ON i.order_id = s.id JOIN products p ON p.id = i.product_id AND NOT p.is_service
+      WHERE s.follow_status IN (${SQL_FOLLOW_DELIVERED}) GROUP BY i.product_id ORDER BY n DESC, i.product_id LIMIT 2`,
+  );
+  for (const [k, r] of top.entries())
+    await db.query(
+      `INSERT INTO ad_product_audiences (product_id, kind, is_on, meta_id, size, status, synced_at) VALUES ($1,'buyers',true,$2,$3,'ready',$4) ON CONFLICT (product_id, kind) DO NOTHING`,
+      [num(r.id), `2385100000000010${k}`, num(r.n), iso(5 * H)],
+    );
+  if (top[0]) await db.query(`INSERT INTO ad_product_audiences (product_id, kind, is_on, size, status) VALUES ($1,'lookalike',true,$2,'small') ON CONFLICT (product_id, kind) DO NOTHING`, [num(top[0].id), num(top[0].n)]);
+
   // « Pubs faites à la main »: two new ad sets made in Meta's Ads Manager that Pilotix gave the lists to, and two
   // older ones without them, only listed (a list added to an ad set that runs restarts its learning)
   const M = 60_000;

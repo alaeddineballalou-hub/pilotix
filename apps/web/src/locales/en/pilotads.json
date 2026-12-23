@@ -404,7 +404,9 @@
     "audiences": "Use my audiences",
     "noAudiences": "No audience on (Audiences tab)",
     "pixel": "Pixel",
-    "pixelAuto": "The sales page’s"
+    "pixelAuto": "The sales page’s",
+    "ownBuyers": "Buyers of this product (left out)",
+    "ownLookalike": "People like this product’s buyers"
   },
   "test": {
     "title": "Test plan (3 days)",
@@ -578,7 +580,22 @@
       "nometa": "Meta not linked",
       "late": "Not sent"
     },
-    "lateNote": "The previous list stays in use. Pilotix tries again in an hour."
+    "lateNote": "The previous list stays in use. Pilotix tries again in an hour.",
+    "byProduct": {
+      "title": "Buyers per product",
+      "sub": "Someone who received a product no longer sees that product’s ads, but still sees the others. And Meta looks for new people like its buyers.",
+      "buyers": "Leave out of its ads",
+      "lookalike": "Find people like them",
+      "count_one": "{{n}} delivered buyer",
+      "count_other": "{{n}} delivered buyers",
+      "few": "{{n}} more buyers needed for its own look-alike.",
+      "useAll": "Until then: the one of all your customers.",
+      "allOff": "Turn on “Like my delivered customers” until then.",
+      "search": "Search a product",
+      "none": "No delivered product yet.",
+      "notFound": "No product found.",
+      "note": "For new ads of a single product. An ad already running does not change, and a group’s ad keeps the buyers: they may want another product of the group. Meta only recognises people whose number is on their account."
+    }
   },
   "hand": {
     "title": "Ads made by hand",

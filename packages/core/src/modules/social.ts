@@ -927,7 +927,7 @@ async function applyShop(db: Db, a: Applied): Promise<{ ig: { id: string; userna
     await setSetting(db, 'meta', { ...cur, adAccountId: list[0].adAccountId, adAccountIds: list.map((x) => x.adAccountId), hasToken: true });
     await put(db, SOCIAL_KEYS.ads, { linkId: a.linkId, assetId: a.assetId, adAccountId: list[0].adAccountId, name: list[0].name, currency: list[0].currency, accounts: list, account: a.account, at });
     // the ad account new ads leave from was unticked: the customer lists Pilotix made there are made again in the new one
-    if (was && was !== list[0].adAccountId) await db.query(`UPDATE ad_audiences SET meta_id = NULL, status = 'off', error = NULL, synced_at = NULL WHERE meta_id IS NOT NULL`).catch(() => null);
+    if (was && was !== list[0].adAccountId) await forgetLists(db);
   } else {
     const list = (a.accounts?.length ? a.accounts : [{ extId: a.extId, name: a.name, currency: null }]).map((x) => ({ advertiserId: x.extId, name: x.name }));
     await put(db, SOCIAL_KEYS.tiktokAdsToken, a.token);
@@ -1011,7 +1011,13 @@ async function setLaunchAccount(db: Db, adAccountId: string): Promise<void> {
   await put(db, LAUNCH_KEY, id);
   await put(db, SOCIAL_KEYS.ads, { ...v, adAccountId: list[0].adAccountId, name: list[0].name, currency: list[0].currency ?? null, accounts: list });
   await setSetting(db, 'meta', { ...(await getSetting(db, 'meta')), adAccountId: list[0].adAccountId, adAccountIds: list.map((x) => String(x.adAccountId)) });
-  if (was !== id) await db.query(`UPDATE ad_audiences SET meta_id = NULL, status = 'off', error = NULL, synced_at = NULL WHERE meta_id IS NOT NULL`).catch(() => null);
+  if (was !== id) await forgetLists(db);
+}
+
+/** New ads leave from another ad account: the customer lists made in the former one (the shop's, each product's) are made again there. */
+async function forgetLists(db: Db) {
+  await db.query(`UPDATE ad_audiences SET meta_id = NULL, status = 'off', error = NULL, synced_at = NULL WHERE meta_id IS NOT NULL`).catch(() => null);
+  await db.query(`UPDATE ad_product_audiences SET meta_id = NULL, status = 'waiting', error = NULL, synced_at = NULL WHERE meta_id IS NOT NULL`).catch(() => null);
 }
 
 /** The Page this boutique answers on (Pilot Message and Pilot Comments show it), from its linked account. */

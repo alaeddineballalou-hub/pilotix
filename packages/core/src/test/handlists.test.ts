@@ -16,6 +16,8 @@ before(async () => {
   ({ db, as } = await setup(120));
   await setRaw(db, META_TOKEN_KEY, 'tok');
   await setRaw(db, 'meta', { adAccountId: '123', hasToken: true });
+  // the demo's own lists per product are productaudiences.test's subject
+  await db.query(`DELETE FROM ad_product_audiences`);
 });
 // the demo's own example is not these tests' starting point
 beforeEach(async () => {

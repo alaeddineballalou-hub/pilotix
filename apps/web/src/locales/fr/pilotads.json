@@ -404,7 +404,9 @@
     "audiences": "Utiliser mes audiences",
     "noAudiences": "Aucune audience active (onglet Audiences)",
     "pixel": "Pixel",
-    "pixelAuto": "Celui de la page de vente"
+    "pixelAuto": "Celui de la page de vente",
+    "ownBuyers": "Acheteurs de ce produit (enlevés)",
+    "ownLookalike": "Comme les acheteurs de ce produit"
   },
   "test": {
     "title": "Plan de test (3 jours)",
@@ -578,7 +580,22 @@
       "nometa": "Meta non relié",
       "late": "Envoi raté"
     },
-    "lateNote": "La liste d’avant reste utilisée. Pilotix réessaie dans une heure."
+    "lateNote": "La liste d’avant reste utilisée. Pilotix réessaie dans une heure.",
+    "byProduct": {
+      "title": "Acheteurs par produit",
+      "sub": "Celui qui a reçu un produit ne voit plus les pubs de ce produit, mais voit toujours celles des autres. Et Meta cherche de nouvelles personnes qui ressemblent à ses acheteurs.",
+      "buyers": "Enlever de ses pubs",
+      "lookalike": "Trouver des gens comme eux",
+      "count_one": "{{n}} acheteur livré",
+      "count_other": "{{n}} acheteurs livrés",
+      "few": "Encore {{n}} acheteurs avant sa propre ressemblance.",
+      "useAll": "En attendant : celle de tous vos clients.",
+      "allOff": "Allumez « Comme mes clients livrés » en attendant.",
+      "search": "Chercher un produit",
+      "none": "Aucun produit livré pour le moment.",
+      "notFound": "Aucun produit trouvé.",
+      "note": "Pour les nouvelles pubs d’un seul produit. Une pub déjà en route ne change pas, et une pub de groupe garde les acheteurs : ils peuvent vouloir un autre produit du groupe. Meta reconnaît seulement ceux dont le numéro est sur leur compte."
+    }
   },
   "hand": {
     "title": "Pubs faites à la main",

@@ -1256,6 +1256,13 @@ function Targeting({ o, d, set }: { o: Opt; d: Draft; set: (p: Partial<Draft>) =
   const weak = o.wilayas.filter((w) => w.weak);
   const [add, setAdd] = useState('');
   const aud = o.audiences.filter((a) => a.on);
+  const own = d.productId ? o.productAudiences.find((p) => p.id === d.productId) : undefined;
+  const names = [
+    // the product's own lookalike takes the place of the one of all the buyers
+    ...aud.filter((a) => !(own?.lookalike && a.kind === 'lookalike')).map((a) => (a.events ? t(`pilotads.aud.${a.kind}.name`) : `${t(`pilotads.aud.${a.kind}.name`)} (${n(a.size)})`)),
+    ...(own?.leaveOut ? [t('pilotads.who.ownBuyers')] : []),
+    ...(own?.lookalike ? [t('pilotads.who.ownLookalike')] : []),
+  ];
   return (
     <div className="pa-target">
       <div className="pa-fields">
@@ -1316,7 +1323,7 @@ function Targeting({ o, d, set }: { o: Opt; d: Draft; set: (p: Partial<Draft>) =
         <input type="checkbox" checked={d.useAudiences} onChange={(e) => set({ useAudiences: e.target.checked })} />
         <span>
           <b>{t('pilotads.who.audiences')}</b>
-          <small>{aud.length ? aud.map((a) => (a.events ? t(`pilotads.aud.${a.kind}.name`) : `${t(`pilotads.aud.${a.kind}.name`)} (${n(a.size)})`)).join(' · ') : t('pilotads.who.noAudiences')}</small>
+          <small>{names.length ? names.join(' · ') : t('pilotads.who.noAudiences')}</small>
         </span>
       </label>
       {d.goal === 'sales' && o.pixels.length > 1 && (

@@ -676,6 +676,8 @@ export const MARKETER_AGENT_PROCS: Record<string, Gate> = {
   'ads.pilot.decide': free,
   'ads.report.where': free,
   'ads.aud.list': free,
+  // the products they are given only (adsmgr.ts checks it)
+  'ads.aud.products': free,
   'ads.launch.options': free,
   'ads.launch.copy': free,
   'ads.launch.save': free,
