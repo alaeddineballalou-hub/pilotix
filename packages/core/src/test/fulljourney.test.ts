@@ -1,7 +1,7 @@
 // The full journey of an order (ledger P2-07, ROADMAP Phase 2 exit): Boutique → Confirmation → Dépôt → Livraison →
-// Caisse → Statistiques, then the same with a cancel, a return, and two agents at once. At each step what is SAVED is
-// checked — the order, its history, the stock and its movements, the money — not only what the API answers.
-// It pins today's behavior (22 Dec 2026); a deliberate rule change updates this file in the same change.
+// Caisse → Statistiques, then the same with a cancel, a return, two agents at once, and an exchange (P2-07b). At each
+// step what is SAVED is checked — the order, its history, the stock and its movements, the money — not only the answer.
+// It pins today's behavior (22–23 Dec 2026); a deliberate rule change updates this file in the same change.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
@@ -147,4 +147,163 @@ test('two agents confirm the same order at once: one confirmation, one reservati
   // as when an agent confirms it again later: today's behavior, kept)
   const real = await db.query(`SELECT 1 FROM order_events WHERE order_id = $1 AND kind = 'conf_status' AND to_value = 'confirmed' AND from_value IS DISTINCT FROM 'confirmed'`, [id]);
   assert.equal(real.length, 1, 'confirmed once');
+});
+
+// ---------------------------------------------------------------- the exchange (ledger P2-07b)
+/** one variant's pieces in all the depots: to sell, and broken (never sold again) */
+const pieces = async (vid: number) => {
+  const r = (await db.query('SELECT COALESCE(sum(qty), 0) AS q, COALESCE(sum(broken), 0) AS b FROM stock WHERE variant_id = $1', [vid]))[0] as any;
+  return { sell: num(r.q), broken: num(r.b) };
+};
+const reservedOf = async (vid: number) => num((await db.query(`SELECT COALESCE(sum(n), 0) AS n FROM (${RESERVED}) r WHERE r.variant_id = $1`, [vid]))[0].n);
+const ticket = async (id: number) => (await db.query('SELECT * FROM complaints WHERE id = $1', [id]))[0] as any;
+/** the order's stock lines: reason, variant, pieces to sell, broken pieces */
+const stockLines = async (id: number) =>
+  (await db.query('SELECT reason, variant_id, delta, broken_delta FROM stock_movements WHERE order_id = $1 ORDER BY id', [id])).map((m: any) => [m.reason, num(m.variant_id), num(m.delta), num(m.broken_delta)]);
+const lineOf = async (id: number) => num((await db.query('SELECT id FROM order_items WHERE order_id = $1', [id]))[0].id);
+const scanBack = async (ex: number) => (await call('depot.scan', await as(EMAILS.depot), { orderId: ex, code: '', mode: 'exchange' })) as any;
+
+/** two variants of one product, both in stock */
+async function twoVariants() {
+  const r = await db.query(`SELECT v.id, v.product_id FROM product_variants v JOIN products p ON p.id = v.product_id AND p.active AND NOT p.is_service
+    WHERE v.active AND (SELECT count(*) FROM product_variants x WHERE x.product_id = v.product_id AND x.active) >= 2 ORDER BY v.product_id, v.id LIMIT 2`);
+  assert.equal(r.length, 2);
+  const [old, fresh] = r.map((x: any) => num(x.id));
+  await db.query('UPDATE stock SET qty = qty + 50 WHERE variant_id = ANY($1)', [[old, fresh]]);
+  return { pid: num(r[0].product_id), old, fresh };
+}
+
+/** an order of 2 pieces, delivered through the usual steps */
+async function deliveredOrder(phone: string, tracking: string, pid: number, vid: number) {
+  const [conf, depot, suivi] = [await as(EMAILS.conf), await as(EMAILS.depot), await as(EMAILS.suivi)];
+  const o: any = await call('orders.create', conf, { customerName: 'Parcours Echange', phone, wilayaId: 16, commune: 'Hydra', companyId: company, items: [{ productId: pid, variantId: vid, qty: 2 }] });
+  const id = num(o.id);
+  await call('orders.setConf', conf, { ids: [id], status: 'confirmed' });
+  await call('orders.setFollow', depot, { ids: [id], status: 'prepared' });
+  await call('orders.setFollow', depot, { ids: [id], status: 'shipped', tracking });
+  await call('orders.setFollow', suivi, { ids: [id], status: 'delivered' });
+  return id;
+}
+
+test('exchange, wrong colour: ticket → new piece out → ticket resolved → old piece back to sell, once → first order « Échangée »', async () => {
+  const [depot, suivi, admin] = [await as(EMAILS.depot), await as(EMAILS.suivi), await as(EMAILS.admin)];
+  const p = await twoVariants();
+  const [old0, fresh0, resOld0, resFresh0] = [await pieces(p.old), await pieces(p.fresh), await reservedOf(p.old), await reservedOf(p.fresh)];
+
+  // the customer has 2 pieces of the first colour, and his money is already in the caisse
+  const first = await deliveredOrder('0550 77 10 05', 'PC-0005', p.pid, p.old);
+  await call('cash.receive', admin, { ids: [first], into: 'main' });
+  const paid = await order(first);
+  assert.equal(paid.cashed, true);
+  const gone = { sell: old0.sell - 2, broken: old0.broken };
+  assert.deepEqual(await pieces(p.old), gone);
+  const stats0: any = await call('stats.overview', admin, today());
+
+  // SAV: the ticket, then « échange » of ONE of the 2 pieces — its order goes straight to « À préparer », never called
+  const t: any = await call('sav.create', suivi, { orderId: first, type: 'wrong', details: 'mauvaise couleur' });
+  assert.equal((await ticket(t.id)).status, 'open');
+  const input = { id: t.id, kind: 'variant', lines: [{ itemId: await lineOf(first), qty: 1, variantId: p.fresh }], deliveryFee: 300 };
+  const ex = num(((await call('sav.exchange', suivi, input)) as any).order.id);
+  let x = await order(ex);
+  assert.deepEqual([x.conf_status, x.follow_status, x.is_exchange, num(x.original_order_id)], ['confirmed', 'to_prepare', true, first]);
+  const what = [{ variantId: p.old, qty: 1 }];
+  assert.deepEqual([num(x.sav_ticket_id), x.sav_ex_kind, x.sav_ex_back], [num(t.id), 'variant', what], 'the parcel keeps its ticket and what comes back');
+  assert.equal(num(x.total), num(x.subtotal) + 300, 'the customer pays the delivery (and the difference, if any)');
+  const tk = await ticket(t.id);
+  assert.deepEqual([tk.status, num(tk.exchange_order_id), tk.exchange_kind, tk.exchange_back], ['progress', ex, 'variant', what]);
+  assert.equal(await reservedOf(p.fresh), resFresh0 + 1, 'the new piece is reserved');
+  assert.equal(await reservedOf(p.old), resOld0);
+  assert.deepEqual(await pieces(p.fresh), fresh0, 'nothing left the depot yet');
+  await assert.rejects(call('sav.exchange', suivi, input), /existe déjà/);
+
+  // the old piece cannot come back before the parcel is delivered
+  assert.equal((await scanBack(ex)).kind, 'bad');
+  assert.deepEqual(await pieces(p.old), gone);
+
+  // Dépôt: prepared, shipped — the new piece leaves, once
+  await call('orders.setFollow', depot, { ids: [ex], status: 'prepared' });
+  await call('orders.setFollow', depot, { ids: [ex], status: 'shipped', tracking: 'PC-0005-EX' });
+  assert.deepEqual(await pieces(p.fresh), { sell: fresh0.sell - 1, broken: fresh0.broken });
+  assert.equal(await reservedOf(p.fresh), resFresh0);
+  assert.deepEqual(await stockLines(ex), [['shipped', p.fresh, -1, 0]]);
+  assert.equal((await ticket(t.id)).status, 'progress', 'on the road: the ticket stays open');
+
+  // delivered: the ticket is resolved by itself, before the old piece is back; the first order is still « Livrée »
+  await call('orders.setFollow', suivi, { ids: [ex], status: 'delivered' });
+  const done = await ticket(t.id);
+  assert.equal(done.status, 'resolved');
+  assert.ok(done.resolved_at);
+  assert.equal((await order(first)).follow_status, 'delivered');
+  assert.deepEqual(await pieces(p.old), gone, 'the old piece is not back yet');
+
+  // the old piece back at the depot: only the exchanged one, back to sell, written on the first order
+  const back = await scanBack(ex);
+  assert.equal(back.kind, 'ok', back.why);
+  const home = { sell: old0.sell - 1, broken: old0.broken };
+  assert.deepEqual(await pieces(p.old), home, '1 of the 2 pieces is back');
+  assert.deepEqual(await stockLines(first), [['shipped', p.old, -2, 0], ['exchange_in', p.old, 1, 0]]);
+  assert.deepEqual(await stockLines(ex), [['shipped', p.fresh, -1, 0]], 'nothing more on the exchange parcel');
+  const o = await order(first);
+  assert.equal(o.follow_status, 'exchanged');
+  assert.deepEqual([o.cashed, o.handover_id, o.total], [true, paid.handover_id, paid.total], 'its money is kept');
+  x = await order(ex);
+  assert.equal(x.follow_status, 'delivered');
+
+  // scanned twice = one effect
+  assert.equal((await scanBack(ex)).kind, 'bad');
+  assert.deepEqual(await pieces(p.old), home);
+
+  // Statistiques: the exchange is not one more sale, and the first order still counts as delivered
+  const stats1: any = await call('stats.overview', admin, today());
+  for (const k of ['received', 'confirmed', 'shipped', 'delivered', 'cashed']) {
+    assert.equal(typeof stats0[k], 'number', k);
+    assert.equal(stats1[k], stats0[k], k);
+  }
+
+  // their histories, in order
+  assert.deepEqual(await statuses(first), ['c:confirmed', 'f:to_prepare', 'f:prepared', 'f:shipped', 'f:delivered', 'f:exchanged']);
+  assert.deepEqual(await statuses(ex), ['c:confirmed', 'f:to_prepare', 'f:prepared', 'f:shipped', 'f:delivered']);
+});
+
+/** a ticket and the free exchange of one piece by the same one, shipped */
+async function shippedExchange(first: number, type: 'wrong' | 'defect', tracking: string) {
+  const [depot, suivi] = [await as(EMAILS.depot), await as(EMAILS.suivi)];
+  const t: any = await call('sav.create', suivi, { orderId: first, type, details: 'échange' });
+  const made: any = await call('sav.exchange', suivi, { id: t.id, kind: 'same', lines: [{ itemId: await lineOf(first), qty: 1 }] });
+  const ex = num(made.order.id);
+  assert.equal(num((await order(ex)).total), 0, 'free for the customer');
+  await call('orders.setFollow', depot, { ids: [ex], status: 'prepared' });
+  await call('orders.setFollow', depot, { ids: [ex], status: 'shipped', tracking });
+  return { ex, tid: num(t.id) };
+}
+
+test('exchange, broken piece: the old one goes to the broken stock, never back to sell', async () => {
+  const s0 = await pieces(prod.vid);
+  const first = await deliveredOrder('0550 77 10 06', 'PC-0006', prod.pid, prod.vid);
+  const { ex, tid } = await shippedExchange(first, 'defect', 'PC-0006-EX');
+  await call('orders.setFollow', await as(EMAILS.suivi), { ids: [ex], status: 'delivered' });
+  assert.deepEqual(await pieces(prod.vid), { sell: s0.sell - 3, broken: s0.broken }, '2 sold and 1 new piece sent');
+  const back = await scanBack(ex);
+  assert.equal(back.kind, 'ok', back.why);
+  assert.deepEqual(await pieces(prod.vid), { sell: s0.sell - 3, broken: s0.broken + 1 });
+  assert.deepEqual(await stockLines(first), [['shipped', prod.vid, -2, 0], ['exchange_in', prod.vid, 0, 1]]);
+  assert.equal((await order(first)).follow_status, 'exchanged');
+  assert.equal((await ticket(tid)).status, 'resolved');
+});
+
+test('exchange not delivered: the new piece comes back, the ticket is closed, the first order stays « Livrée »', async () => {
+  const first = await deliveredOrder('0550 77 10 07', 'PC-0007', prod.pid, prod.vid);
+  const s0 = await pieces(prod.vid);
+  const { ex, tid } = await shippedExchange(first, 'wrong', 'PC-0007-EX');
+  assert.deepEqual(await pieces(prod.vid), { sell: s0.sell - 1, broken: s0.broken });
+  await call('orders.setFollow', await as(EMAILS.suivi), { ids: [ex], status: 'returning', note: 'client absent' });
+  await call('orders.setFollow', await as(EMAILS.depot), { ids: [ex], status: 'returned' });
+  assert.deepEqual(await pieces(prod.vid), s0, 'the new piece is back');
+  assert.deepEqual(await stockLines(ex), [['shipped', prod.vid, -1, 0], ['returned', prod.vid, 1, 0]]);
+  assert.equal((await ticket(tid)).status, 'closed');
+  // the customer kept the old piece: a scan « échange » puts nothing in stock
+  assert.equal((await scanBack(ex)).kind, 'bad');
+  assert.deepEqual(await pieces(prod.vid), s0);
+  assert.deepEqual(await stockLines(first), [['shipped', prod.vid, -2, 0]]);
+  assert.equal((await order(first)).follow_status, 'delivered');
 });
