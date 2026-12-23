@@ -117,11 +117,6 @@ jobs:
           export OUT_DIR="$PWD/.staging/app-smoke/published"
           mkdir -p "$OUT_DIR"
           bash scripts/app-smoke.sh "$RUNNER_TEMP/people.apk" "$PEOPLE_BUILD" 2>&1 | tee "$OUT_DIR/smoke.log"
-      - name: The app people have was not tried
-        if: always() && steps.people.outcome == 'failure'
-        run: |
-          echo "::error::the app of the download page could not be read, so it was not tried (see the step « The app people have »)"
-          exit 1
       # on the run's page, without opening the log
       - name: Where it stopped
         if: failure()
@@ -133,6 +128,12 @@ jobs:
       - name: The server's last words
         if: failure()
         run: tail -60 server.log
+      # after the two steps above: they speak of a test that stopped, not of a page that could not be read
+      - name: The app people have was not tried
+        if: ${{ !cancelled() && steps.people.outcome == 'failure' }}
+        run: |
+          echo "::error::the app of the download page could not be read, so it was not tried (see the step « The app people have »)"
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
