@@ -10,6 +10,7 @@ const read = (p: string) => readFileSync(join(__dirname, '..', '..', '..', '..',
 
 test('appBuildOf: a plain number or nothing', () => {
   assert.equal(APP_BUILD_HEADER, 'x-pilotix-app');
+  assert.ok(read('apps/web/src/lib/appBuild.ts').includes(`const HEADER = '${APP_BUILD_HEADER}';`), 'the page sends the name the server reads');
   assert.equal(appBuildOf('86'), 86);
   assert.equal(appBuildOf('0'), 0, 'an app made before the updater');
   for (const bad of [undefined, null, '', ' ', '-1', '8.6', '86, 57', '1e3', '0x10', '86a', '1234567', 86, ['86'], '٨٦']) assert.equal(appBuildOf(bad), null, String(bad));
