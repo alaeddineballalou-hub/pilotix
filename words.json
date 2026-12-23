@@ -911,6 +911,10 @@
    "hash": "6db3c5a5a8bf",
    "words": "Jobs get their own box on the live server, so a heavy job no longer slows the agents"
   },
+  "S-11f": {
+   "hash": "89e6113074e9",
+   "words": "4 small fixes now that jobs run apart: no missed alert, nothing done or sent twice"
+  },
   "S-14a": {
    "hash": "479d491377b5",
    "words": "A courier that is down is not called for 2 minutes; screens say when it tries again"
@@ -1152,6 +1156,26 @@
   "D43": {
    "hash": "d175efd347e1",
    "words": "The delivery price Dellal tells a customer (P2-04). You chose A: once the product is known, Dellal says its real delivery price, the same as the order (before that, « à partir de … »), so no surprise at the door."
+  },
+  "D44": {
+   "hash": "1625b0829b01",
+   "words": "The background jobs in their own box on the live server (S-11e2). You chose A: yes; the autopilot puts it on main and on the Deploy page, for your « Déployer cette nuit »."
+  },
+  "D45": {
+   "hash": "1d13a5573b5d",
+   "words": "Who must use the new 6-digit login code (R-06c). You chose A: nobody is obliged, each person chooses; later you can still oblige administrators and sellers (B)."
+  },
+  "D46": {
+   "hash": "f2fd30b84887",
+   "words": "Saving the phone app's key on its own in GitHub (R-11c2). You chose A: you do it once on the server (about 10 minutes, docs/secrets.md part 2.1) and write « done » once the step 3 test shows the right certificate."
+  },
+  "D47": {
+   "hash": "059dc0af16a6",
+   "words": "Who puts the way to a new phone app key after a theft (R-11f) on main. You chose A: after 22:00 you say « push R-11f » in a Claude chat on your PC; it rebases the branch on main, checks again and pushes it."
+  },
+  "D48": {
+   "hash": "5a6de2539bc6",
+   "words": "The report of the old stock and money mistakes (P2-09a): one more check by the second AI. You chose A: it checks once more, and the tool goes on main only if it says yes."
   },
   "D49": {
    "hash": "b1991d61c27b",
