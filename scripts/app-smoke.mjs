@@ -141,6 +141,13 @@ const CARD = '.pxp-list .pxp-card, table.qtbl tbody tr';
 const HOME = 'a.kpi[href$="/confirmation"]';
 const firstScreen = () => until('Accueil or the Confirmation list', (card, home) => (document.querySelector(card) ? 'list' : document.querySelector(home) ? 'home' : ''), CARD, HOME);
 const openApp = () => adb('shell', 'am', 'start', '-W', '-n', `${APP}/.MainActivity`);
+/**
+ * The app stopped and its own data gone, its login with it (adb is root here); red when anything is left. Never
+ * `pm clear`: it answers « Success » while its order to stop the app still waits in Android's queue; on a phone that has
+ * just started, that order then closed the app this test had just opened, and its page was never there (P3-07c).
+ */
+const DATA = `find /data/user/0/${APP} /data/user_de/0/${APP} -mindepth 1`;
+const asNew = () => adb('shell', `am force-stop ${APP} && while pidof ${APP} >/dev/null; do sleep 0.2; done && ${DATA} -delete >/dev/null && [ -z "$(${DATA})" ]`);
 
 async function confirmOne() {
   for (let i = 0; i < 10; i++) {
@@ -181,7 +188,7 @@ async function confirmOne() {
 
 async function main() {
   await new Promise((ok, no) => box.once('error', no).listen(443, '127.0.0.1', ok));
-  adb('shell', 'pm', 'clear', APP);
+  asNew();
   adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS');
 
   step('the app opens and finds Pilotix: the login form');

@@ -56,7 +56,13 @@ finish() {
   if [ "$code" != 0 ]; then for i in $(seq 1 10); do kill -0 "$EMU" 2>/dev/null || break; sleep 1; done; fi
   if [ "$code" != 0 ] && ! kill -0 "$EMU" 2>/dev/null; then echo "the emulator is dead"; tail -5 "$LOG"; code=$CRASHED; fi
   # the phone's own log, kept with the run's files: why the app did not answer
-  if [ "$code" != 0 ] && [ "$code" != "$CRASHED" ]; then timeout 30 adb logcat -d > "$OUT_DIR/logcat.txt" 2>/dev/null || true; fi
+  if [ "$code" != 0 ] && [ "$code" != "$CRASHED" ]; then
+    timeout 30 adb logcat -b all -d > "$OUT_DIR/logcat.txt" 2>/dev/null || true
+    # and on the run's page: is the app there, is its screen, when did it start, what ended it (P3-07c)
+    echo "the app's process: $(timeout 10 adb shell pidof com.pilotix.app 2>/dev/null || echo none)"
+    timeout 20 adb shell dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity || true
+    grep -aE 'am_(proc_start|proc_died|kill|crash|anr).*com\.pilotix\.app|FATAL EXCEPTION|Fatal signal' "$OUT_DIR/logcat.txt" | cut -c1-220 | tail -10 || true
+  fi
   adb emu kill >/dev/null 2>&1 || true
   rm -rf "$T"
   exit "$code"
@@ -103,6 +109,14 @@ for h in pilotix.online direct.pilotix.online; do
   done
   case "$SEEN" in *"(10.0.2.2)"*) echo "$h → 10.0.2.2" ;; *) echo "::error::the emulator would open the real $h: stopped ($SEEN)"; exit 1 ;; esac
 done
+
+# Google Play services starts itself again now and then on a new phone (probably its own updates). Android then closes every app that
+# had asked its fonts provider for something, this one too (seen in the phone's log, P3-07c: « depends on provider …
+# FontsProvider in dying proc »): its page is gone with nothing wrong in Pilotix. In this emulator that provider is off, the
+# rest of Play services stays. Not tried here, then: Google's downloaded fonts and emoji, and that closing by Android,
+# which can happen on a real phone too.
+FONTS=com.google.android.gms/.fonts.provider.FontsProvider
+adb shell pm disable "$FONTS" | grep -q 'new state: disabled' || { echo "::error::the fonts provider of Google Play services is still on"; exit 1; }
 
 echo "== the app"
 adb install "$APK"
