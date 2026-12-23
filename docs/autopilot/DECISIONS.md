@@ -710,7 +710,7 @@ The next run applies it.
 - Answer:
 
 ### D49 — May Phase 3 start while the old differences wait?
-- Status: open
+- Status: closed
 - Holds: P3-01 (and every task after it: P3-07, R-07, R-09, R-10, Phase 4, S-06, S-03, S-02…)
 - Why it needs you: Phase 3 starts only when Phase 2 is finished, and P2-09 (the old mistakes) will need your choices one by
   one. No other task can start. Changing the plan's order is your choice (as for D42).
@@ -720,4 +720,4 @@ The next run applies it.
   apart. With B, the robot waits until they are all decided.
 - Options: A) start Phase 3 now: « P2 done » means every P2 row done except P2-09, P2-09a and P2-09b (recommended)
   B) wait until P2-09 is finished
-- Answer:
+- Answer: A — start Phase 3 now: « P2 done » means every P2 row done except P2-09, P2-09a and P2-09b. « Start Phase 3 », 23 Dec 2026 (the owner, in the autopilot’s chat)
