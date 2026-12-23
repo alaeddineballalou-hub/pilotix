@@ -157,19 +157,25 @@ const pieces = async (vid: number) => {
 };
 const reservedOf = async (vid: number) => num((await db.query(`SELECT COALESCE(sum(n), 0) AS n FROM (${RESERVED}) r WHERE r.variant_id = $1`, [vid]))[0].n);
 const ticket = async (id: number) => (await db.query('SELECT * FROM complaints WHERE id = $1', [id]))[0] as any;
-/** the order's stock lines: reason, variant, pieces to sell, broken pieces */
-const stockLines = async (id: number) =>
-  (await db.query('SELECT reason, variant_id, delta, broken_delta FROM stock_movements WHERE order_id = $1 ORDER BY id', [id])).map((m: any) => [m.reason, num(m.variant_id), num(m.delta), num(m.broken_delta)]);
+/** the order's stock lines: reason, variant, pieces to sell, broken pieces — each in the order's own depot */
+const stockLines = async (id: number) => {
+  const wh = num((await order(id)).warehouse_id);
+  return (await db.query('SELECT reason, variant_id, warehouse_id, delta, broken_delta FROM stock_movements WHERE order_id = $1 ORDER BY id', [id])).map((m: any) => {
+    assert.equal(num(m.warehouse_id), wh, `${m.reason}: the order's own depot`);
+    return [m.reason, num(m.variant_id), num(m.delta), num(m.broken_delta)];
+  });
+};
 const lineOf = async (id: number) => num((await db.query('SELECT id FROM order_items WHERE order_id = $1', [id]))[0].id);
 const scanBack = async (ex: number) => (await call('depot.scan', await as(EMAILS.depot), { orderId: ex, code: '', mode: 'exchange' })) as any;
 
-/** two variants of one product, both in stock */
+/** two variants of one product, both in stock, the second one 700 DA dearer */
 async function twoVariants() {
   const r = await db.query(`SELECT v.id, v.product_id FROM product_variants v JOIN products p ON p.id = v.product_id AND p.active AND NOT p.is_service
     WHERE v.active AND (SELECT count(*) FROM product_variants x WHERE x.product_id = v.product_id AND x.active) >= 2 ORDER BY v.product_id, v.id LIMIT 2`);
   assert.equal(r.length, 2);
   const [old, fresh] = r.map((x: any) => num(x.id));
   await db.query('UPDATE stock SET qty = qty + 50 WHERE variant_id = ANY($1)', [[old, fresh]]);
+  await db.query('UPDATE product_variants SET price = p.price + CASE WHEN product_variants.id = $2 THEN 700 ELSE 0 END FROM products p WHERE p.id = product_variants.product_id AND product_variants.id = ANY($1)', [[old, fresh], fresh]);
   return { pid: num(r[0].product_id), old, fresh };
 }
 
@@ -197,7 +203,8 @@ test('exchange, wrong colour: ticket → new piece out → ticket resolved → o
   assert.equal(paid.cashed, true);
   const gone = { sell: old0.sell - 2, broken: old0.broken };
   assert.deepEqual(await pieces(p.old), gone);
-  const stats0: any = await call('stats.overview', admin, today());
+  const range = today();
+  const stats0: any = await call('stats.overview', admin, range);
 
   // SAV: the ticket, then « échange » of ONE of the 2 pieces — its order goes straight to « À préparer », never called
   const t: any = await call('sav.create', suivi, { orderId: first, type: 'wrong', details: 'mauvaise couleur' });
@@ -208,7 +215,7 @@ test('exchange, wrong colour: ticket → new piece out → ticket resolved → o
   assert.deepEqual([x.conf_status, x.follow_status, x.is_exchange, num(x.original_order_id)], ['confirmed', 'to_prepare', true, first]);
   const what = [{ variantId: p.old, qty: 1 }];
   assert.deepEqual([num(x.sav_ticket_id), x.sav_ex_kind, x.sav_ex_back], [num(t.id), 'variant', what], 'the parcel keeps its ticket and what comes back');
-  assert.equal(num(x.total), num(x.subtotal) + 300, 'the customer pays the delivery (and the difference, if any)');
+  assert.deepEqual([num(x.subtotal), num(x.delivery_fee), num(x.total)], [700, 300, 1000], 'the customer pays the difference and the delivery, never the full price again');
   const tk = await ticket(t.id);
   assert.deepEqual([tk.status, num(tk.exchange_order_id), tk.exchange_kind, tk.exchange_back], ['progress', ex, 'variant', what]);
   assert.equal(await reservedOf(p.fresh), resFresh0 + 1, 'the new piece is reserved');
@@ -254,7 +261,7 @@ test('exchange, wrong colour: ticket → new piece out → ticket resolved → o
   assert.deepEqual(await pieces(p.old), home);
 
   // Statistiques: the exchange is not one more sale, and the first order still counts as delivered
-  const stats1: any = await call('stats.overview', admin, today());
+  const stats1: any = await call('stats.overview', admin, range);
   for (const k of ['received', 'confirmed', 'shipped', 'delivered', 'cashed']) {
     assert.equal(typeof stats0[k], 'number', k);
     assert.equal(stats1[k], stats0[k], k);
