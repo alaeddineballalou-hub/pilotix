@@ -23,6 +23,7 @@ import { keepApiStats, newRequestId, stopKeepingApiStats, tagConsole, watchReque
 import { config } from './config';
 import { DoctorLogger, keepDoctor, stopKeepingDoctor, watchProcess, WORKER_DOCTOR_KEY } from './doctor';
 import * as core from '@pilotix/core';
+import { keepBothLock, stopBothLock } from './bothlock';
 import { CoreModule, CoreService } from './core.service';
 import { JobsModule } from './jobs';
 import { LiveRelayModule } from './liverelay';
@@ -52,6 +53,7 @@ class LimitsKeeper implements OnApplicationShutdown {
     await shieldGate.stop();
     stopWorkerWatch();
     stopZrShared();
+    stopBothLock();
   }
 }
 
@@ -64,6 +66,7 @@ class WorkerKeeper implements OnApplicationShutdown {
   async onApplicationShutdown() {
     await stopKeepingDoctor();
     stopZrShared();
+    stopBothLock();
   }
 }
 
@@ -90,6 +93,8 @@ async function bootstrapWorker() {
   await keepDoctor(config.redisUrl, undefined, WORKER_DOCTOR_KEY, 10_000);
   // ZR's speed limits, one budget for both processes (S-11e1)
   await keepZrShared();
+  // and what must run once at a time, whichever process runs it (S-11f)
+  await keepBothLock();
   const app = await NestFactory.createApplicationContext(WorkerModule, { logger });
   app.enableShutdownHooks();
   new Logger('Pilotix').log('Worker ready (PROCESS_ROLE=worker: background jobs only, no HTTP port)');
@@ -181,6 +186,8 @@ async function bootstrap() {
   // ZR's speed limits, one budget for both processes, and the red alerts when the worker is silent (S-11e1; one process:
   // neither does anything)
   await keepZrShared();
+  // and what must run once at a time, whichever process runs it (S-11f)
+  await keepBothLock();
   startWorkerWatch(app.get(CoreService));
   // the live shields, read now and every 10 s
   await startShields(app.get(CoreService));

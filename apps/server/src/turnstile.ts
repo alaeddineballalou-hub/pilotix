@@ -11,6 +11,7 @@
 import { Logger } from '@nestjs/common';
 import { repairTurnstileSecrets, rotateTurnstileSecrets, sealPlatformSetting, sealString } from '@pilotix/core';
 import type { CoreService } from './core.service';
+import { BUSY, oneForBoth } from './bothlock';
 import { config } from './config';
 
 const log = new Logger('Turnstile');
@@ -96,6 +97,8 @@ async function wanted(core: CoreService): Promise<string[]> {
 }
 
 let running: Promise<TsStatus> | null = null;
+/** How long a sync waits for the other process's (S-11f): the domain just changed may have come too late for that one. */
+const WAIT_MS = 45_000;
 /** The widgets' secrets are compared with Cloudflare's every 20 minutes at most (a sync also runs at each domain check). */
 const REPAIR_MS = 20 * 60_000;
 let repairedAt = 0;
@@ -103,13 +106,16 @@ let repairedAt = 0;
 /**
  * Brings the widgets in step with the domains: removes the domains no longer wanted, puts each new one in a widget with
  * room (a new widget when all are full), and tells Cloudflare. Runs after a shop's domain changes, every 30 minutes,
- * and from the Doctor. One at a time.
+ * and from the Doctor. One at a time, the website and the worker together (two at once would make a widget twice).
  */
 export function syncTurnstile(core: CoreService): Promise<TsStatus> {
   if (!running)
-    running = doSync(core).finally(() => {
-      running = null;
-    });
+    running = oneForBoth('turnstile', () => doSync(core), WAIT_MS)
+      // still not over: the next sync (30 minutes) does the rest
+      .then((r) => (r === BUSY ? turnstileStatus(core) : r))
+      .finally(() => {
+        running = null;
+      });
   return running;
 }
 
@@ -283,15 +289,27 @@ export async function turnstileStatus(core: CoreService): Promise<TsStatus> {
 export async function saveTurnstileConfig(core: CoreService, input: { accountId: string; token: string }): Promise<TsStatus> {
   const accountId = input.accountId.trim();
   if (!/^[0-9a-f]{32}$/i.test(accountId)) throw new Error('Account ID Cloudflare invalide (32 caractères, sur la page d’accueil du compte)');
-  const old = await readConfig(core);
   const token = input.token.trim();
   if (token.length < 20) throw new Error('Collez le nouveau jeton API Cloudflare (l’ancien reste tant que le nouveau n’est pas accepté)');
   // the token can read the account's widgets: it works
   await cf({ accountId, token }, 'GET', '/challenges/widgets?per_page=1');
   // a sync under way works with the old account: it ends first, so that the one below starts with the new
   while (running) await running.catch(() => null);
+  running = oneForBoth('turnstile', () => replaceConfig(core, accountId, token), WAIT_MS)
+    .then((r) => {
+      if (r === BUSY) throw new Error('Une synchronisation avec Cloudflare est en cours : réessayez dans une minute');
+      return r;
+    })
+    .finally(() => {
+      running = null;
+    });
+  return running;
+}
+
+async function replaceConfig(core: CoreService, accountId: string, token: string): Promise<TsStatus> {
+  const old = await readConfig(core);
   // another Cloudflare account: the widgets of the old one are not usable with it (made again by the sync)
   if (old && old.accountId !== accountId) await core.t.platform.query(`DELETE FROM platform.turnstile_widgets`);
   await writeConfig(core, { ...(old ?? {}), accountId, token, ...(old && old.accountId !== accountId ? { waiting: [], lastError: null } : {}) });
-  return syncTurnstile(core);
+  return doSync(core);
 }

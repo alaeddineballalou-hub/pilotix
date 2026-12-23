@@ -21,7 +21,11 @@ import { openSealed } from './secretbox';
  *    stopped ». A job is one process's at a time.
  *  - Redis away or not configured: sent at once, in the background, with one try, as before. Nothing is asked of a Redis
  *    that is not there (it would write the e-mail once back, and it would leave twice); one that stops answering in the
- *    middle of the saving may have it all the same: the e-mail is marked « gone », and its copy is dropped.
+ *    middle of the saving may have it all the same: the e-mail is marked « gone », and its copy is dropped, by the other
+ *    process too (S-11f): the mark and a try's claim are the same key, the first one wins. Already claimed: the queue has
+ *    it, it is not sent here. Redis back after a cut: what was saved before waits a little, for the marks to arrive.
+ *    Left open: Redis silent for the sender alone, longer than the mark is waited for, or the sender killed before its mark
+ *    is written: the e-mail can then leave twice (a warning in the log for the first).
  *
  * Not here: the control room's login code (platform.ts), waited for on purpose so the person is told when it cannot leave.
  */
@@ -44,6 +48,12 @@ const STOP_MS = 5000;
 /** The claim outlives every try. */
 const CLAIM_S = 86_400;
 const GONE = 'gone';
+/** The mark is waited for this long before the e-mail leaves without the queue. */
+const MARK_MS = 1000;
+/** After a cut, the marks of the other process arrive within this time (ioredis tries again every 2 s at most). */
+const BACK_MS = 5000;
+/** A try found the mark at the last moment. */
+class SentAside extends Error {}
 const claimKey = (id: string) => `pilotix:mail:claim:${id}`;
 
 let conns: IORedis[] = [];
@@ -56,6 +66,8 @@ let patient: IORedis | null = null;
 const gone = new Set<string>();
 let pauses: readonly number[] = MAIL_PAUSES;
 let awayAt = 0;
+/** when Redis was last back (or first there) */
+let backAt = 0;
 
 /** One line a minute while Redis is away. */
 function away(why: string) {
@@ -81,6 +93,7 @@ export function startMails(redisUrl: string | undefined, opts: { pauses?: readon
     return c;
   };
   const s = (save = open({ maxRetriesPerRequest: 1, enableOfflineQueue: false }));
+  s.on('ready', () => (backAt = Date.now()));
   patient = open({ maxRetriesPerRequest: null });
   const q = (queue = new Queue<MailJob>(MAIL_QUEUE, { connection: s }));
   q.on('error', (e) => away(e.message));
@@ -152,8 +165,8 @@ async function saved(kind: MailKind, m: Mail, until?: number): Promise<boolean> 
     return true;
   } catch (e: any) {
     // Redis may have it all the same, now or once back: its copy must not leave too
+    if (await taken(id, p)) return true;
     gone.add(id);
-    p?.set(claimKey(id), GONE, 'EX', CLAIM_S).catch(() => null);
     away(`${e?.message ?? e}: e-mail sent without the queue`);
     return false;
   } finally {
@@ -161,9 +174,29 @@ async function saved(kind: MailKind, m: Mail, until?: number): Promise<boolean> 
   }
 }
 
+/** Marks an e-mail as sent without the queue; true when a try of the queue already claimed it (then it is the queue's). */
+async function taken(id: string, p: IORedis | null): Promise<boolean> {
+  if (!p) return false;
+  let late = false;
+  const mark = p.set(claimKey(id), GONE, 'EX', CLAIM_S, 'NX').then(
+    (r) => {
+      if (r === null && late) log.warn('redis: an e-mail sent without the queue may have left from the queue too');
+      return r === null;
+    },
+    () => false,
+  );
+  let timer: NodeJS.Timeout | undefined;
+  const r = await Promise.race([mark, new Promise<false>((ok) => (timer = setTimeout(() => ok(false), MARK_MS)))]);
+  clearTimeout(timer);
+  late = !r;
+  return r;
+}
+
 async function work(job: Job<MailJob>, redis: IORedis): Promise<void> {
   const { until } = job.data;
   const key = claimKey(job.id!);
+  const wait = backAt + BACK_MS - Date.now();
+  if (job.timestamp < backAt && wait > 0) await new Promise((r) => setTimeout(r, wait));
   if (gone.has(job.id!) || (await redis.get(key)) === GONE) return;
   if (until && Date.now() >= until) throw new UnrecoverableError('Trop tard : le lien de cet e-mail ne marche plus');
   let m: Mail;
@@ -178,10 +211,12 @@ async function work(job: Job<MailJob>, redis: IORedis): Promise<void> {
       id: job.id!,
       beforeText: async () => {
         mine = (await redis.set(key, '1', 'EX', CLAIM_S, 'NX')) === 'OK';
+        if (!mine && (await redis.get(key)) === GONE) throw new SentAside();
         if (!mine) throw new MailMaybeSent('un essai coupé juste avant la réponse');
       },
     });
   } catch (e: any) {
+    if (e instanceof SentAside) return;
     const why = String(e?.message ?? e);
     if (e instanceof MailMaybeSent) throw new UnrecoverableError(`Peut-être déjà arrivé, pas renvoyé : ${why}`);
     // the mail server said no: nothing left, the next try may claim it again

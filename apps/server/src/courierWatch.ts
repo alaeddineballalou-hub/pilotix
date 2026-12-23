@@ -5,6 +5,7 @@
 // e-mail listing the new lines (none when nothing changed).
 import { Logger } from '@nestjs/common';
 import * as core from '@pilotix/core';
+import { BUSY, heldForBoth, oneForBoth } from './bothlock';
 import { config } from './config';
 import type { CoreService } from './core.service';
 import { mailConfigured } from './mail';
@@ -26,10 +27,18 @@ export function couriers(): any {
   return m;
 }
 
-/** One at a time: the memory and the to-do list are read, changed and saved whole (the calls to the companies are not). */
+/**
+ * One at a time: the memory and the to-do list are read, changed and saved whole (the calls to the companies are not).
+ * The website's tests and the worker's daily look wait for each other too (S-11f); it is short, so a wait that lasts is not
+ * waited for any longer.
+ */
 let chain: Promise<unknown> = Promise.resolve();
 function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const next = chain.then(fn, fn);
+  const turn = async () => {
+    const r = await oneForBoth('courier-list', fn, 30_000);
+    return r === BUSY ? fn() : r;
+  };
+  const next = chain.then(turn, turn);
   chain = next.catch(() => null);
   return next;
 }
@@ -92,7 +101,8 @@ export async function runCheckAll(c: CoreService, list: string[]): Promise<core.
 }
 
 let running = false;
-export const watchRunning = () => running;
+/** A look is under way, here or in the other process. */
+export const watchRunning = async () => running || (await heldForBoth('courier-watch'));
 
 /**
  * The whole look. `by`: who asked (« Vérifier maintenant »), null for the daily look — the only one that sends the
@@ -101,6 +111,15 @@ export const watchRunning = () => running;
 export async function watchNow(c: CoreService, by: string | null): Promise<{ added: number; notes: string[] } | null> {
   if (running) return null;
   running = true;
+  try {
+    const r = await oneForBoth('courier-watch', () => lookOnce(c, by));
+    return r === BUSY ? null : r;
+  } finally {
+    running = false;
+  }
+}
+
+async function lookOnce(c: CoreService, by: string | null): Promise<{ added: number; notes: string[] }> {
   const added: core.WatchItem[] = [];
   const notes: string[] = [];
   let companies: string[] = [];
@@ -135,7 +154,6 @@ export async function watchNow(c: CoreService, by: string | null): Promise<{ add
     await core
       .addWatchItems(c.t, [], { run: { at: new Date().toISOString(), by, companies: companies.length, added: added.length, notes: notes.slice(0, 30) } })
       .catch((e) => log.error(`summary not saved: ${(e as Error).message}`));
-    running = false;
   }
   log.log(`look by ${by ?? 'the daily job'}: ${companies.length} companies, ${added.length} new line(s)${notes.length ? `, ${notes.length} note(s)` : ''}`);
   if (!by && added.length) await mailNew(c, added);

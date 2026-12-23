@@ -4,7 +4,7 @@
 // the same passphrase. Without the passphrase the copies are unreadable, by Backblaze too. Its keys are kept sealed.
 // To read a copy back:  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in <file>.sql.gz.enc -out <file>.sql.gz
 import { Logger } from '@nestjs/common';
-import { askOutside, orDown, sealPlatformSetting } from '@pilotix/core';
+import { AppError, askOutside, orDown, sealPlatformSetting } from '@pilotix/core';
 import { createCipheriv, createHash, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
+import { BUSY, oneForBoth } from './bothlock';
 import { config } from './config';
 import type { CoreService } from './core.service';
 import { dataKeyLines } from './secretbox';
@@ -214,13 +215,24 @@ export async function encryptFile(src: string | Buffer, dst: string, passphrase:
 
 let running: Promise<OffsiteStatus> | null = null;
 
-/** The newest backup sent (when it is not yet, or `force`), with the key of the saved secrets. One at a time. */
+/**
+ * The newest backup sent (when it is not yet, or `force`), with the key of the saved secrets. One at a time, the website's
+ * button and the worker's timer together (S-11f): the button says so, the timer leaves it to the other.
+ */
 export function sendOffsite(core: CoreService, force = false): Promise<OffsiteStatus> {
   if (!running)
-    running = doSend(core, force).finally(() => {
+    running = sendOnce(core, force).finally(() => {
       running = null;
     });
   return running;
+}
+
+async function sendOnce(core: CoreService, force: boolean): Promise<OffsiteStatus> {
+  const r = await oneForBoth('offsite', () => doSend(core, force));
+  if (r !== BUSY) return r;
+  if (force) throw new AppError('conflict', 'Un envoi est déjà en cours : regardez dans quelques minutes');
+  // (the error of an earlier try is not this one's)
+  return { ...(await offsiteStatus(core)), lastError: null };
 }
 
 async function doSend(core: CoreService, force: boolean): Promise<OffsiteStatus> {

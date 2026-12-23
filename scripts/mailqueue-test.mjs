@@ -30,7 +30,7 @@ const PAUSES = [300, 300, 300, 300];
 
 // a second process that only works the queue, killed in the middle by the test
 if (process.argv[2] === 'child') {
-  startMails(REDIS, { pauses: PAUSES });
+  startMails(process.env.MQ_REDIS || REDIS, { pauses: PAUSES });
   process.send('ready');
   await new Promise(() => {});
 }
@@ -248,6 +248,68 @@ await stopMails();
   await stopMails();
   door.close();
   pairs.forEach((p) => p.forEach((s) => s.destroy()));
+}
+
+step('two processes, the saving cut: the other one never sends it too (S-11f)');
+{
+  // each process has its own door to Redis: open, deaf (what Redis answers is held), or shut
+  const makeDoor = async () => {
+    const pairs = new Set();
+    const d = { deaf: false, held: [] };
+    const server = createServer((a) => {
+      const b = connect(Number(at.port || 6379), at.hostname);
+      const pair = [a, b];
+      pairs.add(pair);
+      const pipe = (from, to, back) => from.on('data', (x) => (back && d.deaf ? d.held.push(() => to.write(x)) : to.write(x))).on('error', () => {}).on('close', () => (pairs.delete(pair), to.destroy()));
+      pipe(a, b, false);
+      pipe(b, a, true);
+    });
+    d.open = (port = 0) => new Promise((ok) => server.listen(port, '127.0.0.1', () => ok((d.port = server.address().port))));
+    d.shut = () => (server.close(), pairs.forEach((p) => p.forEach((s) => s.destroy())));
+    d.hear = () => ((d.deaf = false), d.held.splice(0).forEach((f) => f()));
+    await d.open();
+    d.url = `redis://127.0.0.1:${d.port}/12`;
+    return d;
+  };
+  const [mine, other] = [await makeDoor(), await makeDoor()];
+  const kid3 = fork(ME, ['child'], { env: { ...process.env, MQ_SMTP: String(PORT), MQ_REDIS: other.url } });
+  await new Promise((ok) => kid3.once('message', ok));
+  startMails(mine.url, { pauses: PAUSES, works: false });
+  await queueMail('alert', mail('warm@x.test'));
+  await until(() => got('warm@x.test').length);
+  await sleep(5000); // past the first wait of a process just connected
+  // saved, but its answer never came: the other process sent it meanwhile
+  mine.deaf = true;
+  const saving = queueMail('alert', mail('taken@x.test'));
+  await until(() => got('taken@x.test').length);
+  await sleep(4000);
+  const heard = sleep(1500).then(mine.hear);
+  await saving;
+  await heard;
+  await sleep(500);
+  check(got('taken@x.test').length === 1, 'the other process already sent it: not sent again', got('taken@x.test').length);
+  // saved, then Redis cut for both before anyone took it: sent without it; the other process is back first
+  mine.deaf = other.deaf = true;
+  const cut = queueMail('alert', mail('cutboth@x.test'));
+  await sleep(300);
+  mine.shut();
+  other.shut();
+  mine.held = [];
+  other.held = [];
+  mine.deaf = other.deaf = false;
+  await cut;
+  check(got('cutboth@x.test').length === 1, 'Redis cut in the middle: sent without it', { sent: got('cutboth@x.test').length, left: await left().catch((e) => e.message) });
+  const kept = await left();
+  await other.open(other.port);
+  await sleep(3000);
+  await mine.open(mine.port);
+  await until(async () => !(await left()), 40_000);
+  await sleep(500);
+  check(kept === 1 && got('cutboth@x.test').length === 1 && !(await left()), 'Redis back, the other process first: its copy is dropped', { kept, sent: got('cutboth@x.test').length, left: await left() });
+  kid3.kill('SIGKILL');
+  await stopMails();
+  mine.shut();
+  other.shut();
 }
 
 step('the website’s own given-up e-mails show in the Doctor of both processes');

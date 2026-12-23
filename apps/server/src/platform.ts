@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { config } from './config';
 import { CoreService } from './core.service';
 import { dismissDoctor, serverDoctor } from './doctor';
-import { runWatch, watchState } from './watchers';
+import { runWatch } from './watchers';
 import { rotateTurnstile, saveTurnstileConfig, syncTurnstile, turnstileStatus } from './turnstile';
 import { robotGate } from './robot';
 import { offsiteStatus, saveOffsite, sendOffsite, testOffsite } from './offsite';
@@ -292,8 +292,7 @@ export class PlatformController {
   @Post('doctor/watch')
   async doctorWatch(@Req() req: { staff: StaffSession }) {
     if (req.staff.role === 'support') throw new core.AppError('forbidden', 'Réservé au propriétaire et aux managers');
-    if (watchState.running) throw new core.AppError('conflict', 'Les tests tournent déjà : réessayez dans une minute');
-    await runWatch(this.core, { force: true });
+    if (!(await runWatch(this.core, { force: true }))) throw new core.AppError('conflict', 'Les tests tournent déjà : réessayez dans une minute');
     return serverDoctor(this.core);
   }
 
@@ -426,7 +425,7 @@ export class PlatformController {
   async courierWatch(@Req() req: { staff: StaffSession }) {
     if (req.staff.role === 'support') throw new core.AppError('forbidden', 'Réservé aux responsables');
     couriers();
-    if (watchRunning()) return { running: true, startedAt: null };
+    if (await watchRunning()) return { running: true, startedAt: null };
     const startedAt = new Date().toISOString();
     void watchNow(this.core, req.staff.name || req.staff.email).catch((e) => this.log.warn(`Courier watch: ${(e as Error).message}`));
     return { running: false, startedAt };

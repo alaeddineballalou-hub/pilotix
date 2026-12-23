@@ -14,6 +14,7 @@ import * as tls from "node:tls";
 import { Logger } from "@nestjs/common";
 import * as core from "@pilotix/core";
 import type { DoctorItem, DoctorLine } from "@pilotix/shared";
+import { BUSY, oneForBoth } from "./bothlock";
 import { config } from "./config";
 import type { CoreService, ShopRef } from "./core.service";
 import { checkSmtp, mailConfigured } from "./mail";
@@ -809,35 +810,40 @@ const DATA_LABEL: Record<DataFinding["check"], string> = {
 const ALERTED_KEY = "doctor_alerted";
 const ALERT_EVERY = 6 * H;
 
+/** False when a run is already under way, in this process or in the other (S-11f): nothing is run. */
 export async function runWatch(
   c: CoreService,
   opts: { force?: boolean } = {},
-): Promise<void> {
-  if (watchState.running) return;
+): Promise<boolean> {
+  if (watchState.running) return false;
   watchState.running = true;
   try {
-    const before = new Set(
-      (watchState.robot?.steps ?? []).filter((s) => !s.ok).map((s) => s.name),
-    );
-    await runRobot(c).catch((e) => log.warn(`robot: ${(e as Error).message}`));
-    watchState.robotFailedBefore = before;
-    await runOutside(c).catch((e) =>
-      log.warn(`outside: ${(e as Error).message}`),
-    );
-    if (opts.force || watchState.runs % 3 === 0 || !watchState.data)
-      await runData(c).catch((e) => log.warn(`data: ${(e as Error).message}`));
-    watchState.runs++;
-    // S-11b: the worker's Doctor copy is written again with this watch (the website reads it)
-    doctorState.changes++;
-    await addSample(c).catch((e) =>
-      log.warn(`samples: ${(e as Error).message}`),
-    );
-    await alertStaff(c).catch((e) =>
-      log.warn(`alert: ${(e as Error).message}`),
-    );
+    return (await oneForBoth("doctor-watch", () => watchOnce(c, opts))) !== BUSY;
   } finally {
     watchState.running = false;
   }
+}
+
+async function watchOnce(c: CoreService, opts: { force?: boolean }): Promise<void> {
+  const before = new Set(
+    (watchState.robot?.steps ?? []).filter((s) => !s.ok).map((s) => s.name),
+  );
+  await runRobot(c).catch((e) => log.warn(`robot: ${(e as Error).message}`));
+  watchState.robotFailedBefore = before;
+  await runOutside(c).catch((e) =>
+    log.warn(`outside: ${(e as Error).message}`),
+  );
+  if (opts.force || watchState.runs % 3 === 0 || !watchState.data)
+    await runData(c).catch((e) => log.warn(`data: ${(e as Error).message}`));
+  watchState.runs++;
+  // S-11b: the worker's Doctor copy is written again with this watch (the website reads it)
+  doctorState.changes++;
+  await addSample(c).catch((e) =>
+    log.warn(`samples: ${(e as Error).message}`),
+  );
+  await alertStaff(c).catch((e) =>
+    log.warn(`alert: ${(e as Error).message}`),
+  );
 }
 
 /**
