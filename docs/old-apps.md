@@ -87,7 +87,8 @@ version card, its apk, and the code it was made from (the tag `app-test`). The t
   login, its plugins, an order confirmed, closed and opened again, and red when an API is taken away.
 - The plugins asked of it are those of its own code: one added since is not missing. Its own list of names stays in
   `oldapps.test.ts`.
-- The download page does not answer, or its three parts do not agree after 5 tries: red, never skipped in silence.
+- The download page does not answer, or its three parts do not agree after 5 tries: the app just built is still
+  tried, and the run is red at its end, never skipped in silence.
 - To try it whatever its code: GitHub › Actions › Android smoke test › Run workflow › « Try the app of the download page ».
 
 It is the newest published app only: an older one still on a phone is not kept anywhere, so it cannot be tried.

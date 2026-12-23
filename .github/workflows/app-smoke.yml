@@ -73,8 +73,10 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
       - run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core
       # before the builds: a push of mobile/ to main replaces the download page some minutes later
+      # not readable: this version's own app is still tried, and the run is red at its end
       - name: The app people have
         id: people
+        continue-on-error: true
         env:
           FORCE: ${{ inputs.published }}
         run: bash scripts/app-published.sh "$RUNNER_TEMP/people.apk"
@@ -115,6 +117,11 @@ jobs:
           export OUT_DIR="$PWD/.staging/app-smoke/published"
           mkdir -p "$OUT_DIR"
           bash scripts/app-smoke.sh "$RUNNER_TEMP/people.apk" "$PEOPLE_BUILD" 2>&1 | tee "$OUT_DIR/smoke.log"
+      - name: The app people have was not tried
+        if: always() && steps.people.outcome == 'failure'
+        run: |
+          echo "::error::the app of the download page could not be read, so it was not tried (see the step « The app people have »)"
+          exit 1
       # on the run's page, without opening the log
       - name: Where it stopped
         if: failure()

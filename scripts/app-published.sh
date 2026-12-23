@@ -41,7 +41,9 @@ case "$same" in 0 | 1) ;; *) echo "::error::the app's code could not be compared
 
 # the plugins that app knows, from its own code: one added later is not asked of it
 PLUGINS=$(git grep -h -A3 '@CapacitorPlugin(' "$SHA" -- mobile/android/app/src/main/java | grep -oE '\bname = "[A-Za-z]+"' | cut -d'"' -f2 | sort -u | paste -sd' ' -) || true
-[ -n "$PLUGINS" ] || { echo "::error::no plugin found in the code of the published app"; exit 1; }
+# every plugin of its code, or red: one whose name is not read would silently not be asked
+MADE=$(git grep -h '^ *@CapacitorPlugin(' "$SHA" -- mobile/android/app/src/main/java | wc -l | tr -d ' ')
+[ "$MADE" -gt 0 ] && [ "$(wc -w <<< "$PLUGINS" | tr -d ' ')" = "$MADE" ] || { echo "::error::the published app has $MADE plugins, names read: ${PLUGINS:-none}"; exit 1; }
 
 TRY=yes
 if [ "$same" = 0 ] && [ "${FORCE:-}" != true ]; then TRY=no; fi
