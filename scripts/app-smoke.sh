@@ -4,6 +4,8 @@
 #
 #   bash scripts/app-smoke.sh <the app's apk> <its build number>       (Linux with KVM and the Android SDK)
 #
+# Run a second time with the app of the download page (scripts/app-published.sh, R-07c) when its code is another one.
+#
 # The app opens https://pilotix.online and nothing else. Inside this throw-away emulator only, that name is this computer
 # (the emulator's hosts file) and a certificate made for this run is trusted. When the emulator does not see it so, the
 # test stops before the app is opened: it never reaches the live site.
@@ -64,6 +66,9 @@ finish() {
     grep -aE 'am_(proc_start|proc_died|kill|crash|anr).*com\.pilotix\.app|FATAL EXCEPTION|Fatal signal' "$OUT_DIR/logcat.txt" | cut -c1-220 | tail -10 || true
   fi
   adb emu kill >/dev/null 2>&1 || true
+  # really gone, so that a second run (the published app, R-07c) never talks to this one
+  for i in $(seq 1 30); do kill -0 "$EMU" 2>/dev/null || break; sleep 1; done
+  kill -9 "$EMU" 2>/dev/null || true
   rm -rf "$T"
   exit "$code"
 }

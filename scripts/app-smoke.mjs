@@ -29,6 +29,9 @@ const BUILD = Number(process.env.APP_BUILD || 0);
 const BREAK = process.env.BREAK || '';
 const WAIT = Number(process.env.WAIT_MS || 120_000);
 const APP = 'com.pilotix.app';
+// the app's plugins the page must see. The published app (scripts/app-published.sh) gives its own list in APP_PLUGINS: one
+// added since is not asked of it. A question to a plugin newer than that app goes behind the same check.
+const PLUGINS = (process.env.APP_PLUGINS || 'AppUpdate WaShare PilotixPush CallRec AppErrors PlayIntegrity').split(' ').filter(Boolean);
 const EMAIL = 'samira@demo.pilotix.dz';
 const PASS = 'demo-pilotix'; // the made-up demo shop's password (seed:demo)
 const DEBUG_PORT = 9333;
@@ -207,7 +210,7 @@ async function main() {
     const ask = (p, m) => Promise.race([c.nativePromise(p, m, {}), new Promise((_, no) => setTimeout(() => no(new Error(`${p}.${m}: no answer`)), 10_000))]);
     return { ua: navigator.userAgent, plugins: c.PluginHeaders.map((h) => h.name), build: Number((await ask('AppUpdate', 'info')).build), push: await ask('PilotixPush', 'state'), phone: !!(await ask('CallRec', 'facts')) };
   });
-  for (const p of ['AppUpdate', 'WaShare', 'PilotixPush', 'CallRec', 'AppErrors', 'PlayIntegrity']) if (!app.plugins.includes(p)) throw new Error(`the page does not see the app's plugin ${p}`);
+  for (const p of PLUGINS) if (!app.plugins.includes(p)) throw new Error(`the page does not see the app's plugin ${p}`);
   if (!/\bPilotixApp\b/.test(app.ua)) throw new Error('the app does not say it is PilotixApp');
   if (BUILD && app.build !== BUILD) throw new Error(`AppUpdate says build ${app.build}, the app is ${BUILD}`);
 

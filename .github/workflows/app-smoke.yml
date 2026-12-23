@@ -2,6 +2,7 @@
 # app, on Android's emulator, on its branch. The app shows the whole website, so « an API it uses » is any of them: the
 # server, the rules it runs, and the website's side of the app. It builds a test app that is thrown away: nothing is
 # published (that is mobile.yml, on main, for a change of mobile/), no secret is read, the live site is never opened.
+# When the app people have (the download page) is made of another code than this version's, it is tried too (R-07c).
 name: Android smoke test
 
 on:
@@ -17,8 +18,14 @@ on:
       - '**/package-lock.json'
       - '!**/*.md'
       - 'scripts/app-smoke.*'
+      - 'scripts/app-published.sh'
       - '.github/workflows/app-smoke.yml'
   workflow_dispatch:
+    inputs:
+      published:
+        description: Try the app of the download page even when its code is this version's
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,7 +38,7 @@ jobs:
   smoke:
     name: The phone app on Android against this version
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16-alpine
@@ -65,6 +72,12 @@ jobs:
           # no Gradle cache: mobile.yml's published build must never restore files saved here
       - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
       - run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core
+      # before the builds: a push of mobile/ to main replaces the download page some minutes later
+      - name: The app people have
+        id: people
+        env:
+          FORCE: ${{ inputs.published }}
+        run: bash scripts/app-published.sh "$RUNNER_TEMP/people.apk"
       - name: The server, the website and the app, side by side
         run: |
           npm run build -w @pilotix/server > server-build.log 2>&1 & S=$!
@@ -92,12 +105,24 @@ jobs:
           sudo sysctl -q -w net.ipv4.ip_unprivileged_port_start=443 kernel.core_pattern=core
           mkdir -p .staging/app-smoke
           bash scripts/app-smoke.sh mobile/android/app/build/outputs/apk/debug/app-debug.apk "$PILOTIX_BUILD" 2>&1 | tee .staging/app-smoke/smoke.log
+      - name: The app people have, against this version
+        if: steps.people.outputs.try == 'yes'
+        shell: bash
+        env:
+          APP_PLUGINS: ${{ steps.people.outputs.plugins }}
+          PEOPLE_BUILD: ${{ steps.people.outputs.build }}
+        run: |
+          export OUT_DIR="$PWD/.staging/app-smoke/published"
+          mkdir -p "$OUT_DIR"
+          bash scripts/app-smoke.sh "$RUNNER_TEMP/people.apk" "$PEOPLE_BUILD" 2>&1 | tee "$OUT_DIR/smoke.log"
       # on the run's page, without opening the log
       - name: Where it stopped
         if: failure()
         run: |
-          [ -f .staging/app-smoke/smoke.log ] || exit 0
-          echo "::error title=Where the smoke test stopped::$(tail -25 .staging/app-smoke/smoke.log | sed 's/^::error:://; s/%/%25/g' | tr -d '\r' | awk '{printf "%s%%0A", $0}')"
+          LOG=.staging/app-smoke/smoke.log WHO='the app of this version'
+          if [ -f .staging/app-smoke/published/smoke.log ]; then LOG=.staging/app-smoke/published/smoke.log WHO='the app people have'; fi
+          [ -f "$LOG" ] || exit 0
+          echo "::error title=Where the smoke test stopped ($WHO)::$(tail -25 "$LOG" | sed 's/^::error:://; s/%/%25/g' | tr -d '\r' | awk '{printf "%s%%0A", $0}')"
       - name: The server's last words
         if: failure()
         run: tail -60 server.log

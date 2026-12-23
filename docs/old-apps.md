@@ -40,7 +40,8 @@ the old page. That is why the rule also covers `/api`: add the new name first, r
 - The app updates itself: the pages offer « Nouvelle version de l'app », and the control room can make it
   « obligatoire » from the latest build (`appUpdateNeed`, `p.app.require`). An app without the updater is shown how to
   install the new one by hand.
-- « Android smoke test » (P3-07) tries the app **built from the repository** against each new server.
+- « Android smoke test » (P3-07) tries the app **built from the repository** against each new server, and the app **of the
+  download page** too when its code is another one (R-07c, below).
 
 ## What is missing, and the plan
 
@@ -49,7 +50,7 @@ Each part is its own ledger row, built before the first store release.
 | Row | What | How |
 |---|---|---|
 | **R-07b** ✅ | Who is still on an old app, as a number | Built 23 Dec 2026, see « The number » below |
-| **R-07c** | The app people really have, tried against each new server | A second run of the Android smoke test with the APK of the download page (public, its build read from `app-version.json`) instead of the one just built. Skipped when both are the same code. Read only: nothing is published |
+| **R-07c** ✅ | The app people really have, tried against each new server | Built 23 Dec 2026, see « The published app, tried » below |
 | **R-07d** | A minimum build the server accepts | Today only the page asks for the required update. The server would answer 426 to a shop call only when `appUpdateNeed(build, info)` says `required` (so never when the required build is newer than the newest app: an updated phone would stay locked out), and the page shows its « Nouvelle version de l'app » screen. Never refused: login, `/api/app`, the notification answer, a call without the header (a browser), or anyone while the download page has no newer app with the fixed key. Needs R-07b's numbers first, so nobody is locked out by surprise |
 
 ## The number (R-07b)
@@ -76,11 +77,26 @@ Control room › Doctor › « App Android : versions utilisées »: for each bu
 R-07d protects from an app too old to work, not from an attacker: anybody can write a header. Proving that a call comes
 from the real app is Google Play Integrity's work (P1-07).
 
+## The published app, tried (R-07c)
+
+Before building anything, « Android smoke test » takes the app of the download page (`scripts/app-published.sh`): its
+version card, its apk, and the code it was made from (the tag `app-test`). The three must be of the same publication.
+
+- **Its code is this version's** (`mobile/`, without its `.md` pages): not tried again, the app just built is the same.
+- **Another code** (a change of `mobile/` not published yet): the whole test runs a second time with that app: it opens,
+  login, its plugins, an order confirmed, closed and opened again, and red when an API is taken away.
+- The plugins asked of it are those of its own code: one added since is not missing. Its own list of names stays in
+  `oldapps.test.ts`.
+- The download page does not answer, or its three parts do not agree after 5 tries: red, never skipped in silence.
+- To try it whatever its code: GitHub › Actions › Android smoke test › Run workflow › « Try the app of the download page ».
+
+It is the newest published app only: an older one still on a phone is not kept anywhere, so it cannot be tried.
+
 ## Limits
 
 - The test reads names in the files. It does not see a method that keeps its name and does something else, nor an answer
   whose fields change, nor whether a page checks for a new method before asking it: the reviewer looks at those, and
-  R-07c will try the main ones for real.
+  R-07c tries the main ones for real, on the newest published app.
 - Phones with a build older than 57 have no `AppErrors`, and older than the Play Integrity app no `PlayIntegrity`: the
   pages already do without them.
 
