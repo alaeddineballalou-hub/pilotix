@@ -32,7 +32,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { judge, look, plantedTest, readList, writeList } from './a11y.mjs';
+import { judge, look, lookAtDesigns, openDesign, plantedTest, readList, writeList } from './a11y.mjs';
 import { checkBuild, chromePath, openWebBox, ORIGIN } from './webbox.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -134,7 +134,7 @@ export const JOURNEYS = [
         await page.goto(`${ORIGIN}/`);
         await page.locator('#login-email').waitFor();
       });
-      await see('Connexion');
+      await see('Connexion', (p) => lookAtDesigns(p, `${ORIGIN}/`));
       await step('the form opens the shop', () => logIn(page, 'samira'));
     },
   },
@@ -340,7 +340,7 @@ async function one(browser, j, size, broken) {
     page.setDefaultTimeout(broken ? 8_000 : WAIT);
     page.on('pageerror', (e) => errors.push(e.message));
     // a dead button stops its journey: the accessibility of its pages is looked at in the other runs only
-    await j.run({ page, size, see: async (name, only) => { if (!broken) seen.push({ page: name, size, found: await step(`the accessibility of « ${name} »`, () => look(page, only)) }); } });
+    await j.run({ page, size, see: async (name, how) => { if (!broken) seen.push({ page: name, size, found: await step(`the accessibility of « ${name} »`, () => (typeof how === 'function' ? how(page) : look(page, how))) }); } });
     if (errors.length) why = `the page broke: ${errors[0]}`;
   } catch (e) {
     why = e instanceof Red ? e.message : `could not be prepared: ${e?.message ?? e}`;
@@ -374,6 +374,7 @@ async function main(argv) {
   const broken = argv.includes('--broken');
   const repeat = argv.includes('--repeat') ? Number(opt('--repeat')) : 1;
   if (!(Number.isInteger(repeat) && repeat >= 1)) throw new Error('--repeat <n>: a whole number');
+  if (argv.includes('--write') && (list !== JOURNEYS || broken || repeat > 1)) throw new Error('--write goes with a full run alone: it writes every page');
   checkBuild(WEB);
   mkdirSync(join(ROOT, '.staging'), { recursive: true });
   const box = await openWebBox({ web: WEB, apiPort: API_PORT });
@@ -412,8 +413,7 @@ async function main(argv) {
       const ctx = await browser.newContext({ ...SIZES.phone, locale: 'fr-FR' });
       const page = await ctx.newPage();
       page.setDefaultTimeout(WAIT);
-      await page.goto(`${ORIGIN}/`);
-      await page.locator('#login-email').waitFor();
+      await openDesign(page, `${ORIGIN}/`, 1);
       const wrong = await plantedTest(page, 'Connexion', 'phone');
       if (wrong) bad++;
       console.log(wrong ? `✗ accessibility — ${wrong}` : '✓ accessibility: each problem planted in the page is found and turns it red');

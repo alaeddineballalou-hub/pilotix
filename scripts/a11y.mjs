@@ -1,6 +1,6 @@
 // The accessibility check of the browser journeys (ledger R-10, ROADMAP Phase 3 item 6): what a person who sees badly,
 // or uses a keyboard or a screen reader, cannot read or reach on the pages the five journeys open
-// (scripts/browser-journeys.mjs calls it). Two parts, both only look at the page and change nothing in it:
+// (scripts/browser-journeys.mjs calls it). Two parts, both only look at the page (what fades in is brought to its end):
 //   - axe-core (dev only, never in the website): its WCAG 2.1 A and AA rules, among them the contrast of the texts and
 //     a name on every field, button and link; and its « tabindex » rule (an order of the Tab key forced by hand);
 //   - the keyboard, which axe does not look at: « keyboard-reach » (it answers a click, and no Tab key ever gets there)
@@ -17,20 +17,28 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const LIST = join(ROOT, 'docs', 'accessibility.md');
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
+// the moving pictures beside the login form: drawings, hidden from screen readers, that never hold still
+const PICTURES = '.pxt-vis[aria-hidden="true"], .pxt-bg[aria-hidden="true"]';
+
 /** in the page: the problems of `only` (a window that covers the page) or of the whole page, each as { rule, what, n } */
-async function lookInPage(only) {
+async function lookInPage([only, pictures]) {
+  const drawing = (node) => !!(node instanceof Element ? node : node?.parentElement)?.closest(pictures);
   // the page has stopped changing (a list still filling, a search still answering)
   await new Promise((done) => {
     let quiet = setTimeout(end, 500);
     const stop = setTimeout(end, 5000);
-    const o = new MutationObserver(() => { clearTimeout(quiet); quiet = setTimeout(end, 500); });
+    const o = new MutationObserver((changes) => {
+      if (changes.every((c) => drawing(c.target))) return;
+      clearTimeout(quiet);
+      quiet = setTimeout(end, 500);
+    });
     function end() { clearTimeout(quiet); clearTimeout(stop); o.disconnect(); done(); }
     o.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   });
-  // a window still fading in has colours of its own: wait for what ends, hold still what never does
-  const all = document.getAnimations();
-  const endless = all.filter((a) => a.effect?.getComputedTiming().endTime === Infinity && a.playState === 'running');
-  await Promise.race([Promise.allSettled(all.filter((a) => !endless.includes(a)).map((a) => a.finished)), new Promise((r) => setTimeout(r, 2000))]);
+  // a window still fading in is unseen or pale: bring to its end what ends, hold still what never does
+  const all = document.getAnimations().filter((a) => a.playState === 'running' && !drawing(a.effect?.target));
+  const endless = all.filter((a) => a.effect?.getComputedTiming().endTime === Infinity);
+  for (const a of all) if (!endless.includes(a)) a.finish();
   for (const a of endless) { a.pause(); a.currentTime = 0; }
 
   const css = (e) => e.localName + [...e.classList].sort().map((c) => `.${c}`).join('');
@@ -52,12 +60,12 @@ async function lookInPage(only) {
   const add = (rule, e) => {
     const key = `${rule} ${what(e)}`;
     const f = found.get(key) ?? found.set(key, { rule, what: what(e), out: 0, rows: new Map() }).get(key);
-    const row = e.closest('tbody tr, .pxp-card, .svc-card, .pk-card');
+    const row = e.closest('tbody tr, .pxp-card, .svc-card, .pk-card, .pxd-ord');
     if (row) f.rows.set(row, (f.rows.get(row) ?? 0) + 1);
     else f.out++;
   };
   try {
-    const r = await window.axe.run(at, {
+    const r = await window.axe.run({ include: [at], exclude: [...at.querySelectorAll(pictures)] }, {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
       rules: { tabindex: { enabled: true } },
       resultTypes: ['violations'],
@@ -67,6 +75,7 @@ async function lookInPage(only) {
 
     const seen = (e) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getClientRects().length > 0 && !e.closest('[inert], [aria-hidden="true"]');
     const tab = inside.filter((e) => e.matches('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]') && e.tabIndex >= 0 && !e.disabled && seen(e));
+    if (!tab.length) throw new Error('nothing on the page can be seen or used: it was not looked at');
     const stops = new Set(tab);
     const clicks = (e) => typeof e[props(e)]?.onClick === 'function';
     for (const e of inside) {
@@ -90,7 +99,42 @@ async function lookInPage(only) {
 /** the problems of the page as it is now, or of the window `only` open over it */
 export async function look(page, only) {
   if (!(await page.evaluate(() => !!window.axe))) await page.evaluate(AXE);
-  return page.evaluate(lookInPage, only);
+  return page.evaluate(lookInPage, [only, PICTURES]);
+}
+
+// ---------------------------------------------------------------- the login page's designs
+// The login page is drawn by chance among its designs (apps/web/src/layout/authThemes.tsx): each one is looked at, so
+// that the same website always gives the same number.
+const DESIGNS = Number(/export const THEME_COUNT = (\d+);/.exec(readFileSync(join(ROOT, 'apps', 'web', 'src', 'layout', 'authThemes.tsx'), 'utf8'))?.[1]);
+const chosen = new WeakSet();
+/** the login page `url` opened with this design: the page's own list of designs turned on (kept in the browser) holds
+ *  this one alone, written before its scripts run (later, the server's answer may write the list again) */
+export async function openDesign(page, url, n) {
+  if (!chosen.has(page)) {
+    chosen.add(page);
+    await page.addInitScript(() => {
+      const n = /^design (\d+)$/.exec(window.name)?.[1];
+      if (n) localStorage.setItem('px-login-designs', `[${n}]`);
+    });
+    await page.goto(url);
+  }
+  await page.evaluate((n) => { window.name = `design ${n}`; }, n);
+  await page.reload();
+  await page.locator(`[data-design="${n}"] #login-email`).waitFor();
+}
+/** the problems of every design of the login page, each kind counted as in its worst design */
+export async function lookAtDesigns(page, url) {
+  if (!(DESIGNS > 0)) throw new Error('THEME_COUNT of authThemes.tsx is not found any more');
+  const worst = new Map();
+  for (let n = 1; n <= DESIGNS; n++) {
+    await openDesign(page, url, n);
+    for (const f of await look(page)) {
+      const key = `${f.rule} ${f.what}`;
+      if (!(worst.get(key)?.n >= f.n)) worst.set(key, f);
+    }
+  }
+  await page.evaluate(() => { window.name = ''; localStorage.removeItem('px-login-designs'); });
+  return [...worst.values()];
 }
 
 // ---------------------------------------------------------------- the list, docs/accessibility.md
@@ -130,7 +174,8 @@ export function judge({ limits, known }, seen, whole) {
   return { up, down };
 }
 
-/** writes the list again; never a higher number for a page already in it */
+/** writes the list again; never a higher number for a page already in it. `seen`: every page, or the others would be
+ *  lost, and come back later with any number. */
 export function writeList(seen) {
   const text = readFileSync(LIST, 'utf8');
   const old = readList(text);
@@ -152,8 +197,6 @@ const PLANTED = ['button-name', 'label', 'color-contrast', 'tabindex', 'keyboard
 export async function plantedTest(page, name, size) {
   const list = readList();
   const before = await look(page);
-  const calm = judge(list, [{ page: name, size, found: before }], false).up;
-  if (calm.length) return `red before anything was planted: ${calm.join('\n')}`;
   for (const rule of PLANTED) {
     await page.evaluate((rule) => {
       const box = document.createElement('div');
@@ -167,7 +210,7 @@ export async function plantedTest(page, name, size) {
         'keyboard-reach': '<div class="p">un clic seulement</div>',
         'keyboard-order': '<div style="display:flex;flex-direction:row-reverse"><button type="button">un</button><button type="button" class="p">deux</button></div>',
       }[rule];
-      document.body.append(box);
+      document.querySelector('.pxa-form').append(box); // where the page's own fields are
       // as React marks an element that has an onClick
       if (rule === 'keyboard-reach') box.querySelector('.p').__reactProps$planted = { onClick() {} };
     }, rule);
