@@ -990,6 +990,22 @@
   "P3-07c": {
    "hash": "f5eab750322c",
    "words": "The Android phone test stops failing at random: the real cause is fixed, not hidden"
+  },
+  "R-07a": {
+   "hash": "e119332a4e80",
+   "words": "A rule and a written plan for old phone apps; a test warns if a change would break them"
+  },
+  "R-07b": {
+   "hash": "0b11d932ee66",
+   "words": "The Doctor shows how many logins use each phone app version, old ones included"
+  },
+  "R-07c": {
+   "hash": "3b9e610db06e",
+   "words": "Each new server is also tried with the phone app people have now, not only the new one"
+  },
+  "R-07d": {
+   "hash": "8b47e2b57d30",
+   "words": "Too-old phone apps must update, only once a newer one is ready; login always works"
   }
  },
  "decisions": {
