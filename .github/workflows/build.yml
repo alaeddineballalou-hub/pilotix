@@ -237,6 +237,70 @@ jobs:
       - if: failure()
         run: cat server.log; tail -50 mails.log
 
+  # five journeys clicked in the runner's real Chrome, at phone and computer sizes (ledger R-09): log in, create an
+  # order, confirm it, a Dépôt step, a Suivi alert, on the built website and a server of its own with the demo shop. The
+  # second step makes each journey's button dead, in the page, and checks the journey turns red for that button.
+  browser:
+    name: Browser journeys (the real pages clicked, phone and computer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: pilotix
+          POSTGRES_USER: pilotix
+          POSTGRES_PASSWORD: pilotix_ci
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U pilotix" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgres://pilotix:pilotix_ci@localhost:5432/pilotix
+      REDIS_URL: redis://localhost:6379
+      PUBLIC_URL: http://localhost:3100
+      PORT: '3100'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # no package script runs; only the allowed ones run again, and no key is on the runner (ledger P1-02c)
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
+      - run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core && npm run build -w @pilotix/server
+      - name: The website, built for this test (scripts/webbox.mjs)
+        working-directory: apps/web
+        env:
+          VITE_API_URL: http://pilotix.localhost:3200
+          VITE_BASE: /
+          VITE_DEMO: '0'
+        run: npx vite build --outDir ../../.staging/web
+      # a key made for this run only, gone with its machine
+      - run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: npm run migrate -w @pilotix/server && npm run seed:demo -w @pilotix/server
+      - name: Start server
+        run: |
+          node apps/server/dist/main.js > server.log 2>&1 &
+          for i in $(seq 1 40); do curl -fs http://localhost:3100/api/health && exit 0; sleep 1; done
+          exit 1
+      - name: The five journeys, phone and computer
+        run: node scripts/browser-journeys.mjs
+      - name: Each journey's button made dead turns it red
+        run: node scripts/browser-journeys.mjs --broken
+      - if: failure()
+        run: tail -100 server.log
+      # what the page showed when a journey stopped (made-up data only)
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-journeys
+          path: .staging/browser-*.png
+          include-hidden-files: true
+          if-no-files-found: ignore
+
   # the packages the servers run (package-lock.json) against the known security problems: a critical one stops the
   # change; a high one is shown on the run (its fix may need a bigger update)
   audit:
