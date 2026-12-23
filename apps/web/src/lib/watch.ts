@@ -47,10 +47,10 @@ function noteStep(s: string | null) {
 /** A click: a link by the page it opens, a button by its own words (never one in a list's line: shared browserStep). */
 function noteClick(e: Event) {
   const t = e.target as Element | null;
-  const el = t && typeof t.closest === 'function' ? t.closest('a[href],button,[role="button"]') : null;
+  const el = t && typeof t.closest === 'function' ? t.closest('a[href],button,[role="button"],.pxp-card') : null;
   if (!el) return;
   if (el.tagName === 'A') return noteStep(browserStep({ kind: 'link', href: el.getAttribute('href') ?? '' }));
-  // a card that acts as a button (role=button, not a <button>) holds a whole order (a customer's name): never its words;
+  // a card that acts as a button (role=button, or the phone's order card; not a <button>) holds a whole order (a customer's name): never its words;
   // a <button>: its own words, never its title (a phone hides there) — S-15e review
   const inRow = el.tagName !== 'BUTTON' || !!el.closest('tr,li,[role="row"],[role="listitem"],[data-private]');
   noteStep(browserStep({ kind: 'button', inRow, text: inRow ? '' : el.getAttribute('aria-label') || el.textContent || '' }));

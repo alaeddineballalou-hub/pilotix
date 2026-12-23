@@ -627,7 +627,7 @@ export function Queue({
         return r.isStopdesk ? <span className="badge t-info">{t('confirmation.desk')}</span> : <span className="muted">{t('confirmation.home')}</span>;
       case 'passed':
         return (
-          <HistoryButton orderId={r.id} refLabel={r.ref} className="px-histcell" title={t('confirmation.hist.open', { ref: r.ref })}>
+          <HistoryButton orderId={r.id} refLabel={r.ref} className="px-histcell" title={t('confirmation.hist.open', { ref: r.ref })} label={[...r.passed.map((s) => t(`status.conf.${s}`)), t('confirmation.hist.open', { ref: r.ref })].join(' ')}>
             <Icon name="history" />
             {r.passed.length ? (
               <span className="px-passed">

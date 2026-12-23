@@ -196,6 +196,9 @@
 .svc-pzr.z-blue { background: #EEF3FB; }
 .svc-pzr.z-orange { background: #FFF0DC; }
 [data-theme='light'] .svc-pzr.z-red { color: var(--c-bad-ink); }
+[data-theme='dark'] .svc-pzr { background: var(--c-bad-tint); }
+[data-theme='dark'] .svc-pzr.z-blue { background: var(--c-info-tint); }
+[data-theme='dark'] .svc-pzr.z-orange { background: var(--c-warn-tint); }
 .svc-pzr .bji { width: 14px; height: 14px; }
 .svc-pl .pxs-tip { margin: 0; }
 .svc-pbar { position: relative; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

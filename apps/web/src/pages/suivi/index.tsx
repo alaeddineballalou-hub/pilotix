@@ -470,7 +470,7 @@ export function ParcelTable({ rows, actions, empty, extra = {} }: { rows: Parcel
       }
       case 'passed':
         return (
-          <HistoryButton orderId={o.id} refLabel={o.ref} className="px-histcell" title={t('confirmation.hist.open', { ref: o.ref })}>
+          <HistoryButton orderId={o.id} refLabel={o.ref} className="px-histcell" title={t('confirmation.hist.open', { ref: o.ref })} label={t('confirmation.hist.open', { ref: o.ref })}>
             <Icon name="history" />
             <span className="muted">{t('confirmation.hist.see')}</span>
           </HistoryButton>
