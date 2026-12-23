@@ -11,11 +11,16 @@
 //                                                       10 minutes meets the server's own limit per person: 429)
 //   node scripts/browser-journeys.mjs --broken          each journey's button made dead: every journey must turn red
 //   … --only <id>                                       one journey
+//   … --write                                           write docs/accessibility.md again (never a higher number)
 //   bash scripts/staging-local.sh --down                afterwards
 //
 // Each journey makes its own customer and order first (through the server, as the shop's people), so no run sees another
 // one's; then it clicks, and asks both the screen and the server what happened. Nothing is retried: a
 // journey that fails once is red. An error of the page itself (an uncaught exception) is red too.
+//
+// On the way each journey stops at its pages (`see`) and their accessibility is looked at (scripts/a11y.mjs, ledger R-10):
+// today's problems are listed in docs/accessibility.md, more than listed on a page is red. --broken also plants one
+// problem of each kind in the login page: each must be found.
 //
 // `button` is the one the journey is about and `says` the step that must then fail: --broken makes that button do
 // nothing (its click is swallowed, as when its onClick is lost) and checks the journey goes red at that step, for that
@@ -27,6 +32,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { judge, look, plantedTest, readList, writeList } from './a11y.mjs';
 import { checkBuild, chromePath, openWebBox, ORIGIN } from './webbox.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -123,11 +129,12 @@ export const JOURNEYS = [
     title: 'Log in',
     button: { css: 'button.pxa-submit' },
     says: 'the form opens the shop',
-    async run({ page }) {
+    async run({ page, see }) {
       await step('the login page shows', async () => {
         await page.goto(`${ORIGIN}/`);
         await page.locator('#login-email').waitFor();
       });
+      await see('Connexion');
       await step('the form opens the shop', () => logIn(page, 'samira'));
     },
   },
@@ -137,7 +144,7 @@ export const JOURNEYS = [
     who: 'samira',
     button: { css: '.modal-wrap button, dialog button', text: 'Créer la commande' },
     says: '« Créer la commande » saves it',
-    async run({ page }) {
+    async run({ page, see }) {
       const x = fresh();
       const { price } = await stocked(ANY);
       const form = page.locator('.modal-wrap, dialog[open]').filter({ has: page.locator('.pxo') });
@@ -160,6 +167,7 @@ export const JOURNEYS = [
         const variant = form.getByLabel('Variante').first();
         await variant.selectOption(await variant.locator('option', { hasText: ANY.variant }).getAttribute('value'));
       });
+      await see('Confirmation › Nouvelle commande', '.modal-wrap, dialog[open]');
       await step('« Créer la commande » saves it', async () => {
         await press(page, form.getByRole('button', { name: 'Créer la commande', exact: true }), 'orders.create');
         await form.waitFor({ state: 'detached' });
@@ -181,14 +189,17 @@ export const JOURNEYS = [
     who: 'samira',
     button: { css: 'button.qd6-cta' },
     says: '« Confirmer la commande » confirms it',
-    async run({ page }) {
+    async run({ page, see }) {
       const x = fresh();
       const o = await order(x, ANY);
       await step('the order is in the list and opens', async () => {
         await page.goto(`${ORIGIN}/ma-boutique/confirmation/nouvelles`);
-        await (await find(page, x)).click();
+        const line = await find(page, x);
+        await see('Confirmation › Nouvelles commandes');
+        await line.click();
         await page.locator('button.qd6-cta').waitFor();
       });
+      await see('Confirmation › une commande ouverte');
       await step('« Confirmer la commande » confirms it', async () => {
         await press(page, page.locator('button.qd6-cta'), 'orders.setConf');
         await page.getByText(`${o.ref} confirmée`).first().waitFor();
@@ -205,7 +216,7 @@ export const JOURNEYS = [
     who: 'karim',
     button: { css: 'button.pxd-ok' },
     says: '« OK » asks once more',
-    async run({ page, size }) {
+    async run({ page, size, see }) {
       const o = await order(fresh(), PICK[size], true);
       const card = page.locator('.pk-card').filter({ hasText: PICK[size].product }).filter({ has: page.getByText(PICK[size].variant, { exact: true }) });
       await step('the product is « à prendre »', async () => {
@@ -213,6 +224,7 @@ export const JOURNEYS = [
         await card.locator('button.pxd-top').click();
         await card.locator('button.pxd-ok').waitFor();
       });
+      await see('Dépôt › À préparer');
       const sure = page.locator('.modal-wrap button.btn.ok, dialog[open] button.btn.ok');
       await step('« OK » asks once more', async () => {
         await card.locator('button.pxd-ok').click();
@@ -229,6 +241,7 @@ export const JOURNEYS = [
         await page.getByRole('tab', { name: 'À attribuer' }).click();
         await page.locator('.as-tbl tbody tr, .pxd-ord').filter({ hasText: o.ref }).first().waitFor();
       });
+      await see('Dépôt › À attribuer');
     },
   },
   {
@@ -237,7 +250,7 @@ export const JOURNEYS = [
     who: 'nadia',
     button: { css: '.svc-sheet button.btn.primary' },
     says: '« Rappel » is saved',
-    async run({ page }) {
+    async run({ page, see }) {
       const x = fresh();
       const o = await order(x, ANY, true);
       const ids = [o.id];
@@ -247,14 +260,18 @@ export const JOURNEYS = [
       await as('admin', 'suivi.assign', { ids, agentId: (await as('nadia', 'me.get')).profile.id });
       await step('the alert is in the list and opens', async () => {
         await page.goto(`${ORIGIN}/ma-boutique/suivi/alertes`);
-        await (await find(page, x)).click(); // his name: the middle of the line is another button
+        const line = await find(page, x);
+        await see('Suivi › Alertes');
+        await line.click(); // his name: the middle of the line is another button
         await page.locator('button.svc-stat').first().waitFor();
       });
+      await see('Suivi › une alerte ouverte');
       await step('« Changer le statut » › « Rappel » asks when', async () => {
         await page.locator('button.svc-stat').first().click();
         await page.locator('.svc-menu').getByRole('menuitem', { name: /^Rappel/ }).click();
         await page.locator('.svc-sheet input[type="time"]').waitFor();
       });
+      await see('Suivi › Rappel', '.svc-sheet');
       // tomorrow in Algiers at 10:35, never the hour the sheet proposes
       const day = new Date(Date.now() + 25 * 3_600_000).toISOString().slice(0, 10);
       await step('the day and the hour are chosen', async () => {
@@ -276,6 +293,7 @@ export const JOURNEYS = [
         await page.goto(`${ORIGIN}/ma-boutique/suivi/alertes_encours`);
         await find(page, x);
       });
+      await see('Suivi › En cours');
     },
   },
 ];
@@ -314,13 +332,15 @@ async function one(browser, j, size, broken) {
   let why = null;
   let dead = 0;
   const errors = [];
+  const seen = [];
   try {
     ctx = await browser.newContext({ ...SIZES[size], locale: 'fr-FR', timezoneId: 'Africa/Algiers', storageState: j.who ? await step(`${j.who} logs in`, () => door(browser, j.who)) : undefined });
     if (broken) await ctx.addInitScript(deadButton, j.button);
     page = await ctx.newPage();
     page.setDefaultTimeout(broken ? 8_000 : WAIT);
     page.on('pageerror', (e) => errors.push(e.message));
-    await j.run({ page, size });
+    // a dead button stops its journey: the accessibility of its pages is looked at in the other runs only
+    await j.run({ page, size, see: async (name, only) => { if (!broken) seen.push({ page: name, size, found: await step(`the accessibility of « ${name} »`, () => look(page, only)) }); } });
     if (errors.length) why = `the page broke: ${errors[0]}`;
   } catch (e) {
     why = e instanceof Red ? e.message : `could not be prepared: ${e?.message ?? e}`;
@@ -332,7 +352,7 @@ async function one(browser, j, size, broken) {
   } finally {
     await ctx?.close();
   }
-  return { id: j.id, size, title: j.title, says: j.says, why, dead, ms: Math.round(performance.now() - t0) };
+  return { id: j.id, size, title: j.title, says: j.says, why, dead, seen, ms: Math.round(performance.now() - t0) };
 }
 
 /** every journey at every size, a few at a time */
@@ -373,14 +393,38 @@ async function main(argv) {
           annotate(`Browser journey ${broken ? 'not caught' : 'broken'}: ${r.id} (${r.size})`, `${r.title}\n${wrong}`);
         }
       }
+      // the accessibility of the pages they opened (scripts/a11y.mjs): looked at once every journey is green
+      if (!broken && !bad) {
+        const seen = done.flatMap((r) => r.seen);
+        if (argv.includes('--write')) writeList(seen);
+        const { up, down } = judge(readList(), seen, list === JOURNEYS);
+        for (const l of up) {
+          bad++;
+          console.log(`✗ accessibility — ${l}`);
+          annotate('Accessibility: more problems than docs/accessibility.md lists', l);
+        }
+        if (repeat === 1 && !up.length) console.log(`✓ accessibility: ${seen.reduce((n, s) => n + s.found.reduce((m, f) => m + f.n, 0), 0)} problems on ${seen.length} pages, none new (docs/accessibility.md)`);
+        if (repeat === 1) for (const l of down) console.log(`  fewer now, write the list again (--write) — ${l}`);
+      }
       if (repeat > 1) console.log(`run ${n} of ${repeat}: ${bad ? 'RED' : `${done.length} green`} (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+    }
+    if (broken && list.some((j) => j.id === 'login')) {
+      const ctx = await browser.newContext({ ...SIZES.phone, locale: 'fr-FR' });
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(WAIT);
+      await page.goto(`${ORIGIN}/`);
+      await page.locator('#login-email').waitFor();
+      const wrong = await plantedTest(page, 'Connexion', 'phone');
+      if (wrong) bad++;
+      console.log(wrong ? `✗ accessibility — ${wrong}` : '✓ accessibility: each problem planted in the page is found and turns it red');
+      if (wrong) annotate('Accessibility check: a planted problem was missed', wrong);
     }
   } finally {
     await browser.close();
     box.stop();
   }
   const total = list.length * Object.keys(SIZES).length;
-  console.log(bad ? `\nbrowser journeys: ${bad} of ${total} wrong` : `\nbrowser journeys: ${broken ? `all ${total} turn red when their button is dead` : `all ${total} pass${repeat > 1 ? `, ${repeat} runs in a row` : ''}`}`);
+  console.log(bad ? `\nbrowser journeys: ${bad} wrong (${total} journeys and the accessibility of their pages)` : `\nbrowser journeys: ${broken ? `all ${total} turn red when their button is dead` : `all ${total} pass${repeat > 1 ? `, ${repeat} runs in a row` : ''}`}`);
   process.exitCode = bad ? 1 : 0;
 }
 
