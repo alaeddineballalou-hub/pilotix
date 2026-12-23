@@ -833,14 +833,15 @@
   },
   "apps": {
     "title": "App Android : versions utilisées",
-    "help": "Combien de connexions utilisent chaque version de l'app. Un téléphone connecté à deux comptes compte deux fois, et changer de boutique fait une nouvelle connexion. Après une mise à jour, la connexion passe à la nouvelle version.",
+    "help": "Combien de connexions utilisent chaque version de l'app, comptées depuis le 23 décembre 2026 au plus tôt. Un téléphone connecté à deux comptes compte deux fois ; changer de boutique ou réinstaller l'app fait une nouvelle connexion, et l'ancienne reste comptée jusqu'à 30 jours. Après une mise à jour sur place, la connexion passe à la nouvelle version. Un téléphone non connecté n'est pas compté.",
     "build": "Version",
     "week": "7 jours",
     "month": "30 jours",
     "last": "Vue le",
     "n": "Version {{build}}",
     "old": "Très ancienne (sans numéro)",
-    "none": "Aucune app vue ces 30 derniers jours."
+    "none": "Aucune app vue ces 30 derniers jours.",
+    "unknown": "Compte indisponible : Redis ne répond pas."
   },
   "cuts": {
     "title": "Coupures",

@@ -53,6 +53,12 @@ console.log('→ the count');
   many.mark('s1', 87, now);
   check(many.pending(today).size === B.APP_BUILD_MAX && many.pending(today).get('s1') === 87, `at most ${B.APP_BUILD_MAX} sessions a day; those known still move`);
 
+  const daily = new B.AppBuilds();
+  daily.mark('s1', 86, now - D);
+  daily.take(); // sent
+  daily.mark('s1', 86, now);
+  check(daily.pending(today).get('s1') === 86, 'the same build the next day: marked again (a phone used every day stays in « 7 days »)');
+
   const back = new B.AppBuilds();
   back.mark('s1', 57, now);
   const taken = back.take();
@@ -94,7 +100,7 @@ if (process.env.REDIS_URL) {
     b.mark('s9', 90, now);
     await B.sendAppBuilds(b);
     rep = await B.appBuildReport(b, now);
-    check(same(short(rep), [[90, 1, 1, today]]), 'Redis away: kept and shown from memory', rep);
+    check(rep === null && b.pending(today).get('s9') === 90, 'Redis away: kept in memory; the Doctor says « not available », never a part of the count', rep);
     await B.stopKeepingAppBuilds(b);
     await start(process.env.REDIS_URL, b);
     // one day refused by Redis (its key is not a hash): everything kept and sent again later

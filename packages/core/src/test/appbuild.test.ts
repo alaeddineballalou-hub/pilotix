@@ -20,5 +20,8 @@ test('the sign-in check marks the build on both its paths, after the session is 
   const guard = api.slice(api.indexOf('export class AuthGuard'), api.indexOf('\n}\n', api.indexOf('export class AuthGuard')));
   assert.equal(guard.match(/noteRequestWho\(ref\.shop\.slug, key\);\n\s+noteAppBuild\(req\.headers, c\.jti \?\? key\);/g)?.length, 2);
   assert.equal(api.match(/noteAppBuild\(/g)?.length, 2);
+  const main = read('apps/server/src/main.ts');
+  assert.match(main, /\n  await keepAppBuilds\(config\.redisUrl\);\n/, 'kept in Redis from the start');
+  assert.match(main, /class LimitsKeeper[\s\S]*?\n    await stopKeepingAppBuilds\(\);\n[\s\S]*?\n\}\n/, 'the last marks sent when the server stops');
   assert.doesNotMatch(api, /appBuildOf|APP_BUILD_HEADER|x-pilotix-app/i);
 });

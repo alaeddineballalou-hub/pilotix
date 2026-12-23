@@ -394,8 +394,8 @@ export interface ServerDoctorReport {
   cuts?: DoctorCut[];
   /** every API request's time and result per day, Algiers time, today first (the last 7 days; server apistats.ts) */
   api?: DoctorApiDay[];
-  /** R-07b: the phone apps in use, the newest build first (server appbuilds.ts) */
-  apps?: DoctorAppBuild[];
+  /** R-07b: the phone apps in use, the newest build first; null: Redis cannot be read now (server appbuilds.ts) */
+  apps?: DoctorAppBuild[] | null;
 }
 
 /** One build of the phone app: how many login sessions use it (each counted under the last build it was seen with). */

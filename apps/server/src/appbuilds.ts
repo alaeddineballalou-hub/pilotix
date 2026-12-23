@@ -145,17 +145,20 @@ export async function stopKeepingAppBuilds(builds: AppBuilds = appBuilds): Promi
   prefix = APP_BUILD_KEY;
 }
 
-/** For the Doctor: what Redis holds, and what still waits to be sent (newer: it wins). */
-export async function appBuildReport(builds: AppBuilds = appBuilds, now = Date.now()): Promise<DoctorAppBuild[]> {
+/**
+ * For the Doctor: what Redis holds, and what still waits to be sent (newer: it wins). Null when Redis is there but cannot be
+ * read: part of the count would look like all of it.
+ */
+export async function appBuildReport(builds: AppBuilds = appBuilds, now = Date.now()): Promise<DoctorAppBuild[] | null> {
   const days = Array.from({ length: APP_BUILD_DAYS }, (_, i) => apiDayOf(now - i * D));
   const kept: Record<string, string>[] = [];
-  if (keeper && keeper.status === 'ready') {
+  if (keeper) {
+    if (keeper.status !== 'ready') return null;
     const p = keeper.pipeline();
     for (const d of days) p.hgetall(prefix + d);
     const res = await p.exec().catch(() => null);
-    res?.forEach(([e, h], i) => {
-      if (!e) kept[i] = h as Record<string, string>;
-    });
+    if (!res || res.some(([e]) => e)) return null;
+    res.forEach(([, h], i) => (kept[i] = h as Record<string, string>));
   }
   return countBuilds(
     days.map((day, i) => {

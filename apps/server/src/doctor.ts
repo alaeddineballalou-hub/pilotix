@@ -1617,6 +1617,6 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
     // every API request's time and result, per day (S-15b): today first, the last 7 days
     api: await apiDays(7).catch(() => []),
     // how many login sessions are on each phone app (R-07b)
-    apps: await appBuildReport().catch(() => []),
+    apps: await appBuildReport().catch(() => null),
   };
 }

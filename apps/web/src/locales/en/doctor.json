@@ -833,14 +833,15 @@
   },
   "apps": {
     "title": "Android app: versions in use",
-    "help": "How many logins use each version of the app. A phone signed in to two accounts counts twice, and switching store makes a new login. After an update, the login moves to the new version.",
+    "help": "How many logins use each version of the app, counted since 23 December 2026 at the earliest. A phone signed in to two accounts counts twice; switching store or reinstalling the app makes a new login, and the old one stays counted for up to 30 days. After an update in place, the login moves to the new version. A phone that is not signed in is not counted.",
     "build": "Version",
     "week": "7 days",
     "month": "30 days",
     "last": "Last seen",
     "n": "Version {{build}}",
     "old": "Very old (no number)",
-    "none": "No app seen in the last 30 days."
+    "none": "No app seen in the last 30 days.",
+    "unknown": "Count not available: Redis does not answer."
   },
   "cuts": {
     "title": "Cuts",

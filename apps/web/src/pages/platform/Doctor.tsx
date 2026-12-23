@@ -93,7 +93,7 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
       </div>
       <DoctorList items={r.items} onAction={busy ? undefined : (id, kind) => act(id, kind)} />
       {r.cuts && <Cuts cuts={r.cuts} />}
-      {r.apps && <Apps apps={r.apps} />}
+      {r.apps !== undefined && <Apps apps={r.apps} />}
       <Card
         title={t('doctor.robot.title')}
         badge={
@@ -543,11 +543,11 @@ function Cuts({ cuts }: { cuts: DoctorCut[] }) {
 }
 
 /** Control room › Doctor › App Android: how many logins are on each version of the phone app (R-07b, server appbuilds.ts). */
-function Apps({ apps }: { apps: DoctorAppBuild[] }) {
+function Apps({ apps }: { apps: DoctorAppBuild[] | null }) {
   const { t } = useTranslation();
   return (
     <Card title={t('doctor.apps.title')} help={t('doctor.apps.help')}>
-      {apps.length ? (
+      {apps?.length ? (
         <table className="dr-jobs">
           <thead>
             <tr>
@@ -571,7 +571,7 @@ function Apps({ apps }: { apps: DoctorAppBuild[] }) {
           </tbody>
         </table>
       ) : (
-        <p className="muted">{t('doctor.apps.none')}</p>
+        <p className="muted">{t(apps ? 'doctor.apps.none' : 'doctor.apps.unknown')}</p>
       )}
     </Card>
   );

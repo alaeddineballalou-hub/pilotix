@@ -65,6 +65,12 @@ Control room › Doctor › « App Android : versions utilisées »: for each bu
 - It counts logins, not phones: a phone signed in to two accounts counts twice, and so does a change of boutique (each
   makes a new login; the one left behind drops out of « 7 jours » after a week).
 - The header is only information: it gives no right, and a wrong one is ignored.
+- After an update in place the login moves to the new build. An app removed and installed again (the only way for the oldest
+  ones) makes a new login: the old one leaves « 7 jours » after a week and « 30 jours » after a month.
+- With two copies of the server, a mark still waiting in one can hide a newer one of the other for that day; the next
+  day's first request puts it right.
+- Counting starts when this version goes live: before 30 days have passed, « 30 jours » is shorter. A phone that is not
+  signed in is not counted.
 - An app that never answers at all is not in the table: « nobody on build 57 » means nobody **seen**.
 
 R-07d protects from an app too old to work, not from an attacker: anybody can write a header. Proving that a call comes
