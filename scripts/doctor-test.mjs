@@ -66,7 +66,7 @@ step('server Doctor: the jobs');
   const t0 = s.startedAt;
   const st = (list, name) => list.find((j) => j.name === name)?.state;
   let l = s.jobList(t0 + MIN);
-  check(l.length === 25 && l.every((j) => j.state === 'waiting'), 'just started: every job is waiting', l.map((j) => j.state));
+  check(l.length === 26 && l.every((j) => j.state === 'waiting'), 'just started: every job is waiting', l.map((j) => j.state));
   l = s.jobList(t0 + 6 * MIN);
   check(st(l, 'notify-run') === 'late' && st(l, 'courier-sync') === 'waiting', 'a job never seen after 3 runs + 2 min is late; a slow one still waits', l);
   s.job('notify-run', true);
@@ -85,7 +85,7 @@ step('server Doctor: the jobs');
     encoding: 'utf8',
   });
   const offStates = JSON.parse(off.stdout.trim() || '[]');
-  check(offStates.length === 25 && offStates.every((x) => x === 'off'), 'without Redis every job is "off"', off.stderr || offStates);
+  check(offStates.length === 26 && offStates.every((x) => x === 'off'), 'without Redis every job is "off"', off.stderr || offStates);
 }
 
 // ---------------------------------------------------------------- 1b. kept across a restart (ledger S-15a)
@@ -330,8 +330,8 @@ check(
   it('config'),
 );
 check(['ok', 'warn'].includes(it('silentShops')?.level) && !(it('silentShops').list ?? []).some((l) => /démo|demo/i.test(l.label)), 'silent shops checked (the demo shop is never counted)', it('silentShops'));
-// 25 since the demo shop's nightly refill (demo-reset) went away (25 Nov 2026: the demo lives only in the Pilotix artifact)
-check(R.jobs.length === 25 && R.jobs.every((j) => ['ok', 'late', 'failing', 'waiting', 'off'].includes(j.state)), 'the 25 jobs with a state', R.jobs);
+// 25 since the demo shop's nightly refill (demo-reset) went away (25 Nov 2026: the demo lives only in the Pilotix artifact); 26 with « reconcile » (P2-08)
+check(R.jobs.length === 26 && R.jobs.every((j) => ['ok', 'late', 'failing', 'waiting', 'off'].includes(j.state)), 'the 26 jobs with a state', R.jobs);
 // S-11d: the failed jobs kept, and each queue's backlog
 check(Array.isArray(R.failedJobs) && R.failedJobs.every((f) => f.name && f.why !== undefined && f.tries >= 1 && f.count >= 1 && f.lastAt), 'the failed jobs kept, each with its reason and tries', R.failedJobs);
 check(R.queues?.map((q) => q.name).join() === 'jobs,hooks,couriers,answers,mails' && R.queues.every((q) => q.waiting >= 0 && q.active >= 0 && q.delayed >= 0), 'each queue with its backlog', R.queues);
@@ -467,7 +467,7 @@ check((await req('/platform/doctor/watch', {})).status === 401, 'no token: refus
 
 // ---------------------------------------------------------------- « Résolu » / « Ignorer »
 step('control room Doctor: « Résolu » and « Ignorer » on the alerts no page can fix');
-const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate', 'wal', 'errorsNew', 'trap', 'securityExam', 'securityExamStale', 'bill'];
+const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'reconcile', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate', 'wal', 'errorsNew', 'trap', 'securityExam', 'securityExamStale', 'bill'];
 // the list above is written by hand on purpose (a second look at every new button); it must say the same as the server's
 // own list, so a new alert with buttons fails here at once, not on the day that alert first turns orange (ledger CI-01:
 // « securityExam » was left out and CI went red only when the real nightly exam turned orange, 14 Dec 2026)
