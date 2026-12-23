@@ -15,16 +15,16 @@ export const RECONCILE_PROPOSAL: Record<ReconcileCheck, string> = {
     'Une ligne d’ajustement datée dans les mouvements seuls, du nombre écrit en « Détail » : le stock affiché ne change pas. Un inventaire ne corrige pas cet écart (il bouge les deux ensemble). Si le rayon compté n’est pas le stock affiché, faire l’inventaire après, en plus. Entre [ ] : des commandes parties sans mouvement de ce produit, une cause possible.',
   lots: 'Compter les pièces de chaque lot, puis baisser les lots trop grands par un ajustement daté. Le stock ne change pas.',
   shipped:
-    'D’abord vérifier qu’aucun inventaire fait depuis n’a déjà rattrapé le stock : si oui, rien à corriger. Sinon, un ajustement daté du jour, lié à la commande. Sorti moins que commandé : une sortie de la différence. Sorti plus que commandé : une entrée de la différence.',
+    'D’abord compter le rayon : si le nombre compté est celui du stock affiché, rien à sortir ni à entrer (un inventaire l’a déjà rattrapé, ou le stock a baissé sans mouvement : voir la ligne du produit dans « stock différent de ses mouvements »). Sinon, un ajustement daté du jour, lié à la commande. Sorti moins que commandé : une sortie de la différence. Sorti plus que commandé : une entrée de la différence. Un colis « sorti 0, revenu 0 » déjà revenu est aussi dans « retours reçus » : la sortie et l’entrée vont ensemble et s’annulent. Faire les deux, ou aucune, jamais une seule.',
   returned:
-    'D’abord vérifier le colis reçu, et qu’aucun inventaire fait depuis ne l’a déjà compté. Sinon, un ajustement daté du jour, lié à la commande. Revenu moins que commandé : une entrée (à vendre ou cassé). Revenu plus que commandé : une sortie.',
-  resent: 'Si aucun inventaire fait depuis ne l’a déjà rattrapé : un ajustement de sortie daté du jour, lié à la commande, pour les pièces revenues puis reparties.',
+    'D’abord vérifier le colis reçu et compter le rayon : si le nombre compté est celui du stock affiché, rien à entrer ni à sortir. Sinon, un ajustement daté du jour, lié à la commande. Revenu moins que commandé : une entrée (à vendre ou cassé). Revenu plus que commandé : une sortie. « Sorti 0, revenu 0 » : le colis est aussi dans « colis partis », ses deux ajustements vont ensemble et s’annulent. Faire les deux, ou aucun, jamais un seul.',
+  resent: 'D’abord compter le rayon : si le nombre compté est celui du stock affiché, rien à sortir. Sinon, un ajustement de sortie daté du jour, lié à la commande, pour les pièces revenues puis reparties (noté « ajustement », pas « expédié » : sinon un nouvel écart apparaît).',
   nowhere:
     'Demander si l’argent a été reçu. Non : la commande redevient « à recevoir ». Oui : elle redevient « à recevoir », puis un versement daté du jour dans la caisse qui a l’argent (Pilotix refuse un versement pour une commande déjà encaissée). Si cet argent est déjà dans la caisse par une autre ligne, ne pas l’ajouter une deuxième fois.',
   twice:
     'Deux cas, voir « Détail ». Un seul versement et encore « à recevoir » : l’argent est reçu une fois, marquer la commande encaissée, ne rien enlever de la caisse. Plusieurs versements : trouver le vrai, puis compenser l’autre par une ligne datée ; aucun n’est effacé.',
   notDelivered:
-    'Vérifier la commande. Vraiment livrée : la remettre « Livrée ». Pas livrée et dans un versement : si l’argent a été rendu, une ligne en moins datée du jour dans la caisse de ce versement. Pas livrée et dans aucun versement : ne rien enlever de la caisse, retirer seulement la marque « encaissée ».',
+    'Vérifier la commande. Vraiment livrée : la remettre « Livrée ». Pas livrée et dans un versement : si l’argent a été rendu, ou n’est jamais arrivé, une ligne en moins datée du jour dans la caisse de ce versement. Pas livrée et dans aucun versement : ne rien enlever de la caisse, retirer seulement la marque « encaissée ».',
   versement:
     'Comparer avec l’argent vraiment reçu (relevé de la société, caisse). Égal au net du versement : la caisse est juste, noter seulement pourquoi les commandes diffèrent. Différent : une ligne datée de « reçu − net » dans sa caisse (en plus ou en moins). Le versement reste comme il est.',
   transfer: 'Voir les deux côtés en « Détail ». Si l’argent a bougé : une ligne datée pour le côté qui manque. S’il n’a pas bougé : une ligne datée contraire au côté qui reste.',
@@ -62,7 +62,7 @@ export function reconcileMarkdown(shop: string, r: ShopReconcile, o: { at: strin
     '',
     `${cell(o.source)} · lu le ${o.at} · lecture seule : **rien n’a été corrigé**.`,
     '',
-    t.n ? `**${nf(t.n)} écart(s)** : ${nf(t.da)} DA et ${nf(t.pieces)} pièce(s), chaque écart compté en positif. Un même problème peut apparaître dans deux listes : ne le corriger qu’une fois. Après une correction, une ligne peut rester ici, car les lignes d’origine ne changent jamais.` : '**Aucun écart.**',
+    t.n ? `**${nf(t.n)} écart(s)** : ${nf(t.da)} DA et ${nf(t.pieces)} pièce(s), chaque écart compté en positif. Un même problème peut apparaître dans deux listes : lire toutes les lignes d’une commande ou d’un produit avant d’en corriger une. Après une correction, une ligne peut rester ici, car les lignes d’origine ne changent jamais.` : '**Aucun écart.**',
     '',
   ];
   for (const check of ORDER) {

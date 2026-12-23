@@ -288,6 +288,16 @@ test('the full report: each kind is written, row by row, with its amount and whi
   assert.match(detail('returned', o.back.ref), / : commandé 2, sorti 2, revenu 0$/);
   assert.match(detail('resent', o.again.ref), / : commandé 2, sorti 2, revenu 2$/);
 
+  assert.match(detail('versement', `n° ${h.plus} `), /, reçu dans : Caisse principale$/);
+  // a parcel gone and come back with no movement at all is in both lists, and both say its two halves go together
+  await db.query('DELETE FROM stock_movements WHERE order_id = $1', [o.back.id]);
+  const both = await reconcileShop(db, { full: true });
+  for (const k of ['shipped', 'returned'] as const) {
+    assert.match(both.findings.filter((f) => f.check === k).flatMap((f) => f.items!).find((i) => i.label === o.back.ref)!.detail, /sorti 0, revenu 0$/);
+    assert.match(RECONCILE_PROPOSAL[k], /vont ensemble et s’annulent\. Faire les deux, ou aucune?, jamais une? seule?\.$/);
+  }
+  await db.query(`INSERT INTO stock_movements (variant_id, warehouse_id, delta, reason, order_id) VALUES ($1,$2,-2,'shipped',$3)`, [...at, o.back.id]);
+
   // the stock line proposed, added to the movements alone, does clear the difference
   const s = r.findings.find((f) => f.check === 'stock')!.items![0].detail;
   const add = (w: string) => Number((s.match(new RegExp(`([+−]\\d+) ${w}`))?.[1] ?? '0').replace('−', '-'));

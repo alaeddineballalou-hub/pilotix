@@ -21,7 +21,6 @@
 //   transfer    a transfer between two caisses whose two sides do not cancel out
 import { FOLLOW_DELIVERED, FOLLOW_ON_ROAD, SQL_FOLLOW_DELIVERED, type DoctorItem, type DoctorLine } from '@pilotix/shared';
 import { Db, num } from '../db';
-import { caisseLabelOf } from './cash';
 
 export const RECONCILE_MONTHS = 12;
 /** orders (or products) named per difference */
@@ -246,19 +245,22 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
     for (const m of months.values()) m.diff = m.delivered - m.received - m.outside;
     for (const k of ['nowhere', 'twice', 'notDelivered'] as const) findings.push(...byMonth(k, odd[k]));
 
+    // (read here, not at the top: cash.ts is in an import circle, and the night needs no name)
+    const caisse = async (key: string | null) => (await (await import('./cash')).caisseLabelOf(tx, key)) ?? 'caisse non notée';
     const versements = await tx.query(
-      `SELECT h.id, h.collected, h.fees, h.net, COALESCE(s.total, 0) AS total, ${monthOf('h.created_at')} AS month,
+      `SELECT h.id, h.received_into, h.collected, h.fees, h.net, COALESCE(s.total, 0) AS total, ${monthOf('h.created_at')} AS month,
               (SELECT string_agg(x.ref, ', ' ORDER BY x.id) FROM (SELECT o.id, o.ref FROM orders o WHERE o.id = ANY(h.orders) ORDER BY o.id LIMIT 3) x) AS refs, cardinality(h.orders) AS n
          FROM cash_handovers h LEFT JOIN LATERAL (SELECT sum(o.total) AS total FROM orders o WHERE o.id = ANY(h.orders)) s ON true
         WHERE h.cancelled_at IS NULL AND h.created_at >= ${SINCE} AND (h.collected <> COALESCE(s.total, 0) OR h.net <> h.collected - h.fees)
         ORDER BY h.created_at DESC, h.id DESC`,
       p,
     );
+    if (full) for (const r of versements as any[]) r.into = await caisse(r.received_into);
     findings.push(
       ...byMonth('versement', versements.map((r: any) => ({
         month: r.month,
         label: `n° ${num(r.id)}${r.refs ? ` [${r.refs}${num(r.n) > 3 ? '…' : ''}]` : ''}`,
-        detail: `montant ${num(r.collected)}, total de ses ${num(r.n)} commandes ${num(r.total)}, frais ${num(r.fees)}, net ${num(r.net)} (montant − frais = ${num(r.collected) - num(r.fees)})`,
+        detail: `montant ${num(r.collected)}, total de ses ${num(r.n)} commandes ${num(r.total)}, frais ${num(r.fees)}, net ${num(r.net)} (montant − frais = ${num(r.collected) - num(r.fees)}), reçu dans : ${r.into}`,
         gap: Math.abs(num(r.collected) - num(r.total)) + Math.abs(num(r.net) - (num(r.collected) - num(r.fees))),
       }))),
     );
@@ -272,7 +274,7 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
     if (full && transfers.length)
       for (const m of await tx.query('SELECT pair_id, caisse, amount, cancelled_at FROM cash_moves WHERE pair_id = ANY($1) ORDER BY id', [transfers.map((r: any) => num(r.pair_id))])) {
         const k = num(m.pair_id);
-        sides.set(k, [...(sides.get(k) ?? []), `${await caisseLabelOf(tx, m.caisse as string)} ${signed(num(m.amount))}${m.cancelled_at ? ' (annulé)' : ''}`]);
+        sides.set(k, [...(sides.get(k) ?? []), `${await caisse(m.caisse as string)} ${signed(num(m.amount))}${m.cancelled_at ? ' (annulé)' : ''}`]);
       }
     findings.push(...byMonth('transfer', transfers.map((r: any) => ({ month: r.month, label: `n° ${num(r.pair_id)}`, gap: num(r.gap), detail: sides.get(num(r.pair_id))?.join(' ; ') }))));
 
