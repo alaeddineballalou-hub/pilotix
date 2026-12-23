@@ -49,7 +49,7 @@ if [ -n "${EMU_BUILD:-}" ]; then
   curl -fsS --retry 3 -o "$T/emu.zip" "https://dl.google.com/android/repository/emulator-linux_x64-$EMU_BUILD.zip"
   rm -rf "$ANDROID_HOME/emulator"; unzip -q "$T/emu.zip" -d "$ANDROID_HOME"; rm "$T/emu.zip"
 fi
-"$ANDROID_HOME/emulator/emulator" -version | head -1
+echo "emulator version $(grep -m1 Pkg.Revision "$ANDROID_HOME/emulator/source.properties")"
 "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -noaudio -no-boot-anim -gpu "${EMU_GPU:-swiftshader_indirect}" -no-snapshot -memory 3072 ${EMU_ARGS:-} >"$LOG" 2>&1 &
 EMU=$!
 finish() {

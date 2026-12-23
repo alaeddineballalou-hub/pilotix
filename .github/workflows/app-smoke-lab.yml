@@ -123,3 +123,4 @@ jobs:
           fi
           echo "::notice title=LAB ${{ matrix.c.n }} ${{ matrix.rep }}::code=$code secs=$((SECONDS-S)) $V core=$C%0A$(grep -v '^adb' smoke.log | tail -4 | cut -c1-200 | tr -d '\r' | sed 's/^::error:://' | awk '{printf "%s%%0A",$0}')$BT"
           exit $code
+# second go
