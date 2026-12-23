@@ -637,7 +637,7 @@ The next run applies it.
 - Answer: A — once the product is known, Dellal says the product's real delivery price (the same as the order); before that, the general price « à partir de … »; no surprise at the door. 22 Dec 2026 13:41 (the owner on the Development Pilotix page)
 
 ### D44 — The background work in its own box on the live server (S-11e2): may it go on `main`?
-- Status: open
+- Status: closed
 - Holds: S-11e2
 - Why it needs you: it changes how the live server runs (`deploy/docker-compose.yml`, `install.sh`, `update.sh`): one more
   box, `worker`, for the background jobs. Ready on the branch `preview/ap-S-11e2`, tested with the real boxes on the PC,
@@ -652,7 +652,7 @@ The next run applies it.
 - Answer: A — yes — the autopilot puts it on `main` and on the Deploy page, for your « Déployer cette nuit ». 23 Dec 2026 09:41 (the owner on the Development Pilotix page)
 
 ### D45 — The second login code for shops: who must use it?
-- Status: open
+- Status: closed
 - Holds: R-06c
 - Why it needs you: it changes how your team and the sellers log in every day.
 - In simple words: today a shop opens with the password alone. Soon each person can add a second step if they want: a
@@ -666,7 +666,7 @@ The next run applies it.
 - Answer: A — nobody is obliged, each person chooses (to start: we see how it goes, then you can choose B). 23 Dec 2026 09:41 (the owner on the Development Pilotix page)
 
 ### D46 — The phone app's key: will you save it in GitHub?
-- Status: open
+- Status: closed
 - Holds: R-11c2
 - Why it needs you: only you can open the server and put a secret in GitHub; the autopilot never sees a real key.
 - In simple words: the Pilotix app on the phones is signed with a key, like a stamp. Today that stamp is made from another
@@ -681,7 +681,7 @@ The next run applies it.
 - Answer: A — yes, I do it, and I write here « done » once the test of step 3 shows the right certificate. 23 Dec 2026 09:41 (the owner on the Development Pilotix page)
 
 ### D47 — A new key for the phone app after a theft (R-11f): who puts the branch on `main`?
-- Status: open
+- Status: closed
 - Holds: R-11f
 - Why it needs you: this change touches the file that builds the phone app: putting it on `main` publishes an app to the
   phones by itself. Ready on the branch `preview/ap-R-11f`, reviewed by another AI model.
@@ -696,7 +696,7 @@ The next run applies it.
 - Answer: A — after 22:00, open a Claude chat on the PC and say « push R-11f »: it rebases the branch on `main`, reruns the checks and pushes it. 23 Dec 2026 09:41 (the owner on the Development Pilotix page)
 
 ### D48 — The report of the old stock and money mistakes: one more check by the second AI?
-- Status: open
+- Status: closed
 - Holds: P2-09a, P2-09b, P2-09
 - Why it needs you: a stock or money change needs the yes of another AI model, in 3 tries at most (RUNNER §5). It said no
   3 times, so the autopilot stops and asks you.
