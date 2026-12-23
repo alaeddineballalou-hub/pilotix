@@ -663,7 +663,7 @@ The next run applies it.
   an administrator resets their code.
 - Options: A) nobody is obliged, each person chooses (recommended to start: we see how it goes, then you can choose B)
   B) administrators and sellers must, 30 days after the screens are live  C) everyone must
-- Answer:
+- Answer: A — nobody is obliged, each person chooses (to start: we see how it goes, then you can choose B). 23 Dec 2026 09:41 (the owner on the Development Pilotix page)
 
 ### D46 — The phone app's key: will you save it in GitHub?
 - Status: open
