@@ -6,21 +6,28 @@
 // a folder git ignores), never in this repo, which is public. No customer name or phone is in it: order numbers only.
 import { RECONCILE_LABEL, RECONCILE_MONEY, type ReconcileCheck, type ReconcileFinding, type ShopReconcile } from './reconcile';
 
-/** What each kind means, and the entry proposed (French, like the Doctor's labels and the owner's « À faire » page). */
+/**
+ * The correction proposed for each kind (French, like the Doctor's labels and the owner's « À faire » page). A kind that
+ * holds several cases says each one; the row's « Détail » tells which, and which way the numbers are wrong.
+ */
 export const RECONCILE_PROPOSAL: Record<ReconcileCheck, string> = {
   stock:
-    'Compter le rayon d’abord. Si le nombre compté est celui du stock, il manque seulement une ligne dans les mouvements : une ligne d’ajustement datée, le stock ne change pas. Sinon, un inventaire daté en plus, au nombre compté.',
+    'Une ligne d’ajustement datée dans les mouvements seuls, du nombre écrit en « Détail » : le stock affiché ne change pas. Un inventaire ne corrige pas cet écart (il bouge les deux ensemble). Si le rayon compté n’est pas le stock affiché, faire l’inventaire après, en plus. Entre [ ] : des commandes parties sans mouvement de ce produit, une cause possible.',
   lots: 'Compter les pièces de chaque lot, puis baisser les lots trop grands par un ajustement daté. Le stock ne change pas.',
   shipped:
-    'Vérifier d’abord si un inventaire fait depuis le départ a déjà rattrapé le stock : si oui, rien à corriger. Sinon, un mouvement daté du jour, lié à la commande, pour la différence.',
+    'D’abord vérifier qu’aucun inventaire fait depuis n’a déjà rattrapé le stock : si oui, rien à corriger. Sinon, un ajustement daté du jour, lié à la commande. Sorti moins que commandé : une sortie de la différence. Sorti plus que commandé : une entrée de la différence.',
   returned:
-    'Vérifier que le colis est bien revenu, et qu’aucun inventaire fait depuis ne l’a déjà compté. Ensuite, un mouvement d’entrée daté du jour, lié à la commande (à vendre ou cassé).',
-  resent: 'Si aucun inventaire fait depuis ne l’a déjà rattrapé : un mouvement de sortie daté du jour, lié à la commande.',
-  nowhere: 'Demander si l’argent a été reçu. Oui : un versement daté du jour avec ces commandes. Non : elles redeviennent « à recevoir ».',
-  twice: 'Trouver le vrai versement de chaque commande. L’autre est compensé par une ligne d’ajustement datée, avec sa raison ; il n’est pas effacé.',
-  notDelivered: 'Vérifier la commande. Vraiment livrée : la remettre « Livrée ». Sinon : une ligne de caisse en moins, datée du jour, liée au versement.',
-  versement: 'Comparer avec l’argent vraiment reçu (relevé de la société, caisse). Une ligne d’ajustement datée pour la différence ; le versement reste comme il est.',
-  transfer: 'Trouver quel côté du transfert est faux, puis une ligne datée dans cette caisse pour l’équilibrer.',
+    'D’abord vérifier le colis reçu, et qu’aucun inventaire fait depuis ne l’a déjà compté. Sinon, un ajustement daté du jour, lié à la commande. Revenu moins que commandé : une entrée (à vendre ou cassé). Revenu plus que commandé : une sortie.',
+  resent: 'Si aucun inventaire fait depuis ne l’a déjà rattrapé : un ajustement de sortie daté du jour, lié à la commande, pour les pièces revenues puis reparties.',
+  nowhere:
+    'Demander si l’argent a été reçu. Non : la commande redevient « à recevoir ». Oui : elle redevient « à recevoir », puis un versement daté du jour dans la caisse qui a l’argent (Pilotix refuse un versement pour une commande déjà encaissée). Si cet argent est déjà dans la caisse par une autre ligne, ne pas l’ajouter une deuxième fois.',
+  twice:
+    'Deux cas, voir « Détail ». Un seul versement et encore « à recevoir » : l’argent est reçu une fois, marquer la commande encaissée, ne rien enlever de la caisse. Plusieurs versements : trouver le vrai, puis compenser l’autre par une ligne datée ; aucun n’est effacé.',
+  notDelivered:
+    'Vérifier la commande. Vraiment livrée : la remettre « Livrée ». Pas livrée et dans un versement : si l’argent a été rendu, une ligne en moins datée du jour dans la caisse de ce versement. Pas livrée et dans aucun versement : ne rien enlever de la caisse, retirer seulement la marque « encaissée ».',
+  versement:
+    'Comparer avec l’argent vraiment reçu (relevé de la société, caisse). Égal au net du versement : la caisse est juste, noter seulement pourquoi les commandes diffèrent. Différent : une ligne datée de « reçu − net » dans sa caisse (en plus ou en moins). Le versement reste comme il est.',
+  transfer: 'Voir les deux côtés en « Détail ». Si l’argent a bougé : une ligne datée pour le côté qui manque. S’il n’a pas bougé : une ligne datée contraire au côté qui reste.',
 };
 
 /** the report's order: money first, then stock */
@@ -55,7 +62,7 @@ export function reconcileMarkdown(shop: string, r: ShopReconcile, o: { at: strin
     '',
     `${cell(o.source)} · lu le ${o.at} · lecture seule : **rien n’a été corrigé**.`,
     '',
-    t.n ? `**${nf(t.n)} écart(s)** : ${nf(t.da)} DA et ${nf(t.pieces)} pièce(s), chaque écart compté en positif. Un même problème peut apparaître dans deux listes.` : '**Aucun écart.**',
+    t.n ? `**${nf(t.n)} écart(s)** : ${nf(t.da)} DA et ${nf(t.pieces)} pièce(s), chaque écart compté en positif. Un même problème peut apparaître dans deux listes : ne le corriger qu’une fois. Après une correction, une ligne peut rester ici, car les lignes d’origine ne changent jamais.` : '**Aucun écart.**',
     '',
   ];
   for (const check of ORDER) {
@@ -65,12 +72,12 @@ export function reconcileMarkdown(shop: string, r: ShopReconcile, o: { at: strin
     const s = reconcileTotals(list);
     const label = RECONCILE_LABEL[check];
     out.push(`## ${label[0].toUpperCase()}${label.slice(1)} — ${nf(s.n)}, ${nf(s.da + s.pieces)} ${unit}`, '', `Correction proposée (à décider, rien n’est fait) : ${RECONCILE_PROPOSAL[check]}`, '');
-    out.push(`| Mois | Quoi | Écart (${unit}) |`, '|---|---|---|');
-    for (const f of list) for (const i of f.items!) out.push(`| ${monthName(f.month)} | ${cell(i.label)} | ${nf(Math.abs(i.gap))} |`);
+    out.push(`| Mois | Quoi | Détail | Écart (${unit}) |`, '|---|---|---|---|');
+    for (const f of list) for (const i of f.items!) out.push(`| ${monthName(f.month)} | ${cell(i.label)} | ${cell(i.detail)} | ${nf(Math.abs(i.gap))} |`);
     out.push('');
   }
   if (r.months.length) {
-    out.push('## Argent livré, mois par mois (DA)', '', '| Mois | Livré | Reçu | Encore dehors | Écart |', '|---|---|---|---|---|');
+    out.push('## Argent livré, mois par mois (DA)', '', 'Compté avec le total des commandes : un versement dont le montant est faux est dans sa liste, pas ici.', '', '| Mois | Livré | Reçu | Encore dehors | Écart |', '|---|---|---|---|---|');
     for (const m of r.months) out.push(`| ${monthName(m.month)} | ${nf(m.delivered)} | ${nf(m.received)} | ${nf(m.outside)} | ${nf(m.diff)} |`);
     out.push('');
   }

@@ -21,6 +21,7 @@
 //   transfer    a transfer between two caisses whose two sides do not cancel out
 import { FOLLOW_DELIVERED, FOLLOW_ON_ROAD, SQL_FOLLOW_DELIVERED, type DoctorItem, type DoctorLine } from '@pilotix/shared';
 import { Db, num } from '../db';
+import { caisseLabelOf } from './cash';
 
 export const RECONCILE_MONTHS = 12;
 /** orders (or products) named per difference */
@@ -40,7 +41,7 @@ export interface ReconcileFinding {
   /** the first ones: order refs, « n° 12 [its first orders] » for a versement, the product with its two numbers for a stock */
   refs: string[];
   /** every one of them with its own gap: only when asked (`full`, the report of the old differences, P2-09) */
-  items?: { label: string; gap: number }[];
+  items?: { label: string; gap: number; detail: string }[];
 }
 export interface ReconcileMonth {
   month: string;
@@ -55,12 +56,16 @@ export interface ShopReconcile {
   findings: ReconcileFinding[];
 }
 
+const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`;
 const monthOf = (col: string) => `to_char(${col} AT TIME ZONE 'Africa/Algiers', 'YYYY-MM')`;
 /** The first day (Algiers) of the oldest month looked at; $1 = now, $2 = months. */
 const SINCE = `(date_trunc('month', $1::timestamptz AT TIME ZONE 'Africa/Algiers') - make_interval(months => $2::int - 1)) AT TIME ZONE 'Africa/Algiers'`;
 
+/** `detail`: what the correction needs (which way it is wrong, with the numbers), only read with `full` */
+type Row = { month: string | null; label: string; gap: number; detail?: string };
+
 /** Rows of one check → one finding per month (`full`: every row kept). */
-function byMonthOf(full: boolean, check: ReconcileCheck, rows: { month: string | null; label: string; gap: number }[]): ReconcileFinding[] {
+function byMonthOf(full: boolean, check: ReconcileCheck, rows: Row[]): ReconcileFinding[] {
   const out = new Map<string | null, ReconcileFinding>();
   for (const r of rows) {
     let f = out.get(r.month);
@@ -68,7 +73,7 @@ function byMonthOf(full: boolean, check: ReconcileCheck, rows: { month: string |
     f.n++;
     f.gap += Math.abs(r.gap);
     if (f.refs.length < REFS) f.refs.push(r.label);
-    if (full) (f.items ??= []).push({ label: r.label, gap: r.gap });
+    if (full) (f.items ??= []).push({ label: r.label, gap: r.gap, detail: r.detail ?? '' });
   }
   return [...out.values()];
 }
@@ -79,12 +84,34 @@ function byMonthOf(full: boolean, check: ReconcileCheck, rows: { month: string |
  */
 export async function reconcileShop(db: Db, o: { now?: number; months?: number; full?: boolean } = {}): Promise<ShopReconcile> {
   const full = o.full === true;
-  const byMonth = (check: ReconcileCheck, rows: { month: string | null; label: string; gap: number }[]) => byMonthOf(full, check, rows);
+  const byMonth = (check: ReconcileCheck, rows: Row[]) => byMonthOf(full, check, rows);
   const p = [new Date(o.now ?? Date.now()).toISOString(), o.months ?? RECONCILE_MONTHS];
   return db.tx(async (tx) => {
     // the database itself refuses any write in this transaction
     await tx.query('SET TRANSACTION READ ONLY');
     const findings: ReconcileFinding[] = [];
+    // (full only) per order, each product: the pieces asked for, gone out with it, come back with it
+    const pieces = async (rows: any[]): Promise<Map<number, string>> => {
+      const out = new Map<number, string>();
+      if (!full || !rows.length) return out;
+      const list = await tx.query(
+        `WITH i AS (SELECT order_id, variant_id, sum(qty) AS qty FROM order_items WHERE order_id = ANY($1) AND variant_id IS NOT NULL GROUP BY 1, 2),
+         m AS (SELECT order_id, variant_id, -COALESCE(sum(delta) FILTER (WHERE reason = 'shipped'), 0) AS gone,
+                      COALESCE(sum(delta + broken_delta) FILTER (WHERE reason IN ('returned', 'broken_return')), 0) AS back
+                 FROM stock_movements WHERE order_id = ANY($1) GROUP BY 1, 2)
+         SELECT COALESCE(i.order_id, m.order_id) AS id, COALESCE(i.qty, 0) AS qty, COALESCE(m.gone, 0) AS gone, COALESCE(m.back, 0) AS back, p.name, v.title
+           FROM i FULL JOIN m ON m.order_id = i.order_id AND m.variant_id = i.variant_id
+           LEFT JOIN product_variants v ON v.id = COALESCE(i.variant_id, m.variant_id) LEFT JOIN products p ON p.id = v.product_id
+          WHERE p.is_service IS NOT TRUE ORDER BY 1, v.id`,
+        [rows.map((r) => num(r.id))],
+      );
+      for (const r of list as any[]) {
+        const id = num(r.id);
+        const line = `${r.name ?? '?'}${r.title ? ` ${r.title}` : ''} : commandé ${num(r.qty)}, sorti ${num(r.gone)}, revenu ${num(r.back)}`;
+        out.set(id, out.has(id) ? `${out.get(id)} ; ${line}` : line);
+      }
+      return out;
+    };
 
     // ---------------------------------------------------------------- stock = its movements
     const stock = await tx.query(
@@ -114,6 +141,10 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
       ...byMonth('stock', stock.map((r: any) => ({
         month: null,
         gap: Math.abs(num(r.qty) - num(r.mqty)) + Math.abs(num(r.broken) - num(r.mbroken)),
+        detail: [
+          num(r.qty) !== num(r.mqty) ? `ligne à ajouter aux mouvements : ${signed(num(r.qty) - num(r.mqty))} à vendre` : '',
+          num(r.broken) !== num(r.mbroken) ? `ligne à ajouter aux mouvements : ${signed(num(r.broken) - num(r.mbroken))} cassé` : '',
+        ].filter(Boolean).join(' ; '),
         label: `${what(r)} : ${[
           num(r.qty) !== num(r.mqty) ? `stock ${num(r.qty)}, mouvements ${num(r.mqty)}` : '',
           num(r.broken) !== num(r.mbroken) ? `cassé ${num(r.broken)}, mouvements ${num(r.mbroken)}` : '',
@@ -142,12 +173,13 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
                  AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = m.variant_id AND p.is_service) GROUP BY 1, 2),
        d AS (SELECT COALESCE(i.order_id, m.order_id) AS order_id, sum(abs(COALESCE(i.qty, 0) - COALESCE(m.qty, 0))) AS gap
                FROM i FULL JOIN m ON m.order_id = i.order_id AND m.variant_id = i.variant_id GROUP BY 1)
-       SELECT o.ref AS label, ${monthOf('o.shipped_at')} AS month, d.gap FROM d JOIN o ON o.id = d.order_id
+       SELECT o.id, o.ref AS label, ${monthOf('o.shipped_at')} AS month, d.gap FROM d JOIN o ON o.id = d.order_id
         WHERE d.gap > 0 AND NOT EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.data->>'swap_from' IS NOT NULL)
         ORDER BY o.shipped_at DESC, o.id DESC`,
       p,
     );
-    findings.push(...byMonth('shipped', shipped.map((r: any) => ({ month: r.month, label: r.label, gap: num(r.gap) }))));
+    const shippedPieces = await pieces(shipped);
+    findings.push(...byMonth('shipped', shipped.map((r: any) => ({ month: r.month, label: r.label, gap: num(r.gap), detail: shippedPieces.get(num(r.id)) }))));
 
     // (left out, each with its own count: « Mauvaise quantité » (stock_recounts), a real content written by « Recommander »
     // (parcel_contents), an old product already back with its SAV exchange (`exchange_in`); « Cassé » moves the pieces
@@ -164,39 +196,42 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
                 AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = m.variant_id AND p.is_service) GROUP BY 1, 2),
        d AS (SELECT COALESCE(i.order_id, m.order_id) AS order_id, sum(abs(COALESCE(i.qty, 0) - COALESCE(m.qty, 0))) AS gap
                FROM i FULL JOIN m ON m.order_id = i.order_id AND m.variant_id = i.variant_id GROUP BY 1)
-       SELECT o.ref AS label, ${monthOf('o.returned_at')} AS month, d.gap FROM d JOIN o ON o.id = d.order_id WHERE d.gap > 0 ORDER BY o.returned_at DESC, o.id DESC`,
+       SELECT o.id, o.ref AS label, ${monthOf('o.returned_at')} AS month, d.gap FROM d JOIN o ON o.id = d.order_id WHERE d.gap > 0 ORDER BY o.returned_at DESC, o.id DESC`,
       p,
     );
-    findings.push(...byMonth('returned', returned.map((r: any) => ({ month: r.month, label: r.label, gap: num(r.gap) }))));
+    const returnedPieces = await pieces(returned);
+    findings.push(...byMonth('returned', returned.map((r: any) => ({ month: r.month, label: r.label, gap: num(r.gap), detail: returnedPieces.get(num(r.id)) }))));
 
     const resent = await tx.query(
-      `SELECT o.ref AS label, ${monthOf('o.returned_at')} AS month, sum(m.delta + m.broken_delta) AS gap
+      `SELECT o.id, o.ref AS label, ${monthOf('o.returned_at')} AS month, sum(m.delta + m.broken_delta) AS gap
          FROM orders o JOIN stock_movements m ON m.order_id = o.id AND m.reason IN ('returned', 'broken_return')
         WHERE o.returned_at >= ${SINCE} AND o.follow_status = ANY($3)
         GROUP BY o.id, o.ref, o.returned_at HAVING sum(m.delta + m.broken_delta) > 0 ORDER BY o.returned_at DESC, o.id DESC`,
       [...p, [...FOLLOW_ON_ROAD, ...FOLLOW_DELIVERED]],
     );
-    findings.push(...byMonth('resent', resent.map((r: any) => ({ month: r.month, label: r.label, gap: num(r.gap) }))));
+    const resentPieces = await pieces(resent);
+    findings.push(...byMonth('resent', resent.map((r: any) => ({ month: r.month, label: r.label, gap: num(r.gap), detail: resentPieces.get(num(r.id)) }))));
 
     // ---------------------------------------------------------------- delivered = received + outside
     // `n`: the versements not cancelled that hold the order. Exact: cashed and in one, or not cashed and in none.
-    const LIVE = `live AS (SELECT x.oid, count(*)::int AS n FROM cash_handovers h CROSS JOIN LATERAL unnest(h.orders) AS x(oid) WHERE h.cancelled_at IS NULL GROUP BY 1)`;
+    const LIVE = `live AS (SELECT x.oid, count(*)::int AS n, string_agg('n° ' || h.id, ', ' ORDER BY h.id) AS ids FROM cash_handovers h CROSS JOIN LATERAL unnest(h.orders) AS x(oid) WHERE h.cancelled_at IS NULL GROUP BY 1)`;
     const AT = 'COALESCE(o.delivered_at, o.cashed_at, o.updated_at)';
     const money = await tx.query(
       `WITH ${LIVE}
-       SELECT o.ref, o.total, o.cashed, COALESCE(l.n, 0) AS n, o.follow_status, ${monthOf(AT)} AS month
+       SELECT o.ref, o.total, o.cashed, COALESCE(l.n, 0) AS n, l.ids, o.follow_status, ${monthOf(AT)} AS month
          FROM orders o LEFT JOIN live l ON l.oid = o.id
         WHERE ${AT} >= ${SINCE} AND (o.follow_status IN (${SQL_FOLLOW_DELIVERED}) OR o.cashed OR l.n > 0)
         ORDER BY ${AT} DESC, o.id DESC`,
       p,
     );
     const months = new Map<string, ReconcileMonth>();
-    const odd: Record<'nowhere' | 'twice' | 'notDelivered', { month: string; label: string; gap: number }[]> = { nowhere: [], twice: [], notDelivered: [] };
+    const odd: Record<'nowhere' | 'twice' | 'notDelivered', Row[]> = { nowhere: [], twice: [], notDelivered: [] };
     for (const r of money as any[]) {
       const total = num(r.total);
       const n = num(r.n);
+      const detail = `${r.cashed ? 'encaissée' : 'encore « à recevoir »'}, ${r.ids ? `versement ${r.ids}` : 'aucun versement'}`;
       if (!(FOLLOW_DELIVERED as readonly string[]).includes(r.follow_status)) {
-        odd.notDelivered.push({ month: r.month, label: r.ref, gap: total });
+        odd.notDelivered.push({ month: r.month, label: r.ref, gap: total, detail });
         continue;
       }
       let m = months.get(r.month);
@@ -205,8 +240,8 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
       m.received += n * total;
       if (!r.cashed) m.outside += total;
       const times = n + (r.cashed ? 0 : 1);
-      if (times === 0) odd.nowhere.push({ month: r.month, label: r.ref, gap: total });
-      if (times > 1) odd.twice.push({ month: r.month, label: r.ref, gap: (times - 1) * total });
+      if (times === 0) odd.nowhere.push({ month: r.month, label: r.ref, gap: total, detail });
+      if (times > 1) odd.twice.push({ month: r.month, label: r.ref, gap: (times - 1) * total, detail });
     }
     for (const m of months.values()) m.diff = m.delivered - m.received - m.outside;
     for (const k of ['nowhere', 'twice', 'notDelivered'] as const) findings.push(...byMonth(k, odd[k]));
@@ -223,6 +258,7 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
       ...byMonth('versement', versements.map((r: any) => ({
         month: r.month,
         label: `n° ${num(r.id)}${r.refs ? ` [${r.refs}${num(r.n) > 3 ? '…' : ''}]` : ''}`,
+        detail: `montant ${num(r.collected)}, total de ses ${num(r.n)} commandes ${num(r.total)}, frais ${num(r.fees)}, net ${num(r.net)} (montant − frais = ${num(r.collected) - num(r.fees)})`,
         gap: Math.abs(num(r.collected) - num(r.total)) + Math.abs(num(r.net) - (num(r.collected) - num(r.fees))),
       }))),
     );
@@ -232,7 +268,13 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
         WHERE kind = 'transfer' AND cancelled_at IS NULL AND pair_id IS NOT NULL GROUP BY pair_id HAVING sum(amount) <> 0 AND min(created_at) >= ${SINCE} ORDER BY pair_id DESC`,
       p,
     );
-    findings.push(...byMonth('transfer', transfers.map((r: any) => ({ month: r.month, label: `n° ${num(r.pair_id)}`, gap: num(r.gap) }))));
+    const sides = new Map<number, string[]>();
+    if (full && transfers.length)
+      for (const m of await tx.query('SELECT pair_id, caisse, amount, cancelled_at FROM cash_moves WHERE pair_id = ANY($1) ORDER BY id', [transfers.map((r: any) => num(r.pair_id))])) {
+        const k = num(m.pair_id);
+        sides.set(k, [...(sides.get(k) ?? []), `${await caisseLabelOf(tx, m.caisse as string)} ${signed(num(m.amount))}${m.cancelled_at ? ' (annulé)' : ''}`]);
+      }
+    findings.push(...byMonth('transfer', transfers.map((r: any) => ({ month: r.month, label: `n° ${num(r.pair_id)}`, gap: num(r.gap), detail: sides.get(num(r.pair_id))?.join(' ; ') }))));
 
     return { months: [...months.values()].sort((a, b) => b.month.localeCompare(a.month)), findings };
   });

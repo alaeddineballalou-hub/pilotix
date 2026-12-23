@@ -233,6 +233,75 @@ test('the full report (P2-09): every difference named with its own gap, the nigh
   assert.match(reconcileMarkdown('Sara', none, { at: '', source: '' }), /Aucun écart/);
 });
 
+test('the full report: each kind is written, row by row, with its amount and which way it is wrong (P2-09 review)', async () => {
+  const at = [prod.vid, prod.wh];
+  const h: Record<string, number> = {};
+  const o: Record<string, any> = {};
+  for (const k of ['once', 'two', 'gone', 'mark', 'plus', 'minus', 'nowhere']) {
+    const id = await parcel('delivered');
+    o[k] = await order(id);
+    if (k !== 'mark') h[k] = await receive([id]);
+  }
+  for (const k of ['less', 'more']) o[k] = await order(await parcel('shipped'));
+  o.back = await order(await parcel('returned'));
+  o.again = await order(await parcel('returned'));
+  await call('orders.setFollow', await as(EMAILS.admin), { ids: [num(o.again.id)], status: 'shipped', reason: 'repart' });
+  const total = (k: string) => num(o[k].total);
+  await db.query('UPDATE orders SET cashed = false WHERE id = $1', [o.once.id]);
+  h.second = num((await db.query('INSERT INTO cash_handovers (orders, collected, fees, net) VALUES ($1, $2, 0, $2) RETURNING id', [[num(o.two.id)], total('two')]))[0].id);
+  await db.query(`UPDATE orders SET follow_status = 'returning' WHERE id = ANY($1)`, [[num(o.gone.id), num(o.mark.id)]]);
+  await db.query('UPDATE orders SET cashed = true WHERE id = $1', [o.mark.id]);
+  await db.query('UPDATE cash_handovers SET collected = collected + 100, net = net + 100 WHERE id = $1', [h.plus]);
+  await db.query('UPDATE cash_handovers SET collected = collected - 100, net = net - 100 WHERE id = $1', [h.minus]);
+  await db.query('UPDATE cash_handovers SET cancelled_at = now() WHERE id = $1', [h.nowhere]);
+  await db.query('DELETE FROM stock_movements WHERE order_id = $1', [o.less.id]);
+  await db.query(`INSERT INTO stock_movements (variant_id, warehouse_id, delta, reason, order_id) VALUES ($1,$2,-3,'shipped',$3)`, [...at, o.more.id]);
+  await db.query(`DELETE FROM stock_movements WHERE order_id = $1 AND reason = 'returned'`, [o.back.id]);
+  await db.query(`INSERT INTO stock_batches (variant_id, warehouse_id, lot, qty, received) VALUES ($1,$2,'TROP',99999,99999)`, at);
+  await db.query('UPDATE stock SET broken = broken + 9 WHERE variant_id = $1 AND warehouse_id = $2', at);
+  await call('caisse.transfer', await as(EMAILS.admin), { from: 'main', to: 'bank', amount: 1234 });
+  await db.query(`UPDATE cash_moves SET cancelled_at = now() WHERE kind = 'transfer' AND amount = 1234`);
+
+  const r = await reconcileShop(db, { full: true });
+  assert.deepEqual([...new Set(r.findings.map((f) => f.check))].sort(), Object.keys(RECONCILE_PROPOSAL).sort(), 'every kind is planted');
+  const md = reconcileMarkdown('Sara', r, { at: '', source: '' });
+  const digits = (s: string) => Number(s.replace(/ /g, ''));
+  const [lists, months] = md.split('## Argent livré');
+  const rows = lists.split('\n').filter((l) => /^\| (\d\d\/|depuis)/.test(l)).map((l) => l.split(' | '));
+  assert.equal(rows.length, r.findings.reduce((n, f) => n + f.n, 0), 'one row per difference');
+  assert.equal(rows.reduce((n, c) => n + digits(c[3].replace(' |', '')), 0), r.findings.reduce((n, f) => n + f.gap, 0), 'with its amount');
+  assert.equal(months.split('\n').filter((l) => /^\| \d\d\//.test(l)).length, r.months.length);
+  for (const m of r.months) assert.ok(months.replace(/(\d) (?=\d)/g, '$1').includes(`| ${m.delivered} | ${m.received} | ${m.outside} |`));
+  for (const k of Object.keys(RECONCILE_PROPOSAL) as ReconcileCheck[]) assert.ok(md.includes(RECONCILE_PROPOSAL[k]), k);
+
+  const detail = (check: ReconcileCheck, label: string) => r.findings.filter((f) => f.check === check).flatMap((f) => f.items!).find((i) => i.label.startsWith(label))?.detail ?? 'none';
+  assert.equal(detail('twice', o.once.ref), `encore « à recevoir », versement n° ${h.once}`);
+  assert.equal(detail('twice', o.two.ref), `encaissée, versement n° ${h.two}, n° ${h.second}`);
+  assert.equal(detail('notDelivered', o.gone.ref), `encaissée, versement n° ${h.gone}`);
+  assert.equal(detail('notDelivered', o.mark.ref), 'encaissée, aucun versement');
+  assert.equal(detail('nowhere', o.nowhere.ref), 'encaissée, aucun versement');
+  assert.ok(detail('versement', `n° ${h.plus} `).startsWith(`montant ${total('plus') + 100}, total de ses 1 commandes ${total('plus')}, `));
+  assert.ok(detail('versement', `n° ${h.minus} `).startsWith(`montant ${total('minus') - 100}, total de ses 1 commandes ${total('minus')}, `));
+  assert.match(detail('transfer', 'n° '), /^Caisse principale −1234 ; Banque \+1234 \(annulé\)$/);
+  assert.match(detail('shipped', o.less.ref), / : commandé 2, sorti 0, revenu 0$/);
+  assert.match(detail('shipped', o.more.ref), / : commandé 2, sorti 5, revenu 0$/);
+  assert.match(detail('returned', o.back.ref), / : commandé 2, sorti 2, revenu 0$/);
+  assert.match(detail('resent', o.again.ref), / : commandé 2, sorti 2, revenu 2$/);
+
+  // the stock line proposed, added to the movements alone, does clear the difference
+  const s = r.findings.find((f) => f.check === 'stock')!.items![0].detail;
+  const add = (w: string) => Number((s.match(new RegExp(`([+−]\\d+) ${w}`))?.[1] ?? '0').replace('−', '-'));
+  await db.query(`INSERT INTO stock_movements (variant_id, warehouse_id, delta, broken_delta, reason) VALUES ($1,$2,$3,$4,'count')`, [...at, add('à vendre'), add('cassé')]);
+  assert.deepEqual(await find('stock'), []);
+
+  // (put back: nothing left for the next tests)
+  await db.query(`DELETE FROM stock_batches WHERE lot = 'TROP'`);
+  await db.query(`UPDATE cash_moves SET cancelled_at = now() WHERE kind = 'transfer'`);
+  await db.query('UPDATE cash_handovers SET cancelled_at = now() WHERE id = ANY($1)', [Object.values(h)]);
+  await db.query('UPDATE orders SET cashed = false, handover_id = NULL, shipped_at = NULL, returned_at = NULL, follow_status = NULL WHERE id = ANY($1)', [Object.values(o).map((x) => num(x.id))]);
+  assert.deepEqual(await all(), []);
+});
+
 test('months are Algiers months, and only the last ones are looked at', async () => {
   const id = await parcel('delivered');
   const h = await receive([id]);

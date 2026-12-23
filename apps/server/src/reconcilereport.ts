@@ -7,7 +7,8 @@
 //   npm run reconcile:report -w @pilotix/server -- --staging   reads the demo shop of scripts/staging-local.sh instead
 //   bash scripts/restore-rehearsal.sh --drop                   deletes the copy
 //
-// One file per shop in .staging/reconcile/<day-hour>/ (ignored by git: the repo is public). The screen shows counts only.
+// One file per shop in .staging/reconcile/<day-hour>/ (ignored by git: the repo is public). The screen shows the shops' addresses and
+// counts only.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import * as core from '@pilotix/core';
