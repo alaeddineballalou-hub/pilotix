@@ -1,0 +1,68 @@
+# Old phone apps keep working
+
+Ledger R-07 (ROADMAP Phase 3 item 6). Rule: [AGENTS.md](../AGENTS.md) §3.13. Its test:
+`packages/core/src/test/oldapps.test.ts`. Written 23 Dec 2026; the app on the download page is build 86.
+
+## What is really old on an old phone
+
+The app (`mobile/`) opens `pilotix.online`. Its only own pages are the start page and the « no internet » page
+(`mobile/www`), which stay old with it. All the others are the live ones, and they move to a new version by themselves (`apps/web/src/lib/freshness.ts`). What stays old is the app around
+them, until the person updates it.
+
+| What an old app uses | Where it is written in the app | What must stay true |
+|---|---|---|
+| Its plugins, asked by the pages: `AppUpdate`, `WaShare`, `PilotixPush`, `CallRec`, `AppErrors`, `PlayIntegrity` | `*Plugin.java` | The pages use only the names it knows. Something newer is asked only after the page saw that this app has it |
+| The fields of a notification: `title`, `body`, `tag`, `url`, `order`, `workspace`, `alarm`, `ring`, `conf`, `ack` | `PushNotices`, `PilotixMessagingService` | Same names, text only, « 1 » for yes, sent as data. A `tag` that starts with `conf-` rings like `ring` does |
+| The address it calls when a ring arrives: `…/push/ack/<code>` on pilotix.online (or `www.`, `direct.`) | `PushNotices.ourAddress` | The server answers there |
+| The two doors `pilotix.online` and `direct.pilotix.online`, and their `/robots.txt` | `mobile/www/door.js`, `capacitor.config.json` | Both names stay ours. The start page only needs any answer from one of them |
+| The photos for WhatsApp: `/api/…/lp/dp/…` | `WaSharePlugin.allowed` | Same address |
+| The download page of its updates (this repository's GitHub releases) | `AppUpdatePlugin.RELEASES` | Never moved: the app refuses an update from any other address |
+| The word `PilotixApp` in its user agent | `capacitor.config.json` | The server and the pages still read it |
+
+Nothing sends a ring (`ring`, `conf`, `ack`) since « Bloquer jusqu'à l'appel » was removed (b6016dba2), but the apps
+still know these names, so they are not given another meaning.
+
+**A page left open** is the other old thing: until it moves to the new version, it asks the new server with the names of
+the old page. That is why the rule also covers `/api`: add the new name first, remove the old one in a later update.
+
+## Changing something the app uses
+
+1. **Add**, do not change: a new method, a new optional option, a new field.
+2. In the page, check first: `PluginHeaders` has the plugin, and for a new method of a known plugin its `methods` has it
+   (`callRec.ts › canSync` is the example). Without it, the page does what it did before, or says to update the app.
+3. Never add the new method to a list of `PROBES` in `apps/web/src/lib/appBridge.ts`. That list serves the apps made
+   before 12 Dec 2026, which cannot get it: the page would believe they have it, and the call would never answer. Left
+   out, these apps say « not here », which is true.
+4. Add the line in `oldapps.test.ts`. A line goes away only when no phone has an app that needs it (R-07b's number).
+
+## What exists already
+
+- The app updates itself: the pages offer « Nouvelle version de l'app », and the control room can make it
+  « obligatoire » from the latest build (`appUpdateNeed`, `p.app.require`). An app without the updater is shown how to
+  install the new one by hand.
+- « Android smoke test » (P3-07) tries the app **built from the repository** against each new server.
+
+## What is missing, and the plan
+
+Each part is its own ledger row, built before the first store release.
+
+| Row | What | How |
+|---|---|---|
+| **R-07b** | Who is still on an old app, as a number | The page asks `AppUpdate.info` once and sends the build in the header `X-Pilotix-App` with its calls (0: an app without the updater; no header until the app has answered, or a slow phone would look old to R-07d). No change in `mobile/`: the apps already on phones are counted too. The server counts login sessions, not requests: one mark per session and day, kept 30 days, the build only (a phone signed in to two accounts counts twice). The Doctor shows « App Android: build 86 · 12 sessions, build 57 · 1 session ». The header is only information: it gives no right, and a wrong one is ignored |
+| **R-07c** | The app people really have, tried against each new server | A second run of the Android smoke test with the APK of the download page (public, its build read from `app-version.json`) instead of the one just built. Skipped when both are the same code. Read only: nothing is published |
+| **R-07d** | A minimum build the server accepts | Today only the page asks for the required update. The server would answer 426 to a shop call only when `appUpdateNeed(build, info)` says `required` (so never when the required build is newer than the newest app: an updated phone would stay locked out), and the page shows its « Nouvelle version de l'app » screen. Never refused: login, `/api/app`, the notification answer, a call without the header (a browser), or anyone while the download page has no newer app with the fixed key. Needs R-07b's numbers first, so nobody is locked out by surprise |
+
+R-07d protects from an app too old to work, not from an attacker: anybody can write a header. Proving that a call comes
+from the real app is Google Play Integrity's work (P1-07).
+
+## Limits
+
+- The test reads names in the files. It does not see a method that keeps its name and does something else, nor an answer
+  whose fields change, nor whether a page checks for a new method before asking it: the reviewer looks at those, and
+  R-07c will try the main ones for real.
+- Phones with a build older than 57 have no `AppErrors`, and older than the Play Integrity app no `PlayIntegrity`: the
+  pages already do without them.
+
+## Going back
+
+The rule, this page and the test change nothing in the app or on the server: revert the commit.

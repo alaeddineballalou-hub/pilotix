@@ -276,7 +276,7 @@ P0-03).
   `PilotixMessagingService` (FCM push), `RingActivity`, `WaSharePlugin`, `PushNotices`.
 - **APIs it depends on**: the whole web API, through the site; push registration and acknowledgement; and
   `app-version.json` (the server reads the `app-test` release to offer updates). Any change to these needs the Android
-  smoke test (AGENTS.md).
+  smoke test (AGENTS.md). What an app already on a phone knows, name by name: [old-apps.md](old-apps.md).
 - **Publishing**: `mobile.yml` publishes the app on every push to `main` that touches `mobile/**`, so ask the owner
   first (CLAUDE.md).
 
