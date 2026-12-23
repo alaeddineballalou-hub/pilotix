@@ -124,7 +124,7 @@ Exit:
 6. **From the 105-topics check** _(owner, 2 Dec 2026 — ledger R-07, R-09, R-10)_: old phone apps keep working (APIs the app uses only grow, the app sends its build number, the previous build is tested against the new server, a minimum build with the app's own update screen); 5 journeys clicked in a real browser at phone and computer sizes in CI; an automatic accessibility pass on those pages, warnings first.
 
 Exit:
-- [ ] Required checks block a deliberately broken critical journey
+- [x] Required checks block a deliberately broken critical journey (P3-01: `scripts/critical-journeys-test.mjs`)
 - [x] Rollback rehearsed in staging; documented when app rollback suffices vs forward fix (P3-06: `scripts/rollback-rehearsal.sh`, [rollback.md](rollback.md))
 
 ---
