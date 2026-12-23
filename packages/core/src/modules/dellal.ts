@@ -731,13 +731,66 @@ export async function searchProducts(db: Db, query?: string | null, limit = 8): 
   }));
 }
 
-export async function deliveryFee(db: Db, input: { wilaya?: string | number; commune?: string; stopdesk?: boolean }) {
+/** What the tool tells Dellal when the price is only the lowest one. */
+const FEE_FROM = {
+  product: 'Prix « à partir de » : dis-le ainsi. Il dépend du produit : dès qu’il est connu, rappelle delivery_fee avec items pour donner le prix exact.',
+  size: 'Prix « à partir de » : dis-le ainsi. Il dépend de la taille ou de la variante : demande laquelle, puis rappelle delivery_fee avec son variant_id (tous les produits dans items) pour donner le prix exact.',
+};
+
+type FeeLine = { productId: number; variantId: number | null; qty: number };
+
+/**
+ * The products a delivery price is asked for, one list per price they can have: a line whose size or colour is not known
+ * yet counts once for each of its sizes that can cost another delivery (its own price grid or weight). `all`: every
+ * line is a product of the shop. No known product: no list.
+ */
+async function feeChoices(db: Db, raw: unknown): Promise<{ choices: FeeLine[][]; all: boolean }> {
+  const asked = (Array.isArray(raw) ? raw : []).slice(0, 20).map((i: any) => ({ productId: Number(i?.product_id) || 0, variantId: Number(i?.variant_id) || null, qty: Math.max(1, Math.min(99, Number(i?.qty) || 1)) }));
+  const ids = [...new Set(asked.map((l) => l.productId).filter((id) => Number.isSafeInteger(id) && id > 0))];
+  if (!ids.length) return { choices: [], all: false };
+  const known = new Set((await db.query('SELECT id FROM products WHERE id = ANY($1) AND active AND NOT is_service', [ids])).map((r: any) => num(r.id)));
+  const vars = await db.query('SELECT id, product_id, fee_grid, weight_kg FROM product_variants WHERE product_id = ANY($1) AND active ORDER BY id', [ids]);
+  const lines = asked.filter((l) => known.has(l.productId));
+  if (!lines.length) return { choices: [], all: false };
+  let choices: FeeLine[][] = [[]];
+  let all = lines.length === asked.length;
+  for (const l of lines) {
+    const own = vars.filter((v: any) => num(v.product_id) === l.productId);
+    const said = own.find((v: any) => num(v.id) === l.variantId);
+    const kinds = said ? [said] : [...new Map(own.map((v: any) => [`${v.fee_grid ?? ''}|${v.weight_kg ?? ''}`, v])).values()];
+    const next = choices.flatMap((c) => (kinds.length ? kinds.map((v: any) => num(v.id)) : [null]).map((variantId) => [...c, { ...l, variantId }]));
+    // a long list of products without their sizes: some of the prices are enough to say « à partir de »
+    if (next.length > 24) all = false;
+    choices = next.slice(0, 24);
+  }
+  return { choices, all };
+}
+
+/**
+ * What Dellal says a delivery costs (D43, the owner, 22 Dec 2026): once the products are known, the price their order will
+ * have (orders.ts › customerFee: the product's own price grid, the weight); before that, or while the size that decides
+ * is not known, the lowest price, said « à partir de » (`starting_from`): never a surprise at the door.
+ */
+export async function deliveryFee(db: Db, input: { wilaya?: string | number; commune?: string; stopdesk?: boolean; items?: unknown }) {
   const place = findPlace(String(input.wilaya ?? '')) ?? (input.commune ? findPlace(input.commune) : null);
   if (!place) return { error: 'Wilaya introuvable : demande la wilaya au client (nom ou numéro).' };
-  const home = await clientFee(db, place.wilayaId, false);
-  const desk = await clientFee(db, place.wilayaId, true);
+  const { choices, all } = await feeChoices(db, input.items);
+  const homes: (number | null)[] = [];
+  const desks: (number | null)[] = [];
+  for (const items of choices) {
+    homes.push((await customerFee(db, place.wilayaId, false, items)).fee);
+    desks.push((await customerFee(db, place.wilayaId, true, items)).fee);
+  }
+  if (!choices.length) {
+    homes.push(await clientFee(db, place.wilayaId, false));
+    desks.push(await clientFee(db, place.wilayaId, true));
+  }
+  const lowest = (xs: (number | null)[]) => xs.reduce((m, x) => (x !== null && (m === null || x < m) ? x : m), null);
+  const home = lowest(homes);
+  const desk = lowest(desks);
+  const from = !all || new Set(homes).size > 1 || new Set(desks).size > 1;
   if (home === null && desk === null) return { wilaya_id: place.wilayaId, wilaya: place.wilaya, error: 'Pas de livraison configurée pour cette wilaya : passe la main à l’équipe.' };
-  return { wilaya_id: place.wilayaId, wilaya: place.wilaya, commune: place.commune, home_delivery: home, stopdesk: desk, note: 'Paiement à la livraison. Frais en DA.' };
+  return { wilaya_id: place.wilayaId, wilaya: place.wilaya, commune: place.commune, home_delivery: home, stopdesk: desk, ...(from ? { starting_from: true } : {}), note: `Paiement à la livraison. Frais en DA. ${from ? FEE_FROM[choices.length ? 'size' : 'product'] : 'C’est le prix exact de la commande pour ces produits.'}` };
 }
 
 async function customerSummary(db: Db, phone: string | null) {
@@ -748,6 +801,15 @@ async function customerSummary(db: Db, phone: string | null) {
 }
 
 // ---------------------------------------------------------------- the agent: tools
+const ITEMS_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: { product_id: { type: 'integer' }, variant_id: { type: 'integer' }, qty: { type: 'integer', description: 'une quantité égale à un pack applique le prix du pack' } },
+    required: ['product_id', 'qty'],
+  },
+} as const;
+
 export const DELLAL_TOOLS = [
   {
     name: 'search_products',
@@ -757,8 +819,9 @@ export const DELLAL_TOOLS = [
   },
   {
     name: 'delivery_fee',
-    description: 'Frais de livraison pour une wilaya (nom, numéro) ou une commune : à domicile et au bureau (stop desk).',
-    input_schema: { type: 'object', properties: { wilaya: { type: 'string' }, commune: { type: 'string' } } },
+    description:
+      'Frais de livraison pour une wilaya (nom, numéro) ou une commune : à domicile et au bureau (stop desk). Dès que le produit est connu, donne-le dans items (avec la variante si tu la connais, et la quantité) : le prix est alors exactement celui de la commande. Sans produit, c’est un prix « à partir de » (starting_from).',
+    input_schema: { type: 'object', properties: { wilaya: { type: 'string' }, commune: { type: 'string' }, items: ITEMS_SCHEMA } },
   },
   {
     name: 'create_order',
@@ -842,15 +905,6 @@ export const DELLAL_TOOLS = [
     input_schema: { type: 'object', properties: { product_id: { type: 'integer' }, variant_id: { type: 'integer', description: 'la couleur / taille dont il parle' } }, required: ['product_id'] },
   },
 ] as const;
-
-const ITEMS_SCHEMA = {
-  type: 'array',
-  items: {
-    type: 'object',
-    properties: { product_id: { type: 'integer' }, variant_id: { type: 'integer' }, qty: { type: 'integer', description: 'une quantité égale à un pack applique le prix du pack' } },
-    required: ['product_id', 'qty'],
-  },
-} as const;
 
 /** Version 001: the order the team will call about, as soon as the name, the number, the wilaya and the product are known. */
 const CREATE_ORDER_001 = {
@@ -1231,7 +1285,7 @@ async function execTool(t: ToolCtx, name: string, input: any): Promise<any> {
     if (t.test) {
       const ps = await searchProducts(ctx.db, null, 1000);
       const sub = items.reduce((s: number, i) => s + (i.unitPrice ?? ps.find((p) => p.product_id === i.productId)?.variants.find((v) => v.variant_id === i.variantId)?.price ?? 0) * i.qty, 0);
-      const fee = (await clientFee(ctx.db, place.wilayaId, !!input?.stopdesk)) ?? 0;
+      const fee = (await customerFee(ctx.db, place.wilayaId, !!input?.stopdesk, items.map((l) => ({ productId: l.productId, variantId: l.variantId, qty: l.qty })))).fee ?? 0;
       return { ok: true, test: true, ref: 'TEST', total: sub - discount + fee, delivery_fee: fee, ...(v1 ? { next: V001_NEXT } : {}), note: 'Mode test : aucune vraie commande créée.' };
     }
     // the customer's welcome code (Referral › Code promo): applied by itself when it still works; never one Dellal makes
@@ -1376,6 +1430,7 @@ async function systemPrompt(
     `Langues : ${s.languages}. Réponds toujours dans la langue, l’écriture et le style du client : en lettres arabes s’il écrit en lettres arabes, en lettres latines (darija avec des chiffres, ou français) s’il écrit en lettres latines. Jamais un mot en lettres arabes dans une phrase en lettres latines, ni l’inverse.`,
     `Règles fixes :`,
     `- N'invente jamais un produit, un prix, une couleur, un stock ou un délai : utilise search_products et delivery_fee.`,
+    `- Frais de livraison : dès que le produit est connu, donne-le à delivery_fee (items), et rappelle l’outil quand le client change de produit, de taille ou de quantité : c’est le prix exact de sa commande. Quand l’outil répond starting_from, dis « à partir de … DA », jamais un prix ferme.`,
     `- Texte simple : jamais de ** ni de listes à tirets (Messenger et Instagram les montrent tels quels).`,
     `- Homme ou femme : prénom de femme → féminin ; prénom clairement d’homme, ou il le dit → masculin ; sinon pluriel ou formes neutres. Jamais « khouya/khti ».`,
     `- Salue seulement au début de la conversation, ou si le client te salue : jamais « Salam » à chaque message. Un emoji de temps en temps, pas dans chaque message.`,
@@ -2196,7 +2251,7 @@ export async function polishDarija(
 function toolLine(name: string, input: any, out: any): string {
   if (out?.error) return `${name} → ${out.error}`;
   if (name === 'search_products') return `search_products "${input?.query ?? ''}" → ${(out?.products ?? []).length} produit(s)`;
-  if (name === 'delivery_fee') return `delivery_fee ${out?.wilaya ?? ''} → domicile ${out?.home_delivery ?? '—'} DA · bureau ${out?.stopdesk ?? '—'} DA`;
+  if (name === 'delivery_fee') return `delivery_fee ${out?.wilaya ?? ''} → ${out?.starting_from ? 'à partir de : ' : ''}domicile ${out?.home_delivery ?? '—'} DA · bureau ${out?.stopdesk ?? '—'} DA`;
   if (name === 'create_order') return `create_order → ${out?.ref} · ${out?.total} DA`;
   if (name === 'update_order') return `update_order → ${out?.ref ?? ''} · ${(out?.changed ?? []).join(', ')} changé${(out?.changed ?? []).length > 1 ? 's' : ''}`;
   if (name === 'handoff') return `handoff → ${input?.reason ?? ''}`;
@@ -2324,7 +2379,7 @@ async function demoBrain(ctx: Ctx, req: AiRequest, convId?: number): Promise<AiR
     }
     if (tool.name === 'delivery_fee') {
       if (out.home_delivery === null && out.stopdesk === null) return say(`Pour ${out.wilaya}, je vérifie avec l’équipe.`);
-      return say(`Livraison à ${out.commune ? `${out.commune} (${out.wilaya})` : out.wilaya} : ${out.home_delivery ?? '—'} DA à domicile${out.stopdesk ? `, ${out.stopdesk} DA au bureau` : ''}. Paiement à la livraison. ${v1 ? 'Envoie-moi ton prénom et ton numéro : un conseiller t’appelle pour confirmer.' : 'Pour réserver, envoie-moi ton nom, ton numéro et ta commune.'}`);
+      return say(`Livraison à ${out.commune ? `${out.commune} (${out.wilaya})` : out.wilaya} : ${out.starting_from ? 'à partir de ' : ''}${out.home_delivery ?? '—'} DA à domicile${out.stopdesk ? `, ${out.stopdesk} DA au bureau` : ''}. Paiement à la livraison. ${v1 ? 'Envoie-moi ton prénom et ton numéro : un conseiller t’appelle pour confirmer.' : 'Pour réserver, envoie-moi ton nom, ton numéro et ta commune.'}`);
     }
     if (tool.name === 'send_photos' && tool.input?.sizes && !out.error && !out.already) return say('Voilà le guide des tailles 👆 Dis-moi la taille et le poids (ou l’âge, pour un bébé) : je te dis laquelle prendre.');
     if (tool.name === 'send_photos') return say(out.already ? 'Je te les ai envoyées juste au-dessus 👆 Laquelle te plaît ?' : `Voilà ${out.of ?? 'le produit'} 👆 Tu es de quelle wilaya ? Je te donne le prix de la livraison.`);
@@ -2414,12 +2469,14 @@ async function demoBrain(ctx: Ctx, req: AiRequest, convId?: number): Promise<AiR
     const name = before.replace(/[^a-zA-Z؀-ۿ\s'-]/g, ' ').trim().split(/\s+/).slice(-2).join(' ') || 'Client';
     const recapped = msgs.some((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.includes('Je confirme ?'));
     if (!recapped || !confirmed) {
-      const fee = (await clientFee(ctx.db, place.wilayaId, /bureau|stop ?desk/i.test(all))) ?? 0;
+      const fee = (await customerFee(ctx.db, place.wilayaId, /bureau|stop ?desk/i.test(all), [{ productId: product.product_id, variantId: variant.variant_id, qty: 1 }])).fee ?? 0;
       return say(`Récap : ${product.name}${variant.title ? ` ${variant.title}` : ''} à ${variant.price} DA + livraison ${fee} DA à ${place.commune ?? place.wilaya} = ${variant.price + fee} DA, au nom de ${name} (${ph}). Je confirme ?`);
     }
     return use('create_order', { customer_name: name, phone: ph, wilaya: String(place.wilayaId), commune: place.commune ?? '', stopdesk: /bureau|stop ?desk/i.test(all), items: [{ product_id: product.product_id, variant_id: variant.variant_id, qty: 1 }] });
   }
-  if (place && !msgs.some((m) => Array.isArray(m.content)) && /livraison|tawsil|ch7al|combien|prix|التوصيل/i.test(text)) return use('delivery_fee', { wilaya: String(place.wilayaId), commune: place.commune ?? undefined });
+  // the product he talks about goes with the question: the delivery price is then the order's
+  const feeItems = product ? { items: [{ product_id: product.product_id, ...(variant ? { variant_id: variant.variant_id } : {}), qty: 1 }] } : {};
+  if (place && !msgs.some((m) => Array.isArray(m.content)) && /livraison|tawsil|ch7al|combien|prix|التوصيل/i.test(text)) return use('delivery_fee', { wilaya: String(place.wilayaId), commune: place.commune ?? undefined, ...feeItems });
   // a question the demo seller has no answer to (not about the product's price, colours or guide): never a guess, the
   // team calls back
   const guided = !!product?.guide && GUIDE_ASK_RE.test(strip(text));
@@ -2433,7 +2490,7 @@ async function demoBrain(ctx: Ctx, req: AiRequest, convId?: number): Promise<AiR
   if (product?.guide && GUIDE_ASK_RE.test(strip(text)) && !PRICE_ASK_RE.test(strip(text))) return use('product_guide', { product_id: product.product_id });
   if (product && strip(text).split(/\s+/).some((w) => w.length >= 4 && strip(product!.name).includes(w))) return use('search_products', { query: product.name });
   if (v1 && open) return say('Avec plaisir 😊 Le conseiller va t’appeler pour confirmer. Tu as une autre question ?');
-  if (place && product) return use('delivery_fee', { wilaya: String(place.wilayaId), commune: place.commune ?? undefined });
+  if (place && product) return use('delivery_fee', { wilaya: String(place.wilayaId), commune: place.commune ?? undefined, ...feeItems });
   if (product && variant && !phone) return say(v1 ? 'Parfait 👍 Envoie-moi ton prénom, ton numéro et ta wilaya : un conseiller t’appelle pour confirmer.' : 'Parfait 👍 Pour réserver, envoie-moi ton nom, ton numéro de téléphone et ta commune.');
   if (/^(salam|slm|bonjour|bonsoir|cc|coucou|hi|hello|السلام|سلام)/i.test(strip(text)))
     return say(`Wa alikoum salam 👋 Bienvenue ! Tu cherches quoi ? Par exemple : ${products.slice(0, 3).map((p) => p.name).join(', ')}.`);

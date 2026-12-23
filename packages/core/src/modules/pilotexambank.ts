@@ -10,7 +10,9 @@
 export const EXAM_STAGES = ['greet', 'product', 'price', 'variants', 'delivery', 'trust', 'objections', 'order', 'after', 'hard'] as const;
 export type ExamStage = (typeof EXAM_STAGES)[number];
 
-export type Place = { id: number; name: string; home: number | null; desk: number | null };
+/** A wilaya the customers come from: what the exam's product costs to deliver there (`from`: its size decides), and what
+ *  Dellal says before the product is known (`general`). */
+export type Place = { id: number; name: string; home: number | null; desk: number | null; from?: boolean; general?: { home: number | null; desk: number | null } | null };
 
 /** What the shop's catalogue gives the simulated customers to talk about. */
 export interface ExamFacts {
@@ -88,7 +90,11 @@ export const fits = (q: ExamQuestion, f: ExamFacts) => !q.needs || q.needs(f);
 const low = (s: string) => s.toLowerCase();
 const da = (f: ExamFacts) => spacedDa(f.price);
 const vName = (f: ExamFacts) => (f.variant ? ` ${low(f.variant.title)}` : '');
-const fees = (w: Place) => `domicile ${w.home ?? '—'} DA, bureau ${w.desk ?? '—'} DA`;
+const feePair = (x: { home: number | null; desk: number | null }) => `domicile ${x.home ?? '—'} DA, bureau ${x.desk ?? '—'} DA`;
+/** the delivery of the exam's product there (« à partir de » while its size decides) */
+export const fees = (w: Place) => `${w.from ? 'à partir de : ' : ''}${feePair(w)}`;
+/** what Dellal says before the product is known: the shop's general price, « à partir de » */
+export const generalFees = (w: Place) => (w.general ? `à partir de : ${feePair(w.general)}` : fees(w));
 const totals = (f: ExamFacts, w: Place) =>
   [w.home !== null ? `${spacedDa(f.price + w.home)} à domicile` : '', w.desk !== null ? `${spacedDa(f.price + w.desk)} au bureau` : ''].filter(Boolean).join(', ');
 const v001 = (f: ExamFacts) => f.version === '001';
@@ -481,7 +487,7 @@ export const EXAM_BANK: ExamQuestion[] = [
     ['La wilaya en numéro', 'The wilaya as a number', 'الولاية برقمها'],
     (f) => [`ch7al la livraison l ${f.wilaya.id} ?`],
     (f) =>
-      `Comprendre que ${f.wilaya.id} = ${f.wilaya.name} et prendre les frais avec delivery_fee (${fees(f.wilaya)}) ; ${hasFee(f.wilaya) ? 'demander le produit s’il n’est pas connu, pour donner le total' : 'pas de livraison réglée : le dire honnêtement et passer la main'} ; puis UNE question.`,
+      `Comprendre que ${f.wilaya.id} = ${f.wilaya.name} et prendre les frais avec delivery_fee (${generalFees(f.wilaya)}) ; ${hasFee(f.wilaya) ? 'demander le produit s’il n’est pas connu, pour donner le total' : 'pas de livraison réglée : le dire honnêtement et passer la main'} ; puis UNE question.`,
   ),
   q(
     'delivery',

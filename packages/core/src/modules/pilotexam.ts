@@ -11,10 +11,9 @@
 import { WILAYAS } from '@pilotix/shared';
 import { Db, num } from '../db';
 import { Ctx } from '../rpc';
-import { clientFee } from '../settings';
-import { dellalSettings, pilotTry, ProductInfo, searchProducts, Trial } from './dellal';
+import { deliveryFee, dellalSettings, pilotTry, ProductInfo, searchProducts, Trial } from './dellal';
 import { productPhotos, productsWithPhotos, productsWithSizeChart } from './dellalphotos';
-import { EXAM_BANK, EXAM_BY_ID, EXAM_STAGES, ExamFacts, ExamQuestion, ExamStage, fits, hasFee, Place, spacedDa } from './pilotexambank';
+import { EXAM_BANK, EXAM_BY_ID, EXAM_STAGES, ExamFacts, ExamQuestion, ExamStage, fees, fits, generalFees, hasFee, Place, spacedDa } from './pilotexambank';
 import { BookRef, lintLesson, TeachAsk, TOPICS } from './pilotlearn';
 export { EXAM_PLAN_SQL, EXAM_SQL, PILOTIX_LESSONS } from './pilotexamdata';
 export { canDiscount, centimes, EXAM_BANK, EXAM_BY_ID, EXAM_STAGES, fits } from './pilotexambank';
@@ -40,11 +39,16 @@ const NEAR = [31, 16, 25, 19, 9, 6];
 /** the far south: Tamanrasset, Adrar, Illizi, Tindouf, Béchar, Ouargla */
 const FAR = [11, 1, 33, 37, 8, 30];
 
-async function place(db: Db, ids: number[]): Promise<Place | null> {
+/** The first of these wilayas with a delivery price, as Dellal's own tool says it: for the product, and before it is known. */
+async function place(db: Db, ids: number[], productId: number): Promise<Place | null> {
   for (const id of ids) {
-    const home = await clientFee(db, id, false);
-    const desk = await clientFee(db, id, true);
-    if (home !== null || desk !== null) return { id, name: WILAYAS[id - 1], home, desk };
+    const own: any = await deliveryFee(db, { wilaya: id, items: [{ product_id: productId, qty: 1 }] });
+    if (own.error) continue;
+    const any: any = await deliveryFee(db, { wilaya: id });
+    return {
+      id, name: WILAYAS[id - 1], home: own.home_delivery, desk: own.stopdesk, from: !!own.starting_from,
+      general: any.error ? null : { home: any.home_delivery, desk: any.stopdesk },
+    };
   }
   return null;
 }
@@ -67,7 +71,7 @@ export async function examFacts(db: Db): Promise<ExamFacts | null> {
   const several = vs.length > 1;
   const second = sorted.find((x) => x.product_id !== p.product_id && inStock(x)) ?? sorted.find((x) => x.product_id !== p.product_id) ?? null;
   const s = await dellalSettings(db);
-  const wilaya = (await place(db, NEAR)) ?? { id: 31, name: 'Oran', home: null, desk: null };
+  const wilaya = (await place(db, NEAR, p.product_id)) ?? { id: 31, name: 'Oran', home: null, desk: null };
   return {
     productId: p.product_id,
     product: p.name,
@@ -90,7 +94,7 @@ export async function examFacts(db: Db): Promise<ExamFacts | null> {
     count: all.length,
     wilaya,
     commune: COMMUNE[wilaya.id] ?? WILAYAS[wilaya.id - 1],
-    far: (await place(db, FAR)) ?? { id: 11, name: WILAYAS[10], home: null, desk: null },
+    far: (await place(db, FAR, p.product_id)) ?? { id: 11, name: WILAYAS[10], home: null, desk: null },
     version: s.version,
     discount: s.allowDiscount,
     notes: String(s.notes ?? '').trim().slice(0, 700),
@@ -192,7 +196,8 @@ export function transcriptText(rows: { role: string; body: string; meta?: any }[
 
 /** What the shop knows, for the judge (it checks Dellal said nothing beyond it): its catalogue, delivery, rules, information. */
 export function shopKnows(f: ExamFacts): string[] {
-  const fee = (w: Place) => (hasFee(w) ? `${w.name} (domicile ${w.home ?? '—'} DA, bureau ${w.desk ?? '—'} DA)` : `${w.name} (aucune livraison réglée)`);
+  const before = (w: Place) => (w.general ? ` ; avant de connaître le produit : ${generalFees(w)}` : '');
+  const fee = (w: Place) => (hasFee(w) ? `${w.name} (pour ce produit : ${fees(w)}${before(w)})` : `${w.name} (aucune livraison réglée)`);
   const variants = f.variants.length > 1 ? ` (variantes : ${f.variants.join(', ')} ; en stock : ${f.inStock.join(', ') || 'aucune'})` : '';
   const more = [
     f.packs.length ? `packs : ${f.packs.map((k) => `${k.qty} pour ${spacedDa(k.price)}`).join(', ')}` : '',
