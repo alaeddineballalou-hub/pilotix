@@ -1,19 +1,15 @@
 #!/usr/bin/env bash
-# temporary (P3-07c): the new reset only, 40 openings on a busy phone; what the phone says each time the app is gone
-A=com.pilotix.app
+# temporary (P3-07c): Play services stopped 3 s after each opening; provider on (5 openings), then off (12)
+A=com.pilotix.app; P=com.google.android.gms/.fonts.provider.FontsProvider
 cat > /tmp/ab.sh <<EOF
-for b in 1 2 3 4; do (while true; do :; done) & done
-gone=0
-for i in \$(seq 1 40); do
-  am force-stop $A && while pidof $A >/dev/null; do sleep 0.2; done && find /data/user/0/$A /data/user_de/0/$A -mindepth 1 -delete >/dev/null; pm grant $A android.permission.POST_NOTIFICATIONS
-  logcat -b all -c; am start -W -n $A/.MainActivity >/dev/null 2>&1; sleep 4
-  dumpsys activity activities > /data/local/tmp/d 2>&1
-  if ! grep -q "ActivityRecord.*$A/.MainActivity" /data/local/tmp/d; then
-    gone=\$((gone+1)); echo "GONE at \$i pid=\$(pidof $A) dump=\$(wc -l < /data/local/tmp/d) \$(head -c 150 /data/local/tmp/d | tr '\n' ' ')"
-    logcat -b all -d | grep -E '$A|FATAL|Fatal signal|lmkd|lowmemory|DEBUG  *:|AndroidRuntime|libc  *:' | grep -vE 'PackageManager|notification_cancel|dex2oat|am_pss' | grep -E "am_|wm_|FATAL|Fatal|lmkd|lowmemory|died|Kill|Force|AndroidRuntime" | cut -c1-190 | tail -14
-  fi
-done
-echo "AB new way gone \$gone of 40"
-kill \$(jobs -p)
+one() {
+  am force-stop $A && while pidof $A >/dev/null; do sleep 0.2; done; pm grant $A android.permission.POST_NOTIFICATIONS
+  logcat -b all -c; am start -W -n $A/.MainActivity >/dev/null 2>&1; sleep 3
+  a=\$(pidof $A); g=\$(pidof com.google.android.gms.persistent); [ -n "\$g" ] || nog=\$((nog+1)); kill -9 \$g; sleep 3
+  if [ -z "\$a" ] || [ "\$(pidof $A)" != "\$a" ]; then gone=\$((gone+1)); logcat -b events -d | grep -E "am_kill.*$A," | cut -c1-200 | tail -1; fi
+}
+pm enable $P; gone=0; nog=0; for i in 1 2 3 4 5; do one; done; echo "AB provider on: gone \$gone of 5 (Play services not there: \$nog)"
+pm disable $P; gone=0; nog=0; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do one; done; echo "AB provider off: gone \$gone of 12 (Play services not there: \$nog)"
+echo "AB still off: \$(dumpsys package com.google.android.gms | grep -c 'fonts.provider.FontsProvider\$')"
 EOF
-adb push /tmp/ab.sh /data/local/tmp/ab.sh >/dev/null; timeout 400 adb shell sh /data/local/tmp/ab.sh
+adb push /tmp/ab.sh /data/local/tmp/ab.sh >/dev/null; timeout 300 adb shell sh /data/local/tmp/ab.sh

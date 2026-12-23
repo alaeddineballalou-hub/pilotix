@@ -147,7 +147,7 @@ const openApp = () => adb('shell', 'am', 'start', '-W', '-n', `${APP}/.MainActiv
  * just started, that order then closed the app this test had just opened, and its page was never there (P3-07c).
  */
 const DATA = `find /data/user/0/${APP} /data/user_de/0/${APP} -mindepth 1`;
-const asNew = () => adb('shell', `am force-stop ${APP} && while pidof ${APP} >/dev/null; do sleep 0.2; done && ${DATA} -delete && [ -z "$(${DATA})" ]`);
+const asNew = () => adb('shell', `am force-stop ${APP} && while pidof ${APP} >/dev/null; do sleep 0.2; done && ${DATA} -delete >/dev/null && [ -z "$(${DATA})" ]`);
 
 async function confirmOne() {
   for (let i = 0; i < 10; i++) {
