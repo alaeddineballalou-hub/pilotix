@@ -88,7 +88,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo chmod 666 /dev/kvm
-          sudo sysctl -q -w net.ipv4.ip_unprivileged_port_start=443
+          # kernel.core_pattern: a crashed emulator is dead at once, Ubuntu's crash reporter does not hold it
+          sudo sysctl -q -w net.ipv4.ip_unprivileged_port_start=443 kernel.core_pattern=core
           mkdir -p .staging/app-smoke
           bash scripts/app-smoke.sh mobile/android/app/build/outputs/apk/debug/app-debug.apk "$PILOTIX_BUILD" 2>&1 | tee .staging/app-smoke/smoke.log
       # on the run's page, without opening the log

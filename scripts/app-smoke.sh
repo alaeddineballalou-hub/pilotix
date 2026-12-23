@@ -8,7 +8,9 @@
 # (the emulator's hosts file) and a certificate made for this run is trusted. When the emulator does not see it so, the
 # test stops before the app is opened: it never reaches the live site.
 #
-# The emulator itself sometimes crashes on GitHub (a segmentation fault of its own, 23 Dec 2026): then, and only then, the
+# The emulator's old graphics (-gpu swiftshader_indirect) crash by themselves on GitHub, in versions 35, 36 and 37: with
+# 37.3.10, 4 emulators of 5 within 8 journeys, none of 5 with swangle_indirect (measured 23 Dec 2026, P3-07b): keep swangle_indirect.
+# Should the emulator still crash (a segmentation fault of its own): then, and only then, the
 # whole test starts again once with a new emulator, with a warning on the run's page. A red with the emulator alive is red.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -45,11 +47,16 @@ SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
 yes 2>/dev/null | "$SDK/sdkmanager" --licenses >/dev/null || true
 "$SDK/sdkmanager" 'platform-tools' 'emulator' "$IMAGE" >/dev/null
 echo no | "$SDK/avdmanager" create avd -n smoke -k "$IMAGE" --device pixel_5 --force >/dev/null
-"$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 >"$LOG" 2>&1 &
+ulimit -c 0 # no core file: while it was written, a crashed emulator still looked alive and the test said red (P3-07b)
+"$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -noaudio -no-boot-anim -gpu swangle_indirect -no-snapshot -memory 3072 >"$LOG" 2>&1 &
 EMU=$!
 finish() {
   local code=$?
+  # a red while it is dying: give it a few seconds to be dead, so that a crash is never taken for a red of the app (P3-07b)
+  if [ "$code" != 0 ]; then for i in $(seq 1 10); do kill -0 "$EMU" 2>/dev/null || break; sleep 1; done; fi
   if [ "$code" != 0 ] && ! kill -0 "$EMU" 2>/dev/null; then echo "the emulator is dead"; tail -5 "$LOG"; code=$CRASHED; fi
+  # the phone's own log, kept with the run's files: why the app did not answer
+  if [ "$code" != 0 ] && [ "$code" != "$CRASHED" ]; then timeout 30 adb logcat -d > "$OUT_DIR/logcat.txt" 2>/dev/null || true; fi
   adb emu kill >/dev/null 2>&1 || true
   rm -rf "$T"
   exit "$code"
