@@ -156,6 +156,8 @@ secrets:     node scripts/secret-scan.mjs --base origin/main   (no real key in t
              packages/shared/src/secret-scan.ts; --history reads every version once; docs/security-exam.md)
 e2e:         needs PostgreSQL 16 (CI job « Server »): npm run db:migrate && npm run seed:demo -w @pilotix/server,
              start the server, then bash scripts/smoke-test.sh and node scripts/<name>-test.mjs (list: build.yml)
+app smoke:   on GitHub by itself (« Android smoke test », app-smoke.yml) for a push to main or preview/** that changes the server, the
+             rules, the website or mobile/: the real app on Android's emulator against that version, never the live site
 android:     cd mobile && npm ci && npx cap sync android && cd android && ./gradlew assembleDebug
              (test APK only; a push to main that changes mobile/ publishes the app: ask the owner first)
 ```
