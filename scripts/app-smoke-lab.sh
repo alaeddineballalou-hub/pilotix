@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # temporary (P3-07c): kill-* = the cause provoked; storm-* = whole journeys, Play services stopped every 12 s; plain-* = whole journeys
 cd "$(dirname "$0")/.."
+echo
 D=$PWD/.staging/app-smoke; mkdir -p $D; APK=mobile/android/app/build/outputs/apk/debug/app-debug.apk
 say() { echo "::notice title=LAB $1::$(head -c 3600 | sed 's/%/%25/g' | tr -d '\r' | awk '{printf "%s%%0A",$0}')"; }
 case "$2" in

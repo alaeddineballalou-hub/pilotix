@@ -63,4 +63,4 @@ jobs:
         if: always()
         with: { name: 'lab-${{ matrix.n }}', path: .staging/app-smoke, include-hidden-files: true, if-no-files-found: ignore }
 
-# fourth round: Play services stopped on purpose
+# fifth round: the same, notes readable
