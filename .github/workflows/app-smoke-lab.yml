@@ -1,0 +1,43 @@
+name: Emulator lab (temporary, P3-07c)
+on:
+  push:
+    branches: ['preview/ap-P3-07c']
+    paths: ['.github/workflows/app-smoke-lab.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: cd mobile && npm ci --ignore-scripts --no-audit --no-fund && npx cap sync android && cd android && PILOTIX_BUILD=900000 ./gradlew assembleDebug --no-daemon -q
+      - uses: actions/upload-artifact@v4
+        with: { name: lab-apk, path: mobile/android/app/build/outputs/apk/debug/app-debug.apk }
+  lab:
+    needs: build
+    name: lab ${{ matrix.n }}
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: lab-apk, path: mobile/android/app/build/outputs/apk/debug }
+      - shell: bash
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo sysctl -q -w net.ipv4.ip_unprivileged_port_start=443 kernel.core_pattern=core
+          mkdir -p apps/web/dist && echo '<!doctype html><title>Pilotix</title><input id=login-email>' > apps/web/dist/index.html
+          bash scripts/app-smoke-lab.sh 4 ${{ matrix.n }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'lab-${{ matrix.n }}', path: .staging/app-smoke, include-hidden-files: true, if-no-files-found: ignore }
