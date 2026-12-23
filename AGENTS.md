@@ -145,6 +145,8 @@ staging:     bash scripts/staging-local.sh [--keep | --fresh | --down | --big]  
              LOAD_AGENTS / LOAD_COURIERS / LOAD_MONTHS to change the sizes)
 keys:        node scripts/keys-rehearsal.mjs   (after staging: changing JWT_SECRET, the e-mail key, the database password; docs/secrets.md)
 journey:     npm run test:journey  (create + confirm an order, checked in the database)
+journeys:    npm run test:journeys (the 8 critical journeys of CI, ~2 min; list and planted breakages: scripts/critical-journeys.mjs;
+             a line it breaks on purpose was rewritten → node scripts/critical-journeys-test.mjs says so: point `find` at the new line)
 lint:        npm run lint         (ESLint, eslint.config.mjs: unused names, floating promises, `any`; warnings only
              for now, never a failure; TypeScript, npm run typecheck, stays the main check)
 packages:    node scripts/package-guard.mjs --base origin/main   (new packages / versions of package-lock.json checked on npm, §3.11)

@@ -107,6 +107,27 @@ jobs:
           echo "core test shares: ${{ needs.core-share.result }}"
           test "${{ needs.core-share.result }}" = success
 
+  # the roads a merchant lives on (ledger P3-01): 8 journeys by name (list: scripts/critical-journeys.mjs). One that
+  # fails, is skipped, renamed or gone turns this run red, and a red run never goes live (deploy.yml). The second step
+  # breaks each journey on purpose, in memory, and checks that it does turn red.
+  journeys:
+    name: Critical journeys (orders, stock, money, couriers, shop isolation, Scan off)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # no GitHub key in .git/config while package code runs (P1-02c)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
+      - run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core
+      - name: The critical journeys
+        run: node scripts/critical-journeys.mjs
+      - name: Each journey broken on purpose turns red (scripts/critical-journeys-test.mjs)
+        run: node scripts/critical-journeys-test.mjs
+
   server:
     name: Server (PostgreSQL 16 + end-to-end test)
     runs-on: ubuntu-latest
