@@ -41,6 +41,7 @@ jobs:
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci-only-secret-0123456789abcdefghijklmnop
       PUBLIC_URL: https://pilotix.online
+      PILOTIX_BUILD: '900000'
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
