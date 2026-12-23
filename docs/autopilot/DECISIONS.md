@@ -678,7 +678,7 @@ The next run applies it.
   not save the stamp, it was stolen too.
 - Options: A) yes, I do it, and I write here « done » once the test of step 3 shows the right certificate (recommended)
   B) not now
-- Answer:
+- Answer: A — yes, I do it, and I write here « done » once the test of step 3 shows the right certificate. 23 Dec 2026 09:41 (the owner on the Development Pilotix page)
 
 ### D47 — A new key for the phone app after a theft (R-11f): who puts the branch on `main`?
 - Status: open
