@@ -27,12 +27,14 @@ e-mail, the sender and the numbers are kept in memory, so « Base de données ar
 
 **Amber only, never sent: stock and money compared each night (P2-08, 23 Dec 2026).** At 03:20 Algiers the job
 `reconcile` compares, shop by shop and read only (`core/modules/reconcile.ts`): the stock with its movements, the lots with
-the stock, each parcel's own pieces out and back, and by month the delivered money = the versements + the money still
+the stock, each parcel's own pieces out and back (and a returned parcel sent out again), and by month the delivered money = the versements + the money still
 outside. A difference is one line of the Doctor (`reconcile`) with its shop, month, orders and the pieces or DA; nothing is
 corrected (AGENTS.md §8). It is never red: an old difference stays until its correction is decided, and a red one would be
 e-mailed every 6 hours. A night missed (`reconcileOld`, 50 h) or a shop that could not be read is amber too. Not compared:
 the amount of a company's own payment (`courier_payments`) with its versement, as money received by hand before it and
-return fees are inside that amount.
+return fees are inside that amount; a shop that is locked (unpaid) or archived; and a parcel with a « Mauvaise quantité », a
+real content written by « Recommander », an SAV exchange or a swap in its history, for its own pieces only (its product's total
+is still compared).
 
 ## Tested on staging (2 Dec 2026)
 

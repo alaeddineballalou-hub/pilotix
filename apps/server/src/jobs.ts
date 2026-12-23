@@ -390,9 +390,9 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     await this.queue.add('ads-pilot', {}, { repeat: { every: 15 * 60_000 }, jobId: 'ads-pilot', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('turnstile-sync', {}, { repeat: { every: 30 * 60_000 }, jobId: 'turnstile-sync', removeOnComplete: 20, removeOnFail: 50 });
     // the bug detector (Control room › Doctor): every 10 minutes
+    await this.queue.add('doctor-watch', {}, { repeat: { every: 10 * 60_000 }, jobId: 'doctor-watch', removeOnComplete: 20, removeOnFail: 50 });
     // (at night: it reads a year of orders and every stock movement of each shop)
     await this.queue.add('reconcile', {}, { repeat: { pattern: '20 3 * * *', tz: 'Africa/Algiers' }, jobId: 'reconcile', removeOnComplete: 20, removeOnFail: 50 });
-    await this.queue.add('doctor-watch', {}, { repeat: { every: 10 * 60_000 }, jobId: 'doctor-watch', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('offsite-backup', {}, { repeat: { every: 30 * 60_000 }, jobId: 'offsite-backup', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('fraud-reputation', {}, { repeat: { every: 30 * 60_000 }, jobId: 'fraud-reputation', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('partitions', {}, { repeat: { pattern: '0 3 1 * *' }, jobId: 'partitions', removeOnComplete: 10 });

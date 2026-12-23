@@ -11,13 +11,15 @@
 // Stock, by month of the parcel (Algiers), the last `MONTHS`:
 //   shipped     what left with the parcel is not what the order says (nothing taken out, or twice)
 //   returned    a parcel received back whose pieces did not all come back in the stock
+//   resent      a parcel received back (its pieces in the stock again), then on the road or delivered: they left once more
+//               and nothing took them out
 // Money, by month of the delivery: delivered = received (in a versement not cancelled) + outside (not « encaissée »).
 //   nowhere     « encaissée », but in no versement
 //   twice       counted more than once: in two versements, or in one and still « à recevoir »
 //   notDelivered in a versement, or « encaissée », and not delivered any more
 //   versement   (month of the versement) its amount is not the sum of its orders, or its net is not amount − fees
 //   transfer    a transfer between two caisses whose two sides do not cancel out
-import { FOLLOW_DELIVERED, SQL_FOLLOW_DELIVERED, type DoctorItem, type DoctorLine } from '@pilotix/shared';
+import { FOLLOW_DELIVERED, FOLLOW_ON_ROAD, SQL_FOLLOW_DELIVERED, type DoctorItem, type DoctorLine } from '@pilotix/shared';
 import { Db, num } from '../db';
 
 export const RECONCILE_MONTHS = 12;
@@ -25,7 +27,7 @@ export const RECONCILE_MONTHS = 12;
 const REFS = 5;
 const LINES = 12;
 
-export type ReconcileCheck = 'stock' | 'lots' | 'shipped' | 'returned' | 'nowhere' | 'twice' | 'notDelivered' | 'versement' | 'transfer';
+export type ReconcileCheck = 'stock' | 'lots' | 'shipped' | 'returned' | 'resent' | 'nowhere' | 'twice' | 'notDelivered' | 'versement' | 'transfer';
 
 export interface ReconcileFinding {
   check: ReconcileCheck;
@@ -35,7 +37,7 @@ export interface ReconcileFinding {
   n: number;
   /** pieces (stock) or DA (money) that do not match, each one's difference counted as positive */
   gap: number;
-  /** the first ones: order refs, « n° 12 » for a versement, the product with its two numbers for a stock */
+  /** the first ones: order refs, « n° 12 [its first orders] » for a versement, the product with its two numbers for a stock */
   refs: string[];
 }
 export interface ReconcileMonth {
@@ -121,14 +123,15 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number }
     findings.push(...byMonth('lots', lots.map((r: any) => ({ month: null, gap: num(r.lots) - Math.max(0, num(r.qty)), label: `${what(r)} : lots ${num(r.lots)}, stock ${num(r.qty)}` }))));
 
     // ---------------------------------------------------------------- each parcel's own movements
-    // (services are no pieces; an order that took another one's parcel by a swap moved no stock when it left: swapwrite.ts;
+    // (services are no pieces, also a product made a service since; an order that took another one's parcel by a swap moved no stock when it left: swapwrite.ts;
     // « Mauvaise quantité » lowers the order's quantity after the parcel left and has its own count: stock_recounts)
     const shipped = await tx.query(
       `WITH o AS (SELECT id, ref, shipped_at FROM orders o WHERE shipped_at >= ${SINCE} AND warehouse_id IS NOT NULL
                     AND NOT EXISTS (SELECT 1 FROM stock_recounts r WHERE r.order_id = o.id)),
        i AS (SELECT i.order_id, i.variant_id, sum(i.qty) AS qty FROM order_items i JOIN o ON o.id = i.order_id JOIN products p ON p.id = i.product_id
               WHERE i.variant_id IS NOT NULL AND NOT p.is_service GROUP BY 1, 2),
-       m AS (SELECT m.order_id, m.variant_id, -sum(m.delta) AS qty FROM stock_movements m JOIN o ON o.id = m.order_id WHERE m.reason = 'shipped' GROUP BY 1, 2),
+       m AS (SELECT m.order_id, m.variant_id, -sum(m.delta) AS qty FROM stock_movements m JOIN o ON o.id = m.order_id WHERE m.reason = 'shipped'
+                 AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = m.variant_id AND p.is_service) GROUP BY 1, 2),
        d AS (SELECT COALESCE(i.order_id, m.order_id) AS order_id, sum(abs(COALESCE(i.qty, 0) - COALESCE(m.qty, 0))) AS gap
                FROM i FULL JOIN m ON m.order_id = i.order_id AND m.variant_id = i.variant_id GROUP BY 1)
        SELECT o.ref AS label, ${monthOf('o.shipped_at')} AS month, d.gap FROM d JOIN o ON o.id = d.order_id
@@ -149,13 +152,23 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number }
        i AS (SELECT i.order_id, i.variant_id, sum(i.qty) AS qty FROM order_items i JOIN o ON o.id = i.order_id JOIN products p ON p.id = i.product_id
               WHERE i.variant_id IS NOT NULL AND NOT p.is_service GROUP BY 1, 2),
        m AS (SELECT m.order_id, m.variant_id, sum(m.delta + m.broken_delta) AS qty FROM stock_movements m JOIN o ON o.id = m.order_id
-              WHERE m.reason IN ('returned', 'broken_return') GROUP BY 1, 2),
+              WHERE m.reason IN ('returned', 'broken_return')
+                AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = m.variant_id AND p.is_service) GROUP BY 1, 2),
        d AS (SELECT COALESCE(i.order_id, m.order_id) AS order_id, sum(abs(COALESCE(i.qty, 0) - COALESCE(m.qty, 0))) AS gap
                FROM i FULL JOIN m ON m.order_id = i.order_id AND m.variant_id = i.variant_id GROUP BY 1)
        SELECT o.ref AS label, ${monthOf('o.returned_at')} AS month, d.gap FROM d JOIN o ON o.id = d.order_id WHERE d.gap > 0 ORDER BY o.returned_at DESC, o.id DESC`,
       p,
     );
     findings.push(...byMonth('returned', returned.map((r: any) => ({ month: r.month, label: r.label, gap: num(r.gap) }))));
+
+    const resent = await tx.query(
+      `SELECT o.ref AS label, ${monthOf('o.returned_at')} AS month, sum(m.delta + m.broken_delta) AS gap
+         FROM orders o JOIN stock_movements m ON m.order_id = o.id AND m.reason IN ('returned', 'broken_return')
+        WHERE o.returned_at >= ${SINCE} AND o.follow_status = ANY($3)
+        GROUP BY o.id, o.ref, o.returned_at HAVING sum(m.delta + m.broken_delta) > 0 ORDER BY o.returned_at DESC, o.id DESC`,
+      [...p, [...FOLLOW_ON_ROAD, ...FOLLOW_DELIVERED]],
+    );
+    findings.push(...byMonth('resent', resent.map((r: any) => ({ month: r.month, label: r.label, gap: num(r.gap) }))));
 
     // ---------------------------------------------------------------- delivered = received + outside
     // `n`: the versements not cancelled that hold the order. Exact: cashed and in one, or not cashed and in none.
@@ -191,7 +204,8 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number }
     for (const k of ['nowhere', 'twice', 'notDelivered'] as const) findings.push(...byMonth(k, odd[k]));
 
     const versements = await tx.query(
-      `SELECT h.id, h.collected, h.fees, h.net, COALESCE(s.total, 0) AS total, ${monthOf('h.created_at')} AS month
+      `SELECT h.id, h.collected, h.fees, h.net, COALESCE(s.total, 0) AS total, ${monthOf('h.created_at')} AS month,
+              (SELECT string_agg(x.ref, ', ' ORDER BY x.id) FROM (SELECT o.id, o.ref FROM orders o WHERE o.id = ANY(h.orders) ORDER BY o.id LIMIT 3) x) AS refs, cardinality(h.orders) AS n
          FROM cash_handovers h LEFT JOIN LATERAL (SELECT sum(o.total) AS total FROM orders o WHERE o.id = ANY(h.orders)) s ON true
         WHERE h.cancelled_at IS NULL AND h.created_at >= ${SINCE} AND (h.collected <> COALESCE(s.total, 0) OR h.net <> h.collected - h.fees)
         ORDER BY h.created_at DESC, h.id DESC`,
@@ -200,7 +214,7 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number }
     findings.push(
       ...byMonth('versement', versements.map((r: any) => ({
         month: r.month,
-        label: `n° ${num(r.id)}`,
+        label: `n° ${num(r.id)}${r.refs ? ` [${r.refs}${num(r.n) > 3 ? '…' : ''}]` : ''}`,
         gap: Math.abs(num(r.collected) - num(r.total)) + Math.abs(num(r.net) - (num(r.collected) - num(r.fees))),
       }))),
     );
@@ -239,6 +253,7 @@ const LABEL: Record<ReconcileCheck, string> = {
   lots: 'lots plus grands que le stock',
   shipped: 'colis partis sans la bonne sortie de stock',
   returned: 'retours reçus sans la bonne entrée de stock',
+  resent: 'retours repartis sans nouvelle sortie de stock',
   nowhere: 'encaissées mais dans aucun versement',
   twice: 'argent compté deux fois',
   notDelivered: 'encaissées mais plus livrées',

@@ -133,6 +133,25 @@ test('a parcel out twice, and a return whose pieces did not come back', async ()
   assert.deepEqual(await all(), []);
 });
 
+test('a returned parcel sent out again by hand: its pieces left a second time, and nothing took them out', async () => {
+  const back = await parcel('returned');
+  const admin = await as(EMAILS.admin);
+  await call('orders.setFollow', admin, { ids: [back], status: 'shipped', reason: 'repart chez le client' });
+  const o = await order(back);
+  assert.deepEqual((await all()).map((f) => [f.check, f.gap, f.refs]), [['resent', 2, [o.ref]]]);
+  await call('orders.setFollow', admin, { ids: [back], status: 'delivered' });
+  assert.deepEqual((await all()).map((f) => f.check), ['resent']);
+  await db.query(`UPDATE orders SET follow_status = 'returned' WHERE id = $1`, [back]);
+  assert.deepEqual(await all(), []);
+});
+
+test('a product made a service later: its past parcels are no fault', async () => {
+  await parcel('returned');
+  await db.query('UPDATE products SET is_service = true WHERE id = $1', [prod.pid]);
+  assert.deepEqual(await all(), []);
+  await db.query('UPDATE products SET is_service = false WHERE id = $1', [prod.pid]);
+});
+
 test('money: in no versement, counted twice, not delivered any more, a versement changed, a lame transfer', async () => {
   const id = await parcel('delivered');
   const o = await order(id);
@@ -166,7 +185,7 @@ test('money: in no versement, counted twice, not delivered any more, a versement
 
   // the order's total changed after its versement; a net that is not amount − fees
   await db.query('UPDATE orders SET total = total + 300 WHERE id = $1', [id]);
-  assert.deepEqual((await all()).map((f) => [f.check, f.gap, f.refs]), [['versement', 300, [`n° ${h}`]]]);
+  assert.deepEqual((await all()).map((f) => [f.check, f.gap, f.refs]), [['versement', 300, [`n° ${h} [${o.ref}]`]]]);
   await db.query('UPDATE orders SET total = total - 300 WHERE id = $1', [id]);
   await db.query('UPDATE cash_handovers SET net = net - 50 WHERE id = $1', [h]);
   assert.deepEqual((await all()).map((f) => [f.check, f.gap]), [['versement', 50]]);
