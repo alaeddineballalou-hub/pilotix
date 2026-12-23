@@ -108,6 +108,13 @@ for h in pilotix.online direct.pilotix.online; do
   case "$SEEN" in *"(10.0.2.2)"*) echo "$h → 10.0.2.2" ;; *) echo "::error::the emulator would open the real $h: stopped ($SEEN)"; exit 1 ;; esac
 done
 
+# Google Play services starts itself again now and then on a new phone (its own updates). Android then closes every app that
+# had asked its fonts provider for something, this one too (« depends on provider … FontsProvider in dying proc »): the
+# page was gone and the test red with nothing wrong in Pilotix (P3-07c). In this emulator that provider is off; the app
+# draws with the phone's own fonts, the rest of Play services stays.
+FONTS=com.google.android.gms/.fonts.provider.FontsProvider
+adb shell pm disable "$FONTS" | grep -q 'new state: disabled' || { echo "::error::the fonts provider of Google Play services is still on"; exit 1; }
+
 echo "== the app"
 adb install "$APK"
 node scripts/app-smoke.mjs
