@@ -7,8 +7,22 @@
 # The app opens https://pilotix.online and nothing else. Inside this throw-away emulator only, that name is this computer
 # (the emulator's hosts file) and a certificate made for this run is trusted. When the emulator does not see it so, the
 # test stops before the app is opened: it never reaches the live site.
+#
+# The emulator itself sometimes crashes on GitHub (a segmentation fault of its own, 23 Dec 2026): then, and only then, the
+# whole test starts again once with a new emulator, with a warning on the run's page. A red with the emulator alive is red.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+CRASHED=75
+if [ -z "${SMOKE_TRY:-}" ]; then
+  code=0
+  SMOKE_TRY=1 bash scripts/app-smoke.sh "$@" || code=$?
+  if [ "$code" = "$CRASHED" ]; then
+    echo "::warning::the Android emulator crashed by itself: one new try"
+    code=0
+    SMOKE_TRY=2 bash scripts/app-smoke.sh "$@" || code=$?
+  fi
+  exit "$code"
+fi
 APK=${1:?the apk}
 export APP_BUILD=${2:?its build number}
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -32,11 +46,19 @@ yes 2>/dev/null | "$SDK/sdkmanager" --licenses >/dev/null || true
 "$SDK/sdkmanager" 'platform-tools' 'emulator' "$IMAGE" >/dev/null
 echo no | "$SDK/avdmanager" create avd -n smoke -k "$IMAGE" --device pixel_5 --force >/dev/null
 "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 >"$LOG" 2>&1 &
-trap 'adb emu kill >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
+EMU=$!
+finish() {
+  local code=$?
+  if [ "$code" != 0 ] && ! kill -0 "$EMU" 2>/dev/null; then echo "the emulator is dead"; tail -5 "$LOG"; code=$CRASHED; fi
+  adb emu kill >/dev/null 2>&1 || true
+  rm -rf "$T"
+  exit "$code"
+}
+trap finish EXIT
 booted() { [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
 for i in $(seq 1 120); do
   if booted; then echo "started in about $((i * 5)) s"; break; fi
-  if ! pgrep -f 'avd smoke' >/dev/null; then echo "::error::the Android emulator stopped by itself"; tail -40 "$LOG"; exit 1; fi
+  if ! kill -0 "$EMU" 2>/dev/null; then echo "::error::the Android emulator stopped by itself"; tail -40 "$LOG"; exit 1; fi
   sleep 5
 done
 booted || { echo "::error::the Android emulator did not start in 10 minutes"; tail -60 "$LOG"; exit 1; }
