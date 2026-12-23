@@ -246,7 +246,7 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
     for (const k of ['nowhere', 'twice', 'notDelivered'] as const) findings.push(...byMonth(k, odd[k]));
 
     // (read here, not at the top: cash.ts is in an import circle, and the night needs no name)
-    const caisse = async (key: string | null) => (await (await import('./cash')).caisseLabelOf(tx, key)) ?? 'caisse non notée';
+    const caisse = async (key: string) => (await import('./cash')).caisseLabelOf(tx, key);
     const versements = await tx.query(
       `SELECT h.id, h.received_into, h.collected, h.fees, h.net, COALESCE(s.total, 0) AS total, ${monthOf('h.created_at')} AS month,
               (SELECT string_agg(x.ref, ', ' ORDER BY x.id) FROM (SELECT o.id, o.ref FROM orders o WHERE o.id = ANY(h.orders) ORDER BY o.id LIMIT 3) x) AS refs, cardinality(h.orders) AS n
@@ -255,7 +255,7 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
         ORDER BY h.created_at DESC, h.id DESC`,
       p,
     );
-    if (full) for (const r of versements as any[]) r.into = await caisse(r.received_into);
+    if (full) for (const r of versements as any[]) r.into = await caisse(r.received_into ?? 'main'); // null: the main one (migration 026, caisses.ts)
     findings.push(
       ...byMonth('versement', versements.map((r: any) => ({
         month: r.month,

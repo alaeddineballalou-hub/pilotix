@@ -253,6 +253,8 @@ test('the full report: each kind is written, row by row, with its amount and whi
   await db.query('UPDATE orders SET cashed = true WHERE id = $1', [o.mark.id]);
   await db.query('UPDATE cash_handovers SET collected = collected + 100, net = net + 100 WHERE id = $1', [h.plus]);
   await db.query('UPDATE cash_handovers SET collected = collected - 100, net = net - 100 WHERE id = $1', [h.minus]);
+  // an old versement: no caisse written means the main one
+  await db.query('UPDATE cash_handovers SET received_into = NULL WHERE id = $1', [h.minus]);
   await db.query('UPDATE cash_handovers SET cancelled_at = now() WHERE id = $1', [h.nowhere]);
   await db.query('DELETE FROM stock_movements WHERE order_id = $1', [o.less.id]);
   await db.query(`INSERT INTO stock_movements (variant_id, warehouse_id, delta, reason, order_id) VALUES ($1,$2,-3,'shipped',$3)`, [...at, o.more.id]);
@@ -289,6 +291,7 @@ test('the full report: each kind is written, row by row, with its amount and whi
   assert.match(detail('resent', o.again.ref), / : commandé 2, sorti 2, revenu 2$/);
 
   assert.match(detail('versement', `n° ${h.plus} `), /, reçu dans : Caisse principale$/);
+  assert.match(detail('versement', `n° ${h.minus} `), /, reçu dans : Caisse principale$/);
   // a parcel gone and come back with no movement at all is in both lists, and both say its two halves go together
   await db.query('DELETE FROM stock_movements WHERE order_id = $1', [o.back.id]);
   const both = await reconcileShop(db, { full: true });
