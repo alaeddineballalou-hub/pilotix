@@ -17,27 +17,47 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: cd mobile && npm ci --ignore-scripts --no-audit --no-fund && npx cap sync android && cd android && PILOTIX_BUILD=900000 ./gradlew assembleDebug --no-daemon -q
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract && npm run build -w @pilotix/shared && npm run build -w @pilotix/core && npm run build -w @pilotix/server && cd apps/web && VITE_API_URL=https://pilotix.online VITE_BASE=/ VITE_DEMO=0 npx vite build
+      - run: mkdir -p out && cp mobile/android/app/build/outputs/apk/debug/app-debug.apk out/ && tar czf out/dist.tgz apps/web/dist packages/shared/dist packages/core/dist apps/server/dist
       - uses: actions/upload-artifact@v4
-        with: { name: lab-apk, path: mobile/android/app/build/outputs/apk/debug/app-debug.apk }
+        with: { name: lab-build, path: out }
   lab:
     needs: build
     name: lab ${{ matrix.n }}
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] } }
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_DB: pilotix, POSTGRES_USER: pilotix, POSTGRES_PASSWORD: pilotix_ci }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U pilotix" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgres://pilotix:pilotix_ci@localhost:5432/pilotix
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-only-secret-0123456789abcdefghijklmnop
+      PUBLIC_URL: https://pilotix.online
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/download-artifact@v4
-        with: { name: lab-apk, path: mobile/android/app/build/outputs/apk/debug }
+        with: { name: lab-build, path: out }
       - shell: bash
         run: |
+          mkdir -p mobile/android/app/build/outputs/apk/debug && cp out/app-debug.apk mobile/android/app/build/outputs/apk/debug/ && tar xzf out/dist.tgz
+          npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
+          npm run migrate -w @pilotix/server && npm run seed:demo -w @pilotix/server
+          node apps/server/dist/main.js > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs http://localhost:3000/api/health && break; sleep 1; done
           sudo chmod 666 /dev/kvm
           sudo sysctl -q -w net.ipv4.ip_unprivileged_port_start=443 kernel.core_pattern=core
-          mkdir -p apps/web/dist && echo '<!doctype html><title>Pilotix</title><input id=login-email>' > apps/web/dist/index.html
-          bash scripts/app-smoke-lab.sh 4 ${{ matrix.n }}
+          bash scripts/app-smoke-lab.sh 3 ${{ matrix.n }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'lab-${{ matrix.n }}', path: .staging/app-smoke, include-hidden-files: true, if-no-files-found: ignore }
