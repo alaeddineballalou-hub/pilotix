@@ -44,3 +44,4 @@ jobs:
         with: { name: 'lab-${{ matrix.n }}', path: .staging/app-smoke, include-hidden-files: true, if-no-files-found: ignore }
 
 # second round, the final script
+# third round, short enough for the run page (4 KB)
