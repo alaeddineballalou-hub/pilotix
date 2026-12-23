@@ -986,6 +986,10 @@
   "P3-07b": {
    "hash": "86ef86da76d4",
    "words": "The Android phone test stops crashing by itself: 5 good runs in a row prove it"
+  },
+  "P3-07c": {
+   "hash": "f5eab750322c",
+   "words": "The Android phone test stops failing at random: the real cause is fixed, not hidden"
   }
  },
  "decisions": {
