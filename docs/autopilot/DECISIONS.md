@@ -649,7 +649,7 @@ The next run applies it.
   and the site keeps working. One line on the server brings back today's way. With B, all stays in one program.
 - Options: A) yes — the autopilot puts it on `main` and on the Deploy page, for your « Déployer cette nuit »
   (recommended)  B) not now — keep one program
-- Answer:
+- Answer: A — yes — the autopilot puts it on `main` and on the Deploy page, for your « Déployer cette nuit ». 23 Dec 2026 09:41 (the owner on the Development Pilotix page)
 
 ### D45 — The second login code for shops: who must use it?
 - Status: open
