@@ -96,7 +96,8 @@ It is the newest published app only: an older one still on a phone is not kept a
 ## The minimum build (R-07d)
 
 Control room › Réglages › App Android › « Rendre la version … obligatoire » (the owner only). Until he presses it, nobody is
-refused. « Ne plus obliger » lets everybody in again within 15 seconds.
+refused. After « Ne plus obliger » the server accepts everybody again within 15 seconds; a phone already showing the sheet
+keeps it until its next check (about 10 minutes, or the app closed and opened again).
 
 - The server (`apps/server/src/oldapp.ts`) answers 426 to a shop action (`/api/rpc/…`, a piece of a video) when the build
   in the header is older than the required one, by the page's own rule (`appUpdateNeed`). The action has not run.
@@ -107,7 +108,12 @@ refused. « Ne plus obliger » lets everybody in again within 15 seconds.
   than the required build.
 - The newest app is read from GitHub beside the calls: no call waits for it. After a start of the server or 10 quiet
   minutes, the first call of an old app goes through and the next ones are refused.
-- A call recording waiting on the phone is kept and sent after the update (`callSync.ts`).
+- A call recording waiting on the phone is kept and sent after the update, if it is made within 3 days (`callSync.ts ›
+  LOOK_BACK_MS`). With Google « Téléphone », calls made while the app is blocked may not be recorded.
+- If the phone that pressed « obligatoire » is itself on an older app, its sheet covers the control room: press « Ne plus
+  obliger » from a computer.
+- An action tapped just as the build becomes required is not saved: it is done again after the update.
+- An offer already stopped at « failed » or « allow » becomes the required sheet only once it is closed.
 
 ## Limits
 
