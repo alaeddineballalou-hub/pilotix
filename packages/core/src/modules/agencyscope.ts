@@ -476,6 +476,8 @@ export const AGENCY_AGENT_PROCS: Record<string, Gate> = {
   'confirmation.deskOptions': free,
   'confirmation.mine': free,
   'confirmation.banner': free,
+  // the best hours to call, over an agent's En cours (23 Dec 2026): from the calls on the agency's orders only
+  'confirmation.callHours': free,
   'confirmation.gridFee': order('id'),
   'confirmation.release': order('id'),
   // « Envoyer des photos »: the catalogue's photos (its products only), the page for one of its orders

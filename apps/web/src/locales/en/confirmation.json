@@ -1154,6 +1154,12 @@
     "fake": "Fake",
     "fakeSub": "{{p}} % of leads"
   },
+  "bhr": {
+    "title": "Best hours to call",
+    "past": "Over",
+    "now": "Now",
+    "next": "In {{d}}"
+  },
   "ecs": {
     "now": "Now",
     "nowOf": "Now · entered: {{v}}",

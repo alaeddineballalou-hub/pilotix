@@ -32,6 +32,7 @@ import { useIsPhone } from '../../lib/useMedia';
 import { CancelAskFor, notShipped, PhoneCards, PhoneOrder, PickBar, PickToggle } from './PhoneList';
 import { type ConfStage, StageTag, stageName } from './stages';
 import { type CounterItem, Counters, NextAction, TryDots } from './counters';
+import { BestHours } from './BestHours';
 import { OldBox, type OldPerson, SinceTag } from './OldBox';
 import { currentLabel, StatusChoice, Sub, SUB_STATUSES, SUB_TONE, SUBS, telHref, toneOf, useCanGive, waHref } from './shared';
 import { ConfirmedStatsPage, StatsSection } from './Stats';
@@ -237,6 +238,7 @@ export function Queue({
   const qc = useQueryClient();
   // « Attribuer »: the store's managers and owner — and a confirmation agency's chief and chefs d'équipe
   const canGive = useCanGive();
+  const view = useConfView();
   const manager = canGive && (!combined || combined.agency);
   // an order confirmed (or gone) keeps its agent manager and its agent: only the administrator changes them (the owner,
   // 11 Dec 2026, « Admin only »; ordermanagers.ts › fixesLocked)
@@ -947,6 +949,8 @@ export function Queue({
         )}
         {/* who leads, En cours: who holds the orders there for too long (not on a seller's « Toutes les boutiques ») */}
         {sub === 'attente' && manager && <OldBox options={oldOptions} onGive={(p, v) => void giveOld(p, v)} onSee={seeOld} seeing={seeing} onLoaded={oldLoaded} />}
+        {/* who calls, En cours: the best hours to call (who leads has them in the statistics) */}
+        {sub === 'attente' && view === 'agent' && <BestHours scope={combined?.input} />}
         {counters}
         {list.error ? (
           <ErrorBox error={list.error} onRetry={() => list.refetch()} />

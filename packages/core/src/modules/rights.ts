@@ -288,6 +288,7 @@ export const PROC_RIGHTS: Record<string, Need> = {
   'confirmation.list': (i) => (typeof i.sub === 'string' ? (i.sub === 'livrees' ? 'tab:commandes/livrees' : `tab:confirmation/${i.sub}`) : null),
   // the red box over En cours, « plus de 36 h » (18 Dec 2026): that tab's right
   'confirmation.old': 'tab:confirmation/attente',
+  'confirmation.callHours': 'tab:confirmation/attente',
   // Suivi
   'suivi.list': (i) => suiviTab(i.tab),
   'suivi.statsOn': (_i, ctx) => canDeliveryStats(ctx) ? 'tab:suivi/stats' : null,

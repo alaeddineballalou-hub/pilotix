@@ -1,0 +1,20 @@
+/* « Meilleures heures » over an agent's En cours (his design 3, 23 Dec 2026): three boxes, the one of now in orange */
+.bhr { margin: 0 0 14px; }
+.bhr h3 { margin: 0 0 8px; font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.bhr ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bhr li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-width: 0; padding: 10px 14px; border-radius: 14px; background: var(--raise); }
+.bhr li > span { grid-column: 1 / -1; font-size: 14px; color: var(--muted); }
+.bhr b { justify-self: start; font-size: 18px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.bhr em { font-size: 14px; font-style: normal; color: var(--muted); white-space: nowrap; }
+.bhr .past b { font-weight: 500; color: var(--muted); }
+.bhr .now { background: var(--c-accent-tint); }
+.bhr .now em { padding: 3px 10px; border-radius: 99px; background: var(--c-accent-2); font-weight: 600; color: #1B2A47; }
+@media (max-width: 760px) {
+  .bhr ul { gap: 6px; }
+  .bhr li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 10px; }
+  .bhr li > span, .bhr em { font-size: 13px; }
+  .bhr b { font-size: 15px; }
+  .bhr .now em { padding: 2px 8px; }
+  /* « 16:00 – 17:00 » is wider than « 16 h – 17 h » */
+  .bhr b:not(:lang(fr)) { font-size: 13.5px; }
+}

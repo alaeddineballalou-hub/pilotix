@@ -3,7 +3,7 @@
 // picks, the clients reached, at which call, and what was saved. Every number opens the very orders it counts.
 import assert from 'node:assert/strict';
 import { before, beforeEach, test } from 'node:test';
-import { bestHours, type CallSettings, callsToReach, DEFAULT_CALL_SETTINGS } from '@pilotix/shared';
+import { bestHours, type CallSettings, callsToReach, DEFAULT_CALL_SETTINGS, hourState } from '@pilotix/shared';
 import { call, Ctx, Db } from '../index';
 import { EC_SETS } from '../modules/confirmation';
 import { ageHours, ageOf, byCallFirst, callWhy, leftToday } from '../modules/encours';
@@ -69,6 +69,15 @@ test('« Meilleures heures »: one hour per part of the day, never one with too 
   assert.deepEqual(bestHours(h({ 16: [10, 0] })).map((x) => x.best), [null, { hour: 16, calls: 10, ok: 0 }, null]);
   const part = (id: number, hours: object) => ({ seller: { id, name: `B${id}` }, out: { sum: {}, lines: [], hours } });
   assert.deepEqual((ED_FAN.merge([part(1, h({ 9: [3, 1] })), part(2, h({ 9: [4, 2], 18: [1, 1] }))] as any, {}) as any).hours, h({ 9: [7, 3], 18: [1, 1] }), 'the sellers add up');
+});
+
+test('« Meilleures heures » over the agent’s list: now, over, or in how long (Algiers)', () => {
+  const at = (hm: string) => Date.parse(`2026-12-22T${hm}:00+01:00`);
+  assert.deepEqual(hourState(15, at('15:20')), { state: 'now' });
+  assert.deepEqual([hourState(15, at('15:00')).state, hourState(15, at('15:59')).state, hourState(15, at('16:00')).state], ['now', 'now', 'past']);
+  assert.deepEqual(hourState(11, at('15:20')), { state: 'past' });
+  const n = hourState(18, at('15:20'));
+  assert.ok(n.state === 'next' && Math.round(n.inMs / 60_000) === 160);
 });
 
 test('« Tous les vendeurs »: each seller keeps its own hours, a person is one line, the lists keep their order', () => {
@@ -313,6 +322,10 @@ test('« Meilleures heures »: every call of the last 7 days at its hour in Algi
   const samira = [[9, 2, 0], [11, 1, 1], [13, 1, 0], [18, 1, 1]];
   assert.deepEqual(await hours(EMAILS.admin, { agent: S }), samira);
   assert.deepEqual(await hours(EMAILS.manager), samira, 'a manager: his team’s calls only');
+  // over an agent's En cours: everybody's calls, not only his — who has no right to the list has none
+  const h = ((await call('confirmation.callHours', await at(EMAILS.conf), {})) as any).hours;
+  assert.deepEqual(h.calls.flatMap((n: number, k: number) => (n ? [[k, n, h.ok[k]]] : [])), all);
+  await assert.rejects(call('confirmation.callHours', await at(EMAILS.depot), {}), /Accès refusé/);
 });
 
 // ---------------------------------------------------------------- the filters (19 Dec 2026)

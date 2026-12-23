@@ -328,6 +328,15 @@ test('an agency: every seller together in the box and the statistics, its own ch
   // her own banner, over her two sellers: her three red ones, the next one is red too
   const nb: any = await call('confirmation.banner', { ...(await c(ag, 'nora@closer.dz')), seller: 'all' as const }, {});
   assert.deepEqual([nb.old, nb.oldHours, nb.next.turn, li.rows.some((r: any) => r.ref === nb.next.ref)], [3, 36, 1, true]);
+  // the best hours to call, over her list: the calls on her agency's orders, her two sellers added up — a call the shop's
+  // own people made on their own order is never in it; the shop's side counts them all
+  const own: any = await createOrder(await inShop(t, oran.id, oran.email, PW, real), { customerName: 'Client', phone: '0661000299', wilayaId: 31, commune: 'Oran', address: '', isStopdesk: false, channel: 'landing', items: [{ productId: oran.pid, variantId: null, qty: 1 }], discount: 0, confirm: false, isExchange: false } as any, oran.db, { came: 'form' });
+  await oran.db.query('UPDATE orders SET conf_agency_id = NULL, agent_id = NULL WHERE id = $1', [own.id]);
+  await oran.db.query(`INSERT INTO order_events (order_id, at, user_id, kind, from_value, to_value) VALUES ($1, $2, (SELECT min(id) FROM profiles WHERE agency_id IS NULL), 'conf_status', 'new', 'confirmed')`, [own.id, iso(now - 71 * H)]);
+  const made1 = async (ctx: any) => ((await call('confirmation.callHours', ctx, {})) as any).hours.calls.reduce((a: number, b: number) => a + b, 0);
+  assert.equal(await made1({ ...(await c(ag, 'nora@closer.dz')), seller: 'all' as const }), 3);
+  assert.equal(await made1({ ...(await c(ag, 'nora@closer.dz')), seller: oran.id }), 2);
+  assert.equal(await made1(await c(oran.id, oran.email)), 3);
   // her chef d'équipe sees her, another one nothing
   const h: any = await call('confirmation.old', { ...(await c(ag, 'hakim@closer.dz')), seller: 'all' as const }, {});
   assert.equal(h.n, 3);

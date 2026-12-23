@@ -85,6 +85,13 @@ export function bestHours(h: CallHours): { key: (typeof DAY_PARTS)[number]['key'
   });
 }
 
+/** Where an hour of the day stands now: on (this very hour), over, or in how many ms it starts. */
+export function hourState(hour: number, nowMs: number): { state: 'now' | 'past' } | { state: 'next'; inMs: number } {
+  const h = algiersHour(nowMs);
+  if (h >= hour + 1) return { state: 'past' };
+  return h >= hour ? { state: 'now' } : { state: 'next', inMs: (hour - h) * 3_600_000 };
+}
+
 /** Algiers is UTC+1 all year (no daylight saving). */
 const ALGIERS_OFFSET = 60 * 60_000;
 export const algiersHour = (t: number) => new Date(t + ALGIERS_OFFSET).getUTCHours() + new Date(t + ALGIERS_OFFSET).getUTCMinutes() / 60;

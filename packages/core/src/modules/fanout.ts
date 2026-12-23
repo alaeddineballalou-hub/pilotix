@@ -2,7 +2,7 @@
 // boutiques » (boutiquework.ts). Each shop answers as the person's own account there; counts add up, lists are merged
 // in their order and the page asked is cut, the next order to call is taken from the shop whose customer waits the most.
 import { z } from 'zod';
-import { LEVEL_RANK, type Order } from '@pilotix/shared';
+import { type CallHours, LEVEL_RANK, type Order } from '@pilotix/shared';
 import { num } from '../db';
 import { bad, Ctx } from '../rpc';
 import { CF_KINDS, type CfSet, DEFAULT_SORT } from './confirmation';
@@ -430,7 +430,7 @@ export const ED_FAN: Fan = {
     const outs = parts.map((p) => p.out).filter(Boolean);
     return {
       sum: addEd(outs.map((o) => o.sum)),
-      hours: { calls: addLists(outs.map((o) => o.hours?.calls)), ok: addLists(outs.map((o) => o.hours?.ok)) },
+      hours: addHours(outs.map((o) => o.hours)),
       by: outs[0]?.by ?? 'people',
       lines: addEcLines(parts, addEd),
       ...ecChoices(parts),
@@ -572,6 +572,11 @@ export const ZR_ROWS_FAN: Fan = {
     return { rows: [...best.values()] };
   },
 };
+
+/** The calls of each hour, added up. */
+function addHours(hs: any[]): CallHours {
+  return { calls: addLists(hs.map((h) => h?.calls)), ok: addLists(hs.map((h) => h?.ok)) };
+}
 
 export const FANOUT: Record<string, Fan> = {
   // Commandes › Toutes les commandes, Livré, Annulé of an agency's « Tous les vendeurs »: every seller's orders in one list
@@ -716,6 +721,8 @@ export const FANOUT: Record<string, Fan> = {
     },
   },
   'confirmation.banner': BANNER_FAN,
+  // the best hours to call (over an agent's En cours): every seller's calls added up
+  'confirmation.callHours': { merge: (parts) => ({ hours: addHours(parts.map((p) => p.out?.hours)) }) },
   // Confirmation › Statistiques of an agency's chief, every seller together
   'confirmation.nouvelles': NV_FAN,
   'confirmation.enCours': EC_FAN,

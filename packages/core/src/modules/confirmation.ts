@@ -1313,15 +1313,32 @@ const SAME_CALL = 5 * MIN;
  * agent and product apply, by the order's agent of today as everywhere on it.
  */
 async function ecHours(ctx: Ctx, i: EcInput, v: EcView): Promise<CallHours> {
+  const rows = await weekCalls(ctx, statsSql(ctx, 'o'));
+  if (i.product) {
+    const P = await ecProducts(ctx.db, [...new Set(rows.map((o) => o.id))]);
+    for (const o of rows) o.prods = P.get(o.id) ?? [];
+  }
+  return hoursOf(rows, (o) => v.inView(o) && v.keep(o));
+}
+/**
+ * The same hours for the agents, over their En cours list (the owner, 22–23 Dec 2026, his design 3): everybody's calls of
+ * the shop, since one agent alone makes too few — an agency's agent: the calls on his agency's orders, never the shop's.
+ */
+async function callHours(ctx: Ctx): Promise<{ hours: CallHours }> {
+  const agency = agencyOf(ctx);
+  return { hours: hoursOf(await weekCalls(ctx, agency === null ? '' : ` AND o.conf_agency_id = ${Number(agency)}`), () => true) };
+}
+/** The confirmation calls of the last 7 days on the orders `where` keeps. */
+async function weekCalls(ctx: Ctx, where: string) {
   const now = ctx.now();
   const R = kfRange(now, { per: '7' });
-  const rows = (
+  return (
     await ctx.db.query(
       `SELECT e.order_id, e.at, e.to_value, e.note, (e.data->>'callback') IS NOT NULL AS rappel, o.agent_id, o.conf_agency_id, o.conf_manager_id
          FROM order_events e JOIN sales o ON o.id = e.order_id
         WHERE e.at >= $1 AND e.at < $2 AND e.user_id IS NOT NULL
           AND ((e.kind = 'conf_status' AND e.from_value = ANY($3) AND NOT (e.to_value = ANY($4)))
-            OR (e.kind = 'call' AND e.to_value = 'busy' AND e.data->>'result' IS NULL))${statsSql(ctx, 'o')}
+            OR (e.kind = 'call' AND e.to_value = 'busy' AND e.data->>'result' IS NULL))${where}
         ORDER BY e.order_id, e.at, e.id`,
       [isoT(R.a), isoT(Math.min(R.b, now + 1)), ['new', ...EN_COURS], NOT_A_CALL],
     )
@@ -1334,15 +1351,13 @@ async function ecHours(ctx: Ctx, i: EcInput, v: EcView): Promise<CallHours> {
     at: Date.parse(iso(r.at)),
     ok: !!r.rappel || ((REACHED_FIRST.includes(String(r.to_value)) || r.to_value === 'callback') && !neverReached(String(r.to_value), (r.note ?? null) as string | null)),
   }));
-  if (i.product) {
-    const P = await ecProducts(ctx.db, [...new Set(rows.map((o) => o.id))]);
-    for (const o of rows) o.prods = P.get(o.id) ?? [];
-  }
+}
+function hoursOf<O extends { id: number; at: number; ok: boolean }>(rows: O[], keep: (o: O) => boolean): CallHours {
   const out: CallHours = { calls: Array(24).fill(0), ok: Array(24).fill(0) };
   rows.forEach((o, k) => {
     const next = rows[k + 1];
     if (next && next.id === o.id && next.at - o.at < SAME_CALL) return;
-    if (!v.inView(o) || !v.keep(o)) return;
+    if (!keep(o)) return;
     const h = Math.floor(algiersHour(o.at));
     out.calls[h]++;
     if (o.ok) out.ok[h]++;
@@ -2598,6 +2613,8 @@ export const confirmationProcs = {
     needStats(ctx);
     return enCoursOrders(ctx, i);
   }),
+  /** « Meilleures heures » over an agent's En cours: the hours only, for everybody who works the list. */
+  'confirmation.callHours': proc(['confirmation'], z.object({}), (ctx) => callHours(ctx)),
   /** The red box over En cours (who leads the team): the orders there for more than 36 h, person by person. */
   'confirmation.old': proc([...CONF_MANAGERS], z.object({}), async (ctx) => {
     needStats(ctx);
