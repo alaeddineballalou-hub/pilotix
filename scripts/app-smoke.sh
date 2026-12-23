@@ -104,6 +104,15 @@ done
 
 echo "== the app"
 adb install "$APK"
+if [ -n "${LAB_LOOPS:-}" ]; then
+  for n in $(seq 1 "$LAB_LOOPS"); do
+    r=0; node scripts/app-smoke.mjs > "$OUT_DIR/loop$n.log" 2>&1 || r=$?
+    sleep 1
+    if ! timeout 20 adb shell true 2>/dev/null; then echo "LOOP $n: emulator gone"; tail -5 "$OUT_DIR/loop$n.log"; exit 1; fi
+    echo "LOOP $n: $r $(grep -a '::error::' "$OUT_DIR/loop$n.log" | head -1 | cut -c10-160)"
+  done
+  exit 0
+fi
 node scripts/app-smoke.mjs
 
 echo "== an API of the app gone on purpose: the test must be red"

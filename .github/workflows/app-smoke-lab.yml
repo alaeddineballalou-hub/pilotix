@@ -50,12 +50,11 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 15
+      max-parallel: 18
       matrix:
         rep: [1, 2, 3, 4, 5]
         c:
           - { n: base }
-          - { n: novk, args: '-feature -Vulkan' }
           - { n: swangle, gpu: swangle_indirect }
           - { n: old35, build: '13402964' }
           - { n: old36, build: '13823996' }
@@ -82,6 +81,7 @@ jobs:
       EMU_ARGS: ${{ matrix.c.args }}
       EMU_BUILD: ${{ matrix.c.build }}
       SMOKE_TRY: '1'
+      LAB_LOOPS: '8'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -121,6 +121,6 @@ jobs:
             E=$(ls "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless)
             BT=$(LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/gles_swiftshader:$ANDROID_HOME/emulator/lib64/vulkan" sudo -E timeout 150 gdb -batch -ex bt "$E" "$C" 2>/dev/null | grep -E '^#|SIG' | cut -c1-170 | head -16 | awk '{printf "%s%%0A",$0}' || true)
           fi
-          echo "::notice title=LAB ${{ matrix.c.n }} ${{ matrix.rep }}::code=$code secs=$((SECONDS-S)) $V core=$C%0A$(grep -v '^adb' smoke.log | tail -4 | cut -c1-200 | tr -d '\r' | sed 's/^::error:://' | awk '{printf "%s%%0A",$0}')$BT"
+          echo "::notice title=LAB ${{ matrix.c.n }} ${{ matrix.rep }}::code=$code secs=$((SECONDS-S)) $V core=$C%0A$(grep '^LOOP' smoke.log | tail -9 | cut -c1-200 | tr -d '\r' | sed 's/^::error:://' | awk '{printf "%s%%0A",$0}')$BT"
           exit $code
 # second go
