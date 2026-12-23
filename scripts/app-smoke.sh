@@ -86,4 +86,6 @@ fi
 if ! grep -q 'not seen in 25 s: Accueil or the Confirmation list' "$OUT_DIR/broken.log"; then
   sed 's/::error:://' "$OUT_DIR/broken.log"; echo "::error::red for another reason than the missing API"; exit 1
 fi
+grep -q '^POST /api/auth/login 404
+ "$OUT_DIR/broken-asked.txt" || { echo "::error::the app never asked the API that was taken away"; exit 1; }
 echo "red, as it must be"

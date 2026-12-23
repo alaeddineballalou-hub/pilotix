@@ -12,7 +12,7 @@ on:
       - 'packages/core/src/**'
       - '!packages/core/src/test/**'
       - 'packages/shared/src/**'
-      - 'apps/web/src/**'
+      - 'apps/web/**'
       - 'mobile/**'
       - '**/package-lock.json'
       - '!**/*.md'
@@ -62,11 +62,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
-          cache-dependency-path: |
-            mobile/android/*.gradle*
-            mobile/android/app/*.gradle*
-            mobile/android/gradle/wrapper/gradle-wrapper.properties
+          # no Gradle cache: mobile.yml's published build must never restore files saved here
       - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
       - run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core
       - name: The server, the website and the app, side by side
