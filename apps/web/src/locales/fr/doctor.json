@@ -489,6 +489,26 @@
       "short": "Journal hors serveur (15 min)",
       "okTitle": "Journal de la base hors du serveur (dernier envoi il y a {{min}} min)"
     },
+    "reconcile": {
+      "title": "{{count}} différence(s) de stock ou d’argent dans {{shops}} boutique(s)",
+      "why": "Comparés cette nuit : le stock avec ses mouvements, l’argent des colis livrés avec l’argent reçu et l’argent encore dehors. Ce qui ne tombe pas juste (en pièces ou en DA) :",
+      "fix": "Rien n’a été corrigé. Ouvrez une de ces commandes pour voir ce qui s’est passé, puis donnez la ligne à Claude : chaque correction attend votre accord.",
+      "short": "Stock et argent comparés",
+      "okTitle": "Stock et argent justes dans les {{shops}} boutiques"
+    },
+    "reconcileOld": {
+      "title": "Stock et argent plus comparés depuis {{hours}} h",
+      "why": "La comparaison de la nuit n’a pas tourné. Ce qu’elle disait la dernière fois :",
+      "fix": "Regardez la tâche « Stock et argent comparés » plus bas, puis donnez son erreur à Claude.",
+      "short": "Stock et argent comparés"
+    },
+    "reconcileWaiting": {
+      "title": "Stock et argent : première comparaison cette nuit",
+      "why": "La comparaison tourne une fois par nuit, à 3 h 20.",
+      "fix": "Rien à faire.",
+      "short": "Stock et argent comparés",
+      "info": "La comparaison tourne une fois par nuit, à 3 h 20."
+    },
     "dataIssues": {
       "title": "{{count}} donnée(s) incohérente(s) dans {{shops}} boutique(s)",
       "why": "Des traces qu’un bug a laissées dans les données (30 derniers jours) :",
@@ -687,6 +707,7 @@
     "pilot-ai-night": "Pilot AI : apprentissage de la nuit",
     "pay-plan-alert": "Paie : personnes sans plan (notification du matin)",
     "doctor-watch": "Détecteur de bugs (robot, services, données)",
+    "reconcile": "Stock et argent comparés (nuit)",
     "noanswer-sweep": "Confirmation : commandes au-dessus de la limite d’appels sans réponse annulées (sans message)"
   },
   "errs": {

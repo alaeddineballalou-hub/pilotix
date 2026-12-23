@@ -14,6 +14,7 @@ import { MailQueueModule, queueMail } from './mailqueue';
 import { pilotCoachMail, qualityAlertMail, reminderMail } from './mails';
 import { syncTurnstile } from './turnstile';
 import { sendOffsite } from './offsite';
+import { runReconcile } from './reconcile';
 import { runWatch } from './watchers';
 
 /**
@@ -22,6 +23,7 @@ import { runWatch } from './watchers';
  *  - Produits › « Prêt »: a product that is not Ready is not sold, a Ready one switched off by Pilotix sells again, every 10 minutes
  *  - courier status sync every 5 minutes (companies with live updates (webhook): every 30 minutes, in case one was lost)
  *  - Meta Ads insights sync every night
+ *  - each shop's stock compared with its movements and its delivered money with what was received (read only), every night
  *  - monthly partitions of the order history (every shop, even unpaid: their orders keep coming in)
  *  - Dellal follow-ups (one short message to customers who went quiet) every 15 minutes
  *  - Dellal: a quiet chat with the customer's number becomes an order (Confirmation › Nouvelles), every minute
@@ -246,6 +248,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           return { shops: r.shops, keys: r.keys };
         }
         if (job.name === 'courier-watch') return watchNow(this.core, null);
+        // P2-08: each shop's stock and money compared (read only), told in the Doctor
+        if (job.name === 'reconcile') return runReconcile(this.core);
         if (job.name === 'doctor-watch') {
           // the bug detector: the test robot, the outside services, the data checker, the judge, the red alerts
           await runWatch(this.core);
@@ -386,6 +390,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     await this.queue.add('ads-pilot', {}, { repeat: { every: 15 * 60_000 }, jobId: 'ads-pilot', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('turnstile-sync', {}, { repeat: { every: 30 * 60_000 }, jobId: 'turnstile-sync', removeOnComplete: 20, removeOnFail: 50 });
     // the bug detector (Control room › Doctor): every 10 minutes
+    // (at night: it reads a year of orders and every stock movement of each shop)
+    await this.queue.add('reconcile', {}, { repeat: { pattern: '20 3 * * *', tz: 'Africa/Algiers' }, jobId: 'reconcile', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('doctor-watch', {}, { repeat: { every: 10 * 60_000 }, jobId: 'doctor-watch', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('offsite-backup', {}, { repeat: { every: 30 * 60_000 }, jobId: 'offsite-backup', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('fraud-reputation', {}, { repeat: { every: 30 * 60_000 }, jobId: 'fraud-reputation', removeOnComplete: 20, removeOnFail: 50 });

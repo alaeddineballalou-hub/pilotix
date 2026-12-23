@@ -25,6 +25,15 @@ e-mail, the sender and the numbers are kept in memory, so « Base de données ar
 | **Database down** | The Doctor's database check fails (`dbDown`); slow (> 500 ms) or almost full of connections is red too (`dbPing`, `dbConnections`) | `doctor.ts:360-381` | Same — **fixed 2 Dec 2026**: before, this e-mail could not leave (who to tell was read from the stopped database); now the server keeps the list from its last good run | On the server: `docker compose ps` (is `postgres` up?), disk (`df -h`: a full disk stops PostgreSQL), `docker compose logs --tail 100 postgres`. Start it again; nothing is lost if it only stopped. A broken database → restore (P0-06 runbook, `docs/recovery.md` once written) only with the owner. |
 | *(Whole site down)* | The site does not answer through Cloudflare or on the server, or the server's door does not answer, at a 5-minute check | `.github/workflows/watch.yml` | Owner, by GitHub's « run failed » e-mail, once per cut | The run's line in `watch/log.csv` says which layer is cut (DNS, Cloudflare, server web, server). Server down → Contabo panel. |
 
+**Amber only, never sent: stock and money compared each night (P2-08, 23 Dec 2026).** At 03:20 Algiers the job
+`reconcile` compares, shop by shop and read only (`core/modules/reconcile.ts`): the stock with its movements, the lots with
+the stock, each parcel's own pieces out and back, and by month the delivered money = the versements + the money still
+outside. A difference is one line of the Doctor (`reconcile`) with its shop, month, orders and the pieces or DA; nothing is
+corrected (AGENTS.md §8). It is never red: an old difference stays until its correction is decided, and a red one would be
+e-mailed every 6 hours. A night missed (`reconcileOld`, 50 h) or a shop that could not be read is amber too. Not compared:
+the amount of a company's own payment (`courier_payments`) with its versement, as money received by hand before it and
+return fees are inside that amount.
+
 ## Tested on staging (2 Dec 2026)
 
 `scripts/alerts-test.mjs` on local staging (`scripts/staging-local.sh --keep`, demo shop, mails to the test mailbox):

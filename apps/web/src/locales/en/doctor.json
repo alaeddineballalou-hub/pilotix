@@ -489,6 +489,26 @@
       "short": "Change log off the server (15 min)",
       "okTitle": "Database change log off the server (last sent {{min}} min ago)"
     },
+    "reconcile": {
+      "title": "{{count}} stock or money difference(s) in {{shops}} shop(s)",
+      "why": "Compared last night: the stock with its movements, the money of the delivered parcels with the money received and the money still outside. What does not match (in pieces or DA):",
+      "fix": "Nothing was corrected. Open one of these orders to see what happened, then give the line to Claude: each correction waits for your yes.",
+      "short": "Stock and money compared",
+      "okTitle": "Stock and money match in the {{shops}} shops"
+    },
+    "reconcileOld": {
+      "title": "Stock and money not compared for {{hours}} h",
+      "why": "The night comparison did not run. What it said the last time:",
+      "fix": "Look at the task « Stock and money compared » below, then give its error to Claude.",
+      "short": "Stock and money compared"
+    },
+    "reconcileWaiting": {
+      "title": "Stock and money: first comparison tonight",
+      "why": "The comparison runs once a night, at 3:20.",
+      "fix": "Nothing to do.",
+      "short": "Stock and money compared",
+      "info": "The comparison runs once a night, at 3:20."
+    },
     "dataIssues": {
       "title": "{{count}} inconsistent record(s) in {{shops}} shop(s)",
       "why": "Traces a bug left in the data (last 30 days):",
@@ -687,6 +707,7 @@
     "pilot-ai-night": "Pilot AI: the night learning",
     "pay-plan-alert": "Pay: people without a plan (morning notification)",
     "doctor-watch": "Bug detector (robot, services, data)",
+    "reconcile": "Stock and money compared (night)",
     "noanswer-sweep": "Confirmation: orders over the limit of unanswered calls cancelled (no message)"
   },
   "errs": {

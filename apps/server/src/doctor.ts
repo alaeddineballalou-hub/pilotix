@@ -13,7 +13,7 @@ import { billDoctorItem, browserSampleOk, dbWeek, DoctorAction, DoctorBreaker, D
 import IORedis from 'ioredis';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import { maskPersonal, onBreaker, readBill, type BreakerEvent, type ProcessRole } from '@pilotix/core';
+import { maskPersonal, onBreaker, readBill, reconcileItem, type BreakerEvent, type ProcessRole } from '@pilotix/core';
 import { config } from './config';
 import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
@@ -24,6 +24,7 @@ import { shieldGate, shieldItem } from './shields';
 import { readTrapRows, trapItem } from './trap';
 import { examItem } from './securityexam';
 import { keyChangeItem } from './keychange';
+import { readReconcile } from './reconcile';
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -50,6 +51,7 @@ export const JOB_EVERY: Record<string, number> = {
   'meta-sync': D,
   'platform-reminders': D,
   'courier-watch': D,
+  reconcile: D,
   'turnstile-sync': 30 * MIN,
   'offsite-backup': 30 * MIN,
   'pilot-ai-night': D,
@@ -1302,6 +1304,8 @@ export const DISMISSABLE: Record<string, DoctorAction[]> = {
   // S-07a3: the change log (WAL) off the server
   wal: ['solve', 'ignore'],
   dataIssues: ['solve', 'ignore'],
+  // P2-08: the night's comparison of the stock and the money
+  reconcile: ['solve', 'ignore'],
   diskSoon: ['solve', 'ignore'],
   memoryLeak: ['solve', 'ignore'],
   errorsAfterUpdate: ['solve', 'ignore'],
@@ -1543,6 +1547,9 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   } catch (e) {
     doctorState.record('warn', 'Doctor', `watchers: ${(e as Error).message}`);
   }
+  // P2-08: the stock and the money compared last night (reconcile.ts); an unreadable database is said elsewhere
+  const night = await readReconcile(core).catch(() => undefined);
+  if (night !== undefined) items.push(reconcileItem(night, now));
 
   // what the owner hid: « Ignorer » for 7 days, « Résolu » while the alert stays the same; what can be hidden says so
   const muted: DoctorMuted[] = [];
