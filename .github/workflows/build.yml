@@ -180,6 +180,8 @@ jobs:
         run: node scripts/doctor-test.mjs
       - name: API counts per route and per day, and the request id on every log line (S-15b)
         run: node scripts/apistats-test.mjs
+      - name: Which phone app each login has, once per session and day, kept in Redis (R-07b)
+        run: node scripts/appbuilds-test.mjs
       - name: Landing pages' rate limits shared by every server copy in Redis, kept across a restart (S-04a)
         run: node scripts/ratelimit-test.mjs
       - name: A planned change of JWT_SECRET, the old key only reads and only until its date (scripts/loginkeys-test.mjs)
@@ -368,6 +370,8 @@ jobs:
         run: node --experimental-strip-types --test apps/web/test/ads-stop-lines.test.mjs apps/web/test/calm.test.mjs
       - name: Phone app bridge tests (the app's plugins seen from pilotix.online)
         run: node --experimental-strip-types --test apps/web/test/app-bridge.test.mjs
+      - name: The phone app's build sent with each call, only once the app has said it (R-07b)
+        run: node --experimental-strip-types --test apps/web/test/app-build.test.mjs
       - name: A dead « mot de passe oublié » link never shows the form (R-01)
         run: node --test apps/web/test/reset-dead-link.test.mjs
       - name: Translation library texts, plurals and advisory (P1-06a)

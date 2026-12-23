@@ -56,6 +56,7 @@ import { doctorState } from './doctor';
 import { recordCut } from './cuts';
 import { mapPlaces, siteMaps } from './sourcemaps';
 import { noteRequestWho } from './apistats';
+import { noteAppBuild } from './appbuilds';
 import { sendSpyVideo, sendVideo, writePart } from './media';
 
 /** the Pilotix icon (apps/web/public/icon.svg): the pages' tab icon when the shop has no logo */
@@ -214,6 +215,7 @@ export class AuthGuard implements CanActivate {
       await tooManyActions(countKey(ref, key, req));
       Object.assign(req, { session: hit.s, shop: ref });
       noteRequestWho(ref.shop.slug, key);
+      noteAppBuild(req.headers, c.jti ?? key);
       this.core.touch(ref);
       await this.renewApp(ctx, c);
       return true;
@@ -231,6 +233,7 @@ export class AuthGuard implements CanActivate {
     await tooManyActions(countKey(ref, key, req));
     Object.assign(req, { session: s, shop: ref });
     noteRequestWho(ref.shop.slug, key);
+    noteAppBuild(req.headers, c.jti ?? key);
     this.core.touch(ref);
     await this.renewApp(ctx, c);
     return true;

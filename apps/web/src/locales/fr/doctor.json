@@ -831,6 +831,17 @@
       "orders.create": "Créer une commande (test)"
     }
   },
+  "apps": {
+    "title": "App Android : versions utilisées",
+    "help": "Combien de connexions utilisent chaque version de l'app. Un téléphone connecté à deux comptes compte deux fois, et changer de boutique fait une nouvelle connexion. Après une mise à jour, la connexion passe à la nouvelle version.",
+    "build": "Version",
+    "week": "7 jours",
+    "month": "30 jours",
+    "last": "Vue le",
+    "n": "Version {{build}}",
+    "old": "Très ancienne (sans numéro)",
+    "none": "Aucune app vue ces 30 derniers jours."
+  },
   "cuts": {
     "title": "Coupures",
     "help": "Quand Pilotix ne répond plus sur l'écran de quelqu'un, l'écran teste lui-même chaque route à ce moment-là, et le serveur ajoute son fournisseur internet. Ainsi chaque coupure dit où la route était coupée.",

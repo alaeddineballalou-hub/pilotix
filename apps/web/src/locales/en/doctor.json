@@ -831,6 +831,17 @@
       "orders.create": "Create an order (test)"
     }
   },
+  "apps": {
+    "title": "Android app: versions in use",
+    "help": "How many logins use each version of the app. A phone signed in to two accounts counts twice, and switching store makes a new login. After an update, the login moves to the new version.",
+    "build": "Version",
+    "week": "7 days",
+    "month": "30 days",
+    "last": "Last seen",
+    "n": "Version {{build}}",
+    "old": "Very old (no number)",
+    "none": "No app seen in the last 30 days."
+  },
   "cuts": {
     "title": "Cuts",
     "help": "When Pilotix stops answering on someone's screen, the screen itself tests each road at that moment, and the server adds their internet company. So every cut says where the road was cut.",

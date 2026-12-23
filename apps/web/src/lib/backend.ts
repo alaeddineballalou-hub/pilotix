@@ -1,6 +1,7 @@
 import { noteCall, noteNetFail, noteNetOk, type ClientReport } from './watch';
 import type { BoutiqueAllOut, REGISTRY } from '@pilotix/core';
 import { withRobotCheck } from './robot';
+import { appBuildHeader } from './appBuild';
 import { appProofHeader } from './appProof';
 import type { Business, Session, AppInfo } from '@pilotix/shared';
 import { TRAP_WEB_KEY, TRAP_WEB_PATH } from '@pilotix/shared';
@@ -312,7 +313,7 @@ class RemoteBackend implements Backend {
     try {
       res = await fetch(`${base}/api${path}`, {
         method: body === undefined ? 'GET' : 'POST',
-        headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}), ...proof, ...extra },
+        headers: { 'Content-Type': 'application/json', ...appBuildHeader(), ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}), ...proof, ...extra },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
@@ -339,7 +340,7 @@ class RemoteBackend implements Backend {
     const sent = this.token;
     let res: Response;
     try {
-      res = await fetch(`${base}/api${path}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) }, body });
+      res = await fetch(`${base}/api${path}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', ...appBuildHeader(), ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) }, body });
     } catch {
       throw new ApiError(0, 'Serveur injoignable. Vérifiez votre connexion.');
     }

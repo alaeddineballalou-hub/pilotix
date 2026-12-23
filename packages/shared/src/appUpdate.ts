@@ -49,3 +49,14 @@ export function appUpdateNeed(installed: number, info: AppInfo | null): 'none' |
   const min = info?.minBuild ?? 0;
   return min > installed && latest.build >= min ? 'required' : 'offer';
 }
+
+/**
+ * The header in which the app's pages tell the server which app is around them (R-07b, docs/old-apps.md): its build
+ * number, 0 for an app made before the updater. Only information, anybody can write it: it never gives a right. Left out
+ * until the app has answered: silence is « not known », never « old ».
+ */
+export const APP_BUILD_HEADER = 'x-pilotix-app';
+/** The build number of that header, or null: absent, sent twice, or not a plain number (ignored, never refused). */
+export function appBuildOf(header: unknown): number | null {
+  return typeof header === 'string' && /^\d{1,6}$/.test(header) ? Number(header) : null;
+}

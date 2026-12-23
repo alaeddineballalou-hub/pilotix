@@ -19,6 +19,7 @@ import { Injectable, Logger, Module, OnApplicationShutdown } from '@nestjs/commo
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { ApiModule } from './api';
+import { keepAppBuilds, stopKeepingAppBuilds } from './appbuilds';
 import { keepApiStats, newRequestId, stopKeepingApiStats, tagConsole, watchRequests } from './apistats';
 import { config } from './config';
 import { DoctorLogger, keepDoctor, stopKeepingDoctor, watchProcess, WORKER_DOCTOR_KEY } from './doctor';
@@ -49,6 +50,7 @@ class LimitsKeeper implements OnApplicationShutdown {
     await stopKeepingLimits();
     await stopKeepingDoctor();
     await stopKeepingApiStats();
+    await stopKeepingAppBuilds();
     await stopRateLimits();
     await shieldGate.stop();
     stopWorkerWatch();
@@ -181,6 +183,8 @@ async function bootstrap() {
   await keepDoctor(config.redisUrl);
   // and the API's counts per route and per day (S-15b)
   await keepApiStats(config.redisUrl);
+  // and which phone app each login session has (R-07b)
+  await keepAppBuilds(config.redisUrl);
   // the landing pages' rate limits, shared by every copy of the server (S-04a)
   await keepRateLimits(config.redisUrl);
   // ZR's speed limits, one budget for both processes, and the red alerts when the worker is silent (S-11e1; one process:

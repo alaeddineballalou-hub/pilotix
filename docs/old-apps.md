@@ -48,9 +48,24 @@ Each part is its own ledger row, built before the first store release.
 
 | Row | What | How |
 |---|---|---|
-| **R-07b** | Who is still on an old app, as a number | The page asks `AppUpdate.info` once and sends the build in the header `X-Pilotix-App` with its calls (0: an app without the updater; no header until the app has answered, or a slow phone would look old to R-07d). No change in `mobile/`: the apps already on phones are counted too. The server counts login sessions, not requests: one mark per session and day, kept 30 days, the build only (a phone signed in to two accounts counts twice). The Doctor shows « App Android: build 86 · 12 sessions, build 57 · 1 session ». The header is only information: it gives no right, and a wrong one is ignored |
+| **R-07b** ✅ | Who is still on an old app, as a number | Built 23 Dec 2026, see « The number » below |
 | **R-07c** | The app people really have, tried against each new server | A second run of the Android smoke test with the APK of the download page (public, its build read from `app-version.json`) instead of the one just built. Skipped when both are the same code. Read only: nothing is published |
 | **R-07d** | A minimum build the server accepts | Today only the page asks for the required update. The server would answer 426 to a shop call only when `appUpdateNeed(build, info)` says `required` (so never when the required build is newer than the newest app: an updated phone would stay locked out), and the page shows its « Nouvelle version de l'app » screen. Never refused: login, `/api/app`, the notification answer, a call without the header (a browser), or anyone while the download page has no newer app with the fixed key. Needs R-07b's numbers first, so nobody is locked out by surprise |
+
+## The number (R-07b)
+
+Control room › Doctor › « App Android : versions utilisées »: for each build, how many login sessions used it in the last
+7 and 30 days, and the last day one was seen.
+
+- The page asks `AppUpdate.info` once (`apps/web/src/lib/appBuild.ts`) and sends the build in the header
+  `X-Pilotix-App` with its calls: 0 when the app says it has no updater. Until the app has answered, no header: a slow
+  phone must not look old to R-07d. No change in `mobile/`: the apps already on phones are counted too.
+- The server (`apps/server/src/appbuilds.ts`) keeps one mark per login session and day, 30 days, in Redis: the build only,
+  under a fingerprint of the session. A session counts under the last build it was seen with.
+- It counts logins, not phones: a phone signed in to two accounts counts twice, and so does a change of boutique (each
+  makes a new login; the one left behind drops out of « 7 jours » after a week).
+- The header is only information: it gives no right, and a wrong one is ignored.
+- An app that never answers at all is not in the table: « nobody on build 57 » means nobody **seen**.
 
 R-07d protects from an app too old to work, not from an attacker: anybody can write a header. Proving that a call comes
 from the real app is Google Play Integrity's work (P1-07).

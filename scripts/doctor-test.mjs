@@ -524,6 +524,25 @@ const agent = (await req('/auth/login', { email: 'samira@demo.pilotix.dz', passw
 r = await req('/rpc/stats.doctor', {}, agent);
 check(r.status === 201 && r.data.scope?.mine === true && r.data.items.every((i) => ['confirmation', 'team'].includes(i.area)), 'a confirmation agent gets only their own work', r.data);
 
+// ---------------------------------------------------------------- R-07b: the phone apps in use
+step('control room Doctor: how many logins are on each phone app');
+{
+  // two builds nobody has, new at each run (the marks stay in Redis 30 days)
+  const build = 100_000 + (Date.now() % 899_998);
+  const say = (b, token) => req('/rpc/me.get', {}, token, { 'X-Pilotix-App': String(b) });
+  const seen = async (b) => (await req('/platform/doctor', {}, OWN)).data.apps?.find((a) => a.build === b);
+  await say(build, SHOP_ADMIN);
+  await say(build, SHOP_ADMIN);
+  await say(build, agent);
+  await say(build, 'not-a-token');
+  let a = await seen(build);
+  check(a?.week === 2 && a?.month === 2, 'two logins, however many requests; a refused token is not counted', a);
+  check((await say('86, 57', agent)).status === 201 && (await seen(build))?.week === 2, 'a wrong header: ignored, the request answered');
+  await say(build + 1, agent);
+  a = [(await seen(build))?.week, (await seen(build + 1))?.week];
+  check(a[0] === 1 && a[1] === 1, 'an app updated: its login moves to the new build', a);
+}
+
 // ---------------------------------------------------------------- 5. the sentences
 step('every sentence exists in French, English and Arabic');
 const SHOP_IDS = ['stockOut', 'stockSoon', 'notCalled', 'lateCallbacks', 'confRate', 'confRateDrop', 'fakeOrders', 'weakAgents', 'meVsTeam', 'notShipped', 'stuckParcels', 'openAlerts', 'returns', 'returnsUp', 'badWilayas', 'ordersDrop', 'ordersOk', 'adIssues', 'cashLate', 'payNoPlan', 'payNotReceived'];

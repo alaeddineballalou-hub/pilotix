@@ -1,6 +1,6 @@
 // Control room › Doctor: the health of the Pilotix server — machine, database, background jobs, errors in the code,
 // shops that went silent, settings. Looks again every 15 seconds and when you come back to the page (no button). In the preview (no server) it shows an example.
-import type { DbWeek, DoctorCut, DoctorBreaker, DoctorFailedJob, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
+import type { DbWeek, DoctorAppBuild, DoctorCut, DoctorBreaker, DoctorFailedJob, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
 import { doctorScore, doctorSort, errorForClaude, roadTone } from '@pilotix/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -93,6 +93,7 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
       </div>
       <DoctorList items={r.items} onAction={busy ? undefined : (id, kind) => act(id, kind)} />
       {r.cuts && <Cuts cuts={r.cuts} />}
+      {r.apps && <Apps apps={r.apps} />}
       <Card
         title={t('doctor.robot.title')}
         badge={
@@ -541,6 +542,41 @@ function Cuts({ cuts }: { cuts: DoctorCut[] }) {
   );
 }
 
+/** Control room › Doctor › App Android: how many logins are on each version of the phone app (R-07b, server appbuilds.ts). */
+function Apps({ apps }: { apps: DoctorAppBuild[] }) {
+  const { t } = useTranslation();
+  return (
+    <Card title={t('doctor.apps.title')} help={t('doctor.apps.help')}>
+      {apps.length ? (
+        <table className="dr-jobs">
+          <thead>
+            <tr>
+              <th>{t('doctor.apps.build')}</th>
+              <th>{t('doctor.apps.week')}</th>
+              <th>{t('doctor.apps.month')}</th>
+              <th>{t('doctor.apps.last')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {apps.map((a) => (
+              <tr key={a.build}>
+                <td>
+                  <b>{a.build ? t('doctor.apps.n', { build: a.build }) : t('doctor.apps.old')}</b>
+                </td>
+                <td>{n(a.week)}</td>
+                <td>{n(a.month)}</td>
+                <td className="ltr">{a.lastDay.split('-').reverse().join('/')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted">{t('doctor.apps.none')}</p>
+      )}
+    </Card>
+  );
+}
+
 function CutRow({ c }: { c: DoctorCut }) {
   const { t } = useTranslation();
   const isp = c.isp ?? t('doctor.cuts.ispUnknown');
@@ -712,6 +748,11 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
     },
     muted,
     cuts: demoCuts(now),
+    apps: [
+      { build: 86, week: 12, month: 14, lastDay: new Date(now).toISOString().slice(0, 10) },
+      { build: 57, week: 1, month: 2, lastDay: new Date(now - 2 * 86_400_000).toISOString().slice(0, 10) },
+      { build: 0, week: 0, month: 1, lastDay: new Date(now - 12 * 86_400_000).toISOString().slice(0, 10) },
+    ],
     errors: [
       { at: ago(3), level: 'error', source: 'Courier sync', shop: 'boutique-amine', message: 'ZR: 401 Unauthorized (token expired)', count: 28 },
       { at: ago(17), level: 'error', source: 'API', shop: null, message: 'TypeError: Cannot read properties of undefined (reading "wilaya")\n    at orderForm (orders.js:412:18)', count: 9 },

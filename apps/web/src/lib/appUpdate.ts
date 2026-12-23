@@ -6,6 +6,7 @@
 // (The website itself needs none of this: it moves to each new version by itself, lib/freshness.)
 import { AppInfo, appUpdateNeed, LatestApp } from '@pilotix/shared';
 import { atLocalMidnight } from './midnight';
+import { learnAppBuild } from './appBuild';
 import { appBridgeKnown, appBridgeReady } from './appBridge';
 import i18n from './i18n';
 import { appInfo } from './backend';
@@ -140,6 +141,8 @@ export async function allowAppInstalls() {
 
 export function startAppUpdates() {
   if (!inApp()) return;
+  // its build, for the header of this page's calls
+  void learnAppBuild(() => native('info'));
   atLocalMidnight(() => void check());
   setTimeout(() => void check(), 8000);
   // back on screen after a while, and every few hours: a newer app, or one made obligatoire meanwhile

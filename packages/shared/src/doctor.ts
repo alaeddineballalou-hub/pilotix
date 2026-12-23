@@ -394,6 +394,20 @@ export interface ServerDoctorReport {
   cuts?: DoctorCut[];
   /** every API request's time and result per day, Algiers time, today first (the last 7 days; server apistats.ts) */
   api?: DoctorApiDay[];
+  /** R-07b: the phone apps in use, the newest build first (server appbuilds.ts) */
+  apps?: DoctorAppBuild[];
+}
+
+/** One build of the phone app: how many login sessions use it (each counted under the last build it was seen with). */
+export interface DoctorAppBuild {
+  /** 0: an app made before it could say its build */
+  build: number;
+  /** sessions seen in the last 7 days */
+  week: number;
+  /** and in the last 30 days */
+  month: number;
+  /** the last day one was seen (YYYY-MM-DD, Algiers) */
+  lastDay: string;
 }
 
 /** One day of API requests (no customer data: routes are patterns). */

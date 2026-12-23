@@ -17,6 +17,7 @@ import { maskPersonal, onBreaker, readBill, reconcileItem, type BreakerEvent, ty
 import { config } from './config';
 import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
+import { appBuildReport } from './appbuilds';
 import { apiDayOf, apiDays, currentRequestId, currentRequestWho } from './apistats';
 import { newerWatch, readSamples, robotReport, type Sample as WatchSample, watchCopy, watchFrom, watchItems, watchState } from './watchers';
 import { listCuts } from './cuts';
@@ -1615,5 +1616,7 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
     cuts: await listCuts(core).catch(() => []),
     // every API request's time and result, per day (S-15b): today first, the last 7 days
     api: await apiDays(7).catch(() => []),
+    // how many login sessions are on each phone app (R-07b)
+    apps: await appBuildReport().catch(() => []),
   };
 }
