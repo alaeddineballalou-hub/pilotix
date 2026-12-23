@@ -55,6 +55,8 @@ finish() {
   # a red while it is dying: give it a few seconds to be dead, so that a crash is never taken for a red of the app (P3-07b)
   if [ "$code" != 0 ]; then for i in $(seq 1 10); do kill -0 "$EMU" 2>/dev/null || break; sleep 1; done; fi
   if [ "$code" != 0 ] && ! kill -0 "$EMU" 2>/dev/null; then echo "the emulator is dead"; tail -5 "$LOG"; code=$CRASHED; fi
+  # the phone's own log, kept with the run's files: why the app did not answer
+  if [ "$code" != 0 ]; then timeout 30 adb logcat -d > "$OUT_DIR/logcat.txt" 2>/dev/null || true; fi
   adb emu kill >/dev/null 2>&1 || true
   rm -rf "$T"
   exit "$code"
