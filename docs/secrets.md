@@ -192,7 +192,7 @@ owner's GitHub account is the real key. Two-step login on it, and no unknown col
 
 While `ANDROID_TEST_KEYSTORE_BASE64` is empty, the phone app's signing key is **made from this key** by a public script
 (`mobile/scripts/app-key.mjs`): a new deploy key = a new app key. And `mobile.yml` publishes only an app signed with **today's**
-key (its certificate is written in the step « The app's key », then the new app must install over the published one).
+key (its certificate is `APP_CERT`, at the top of that file; then the new app must install over the published one).
 
 - **Planned change** (nothing leaked): « Today's app key saved on its own » first, then the steps below. No
   phone is touched. Without it, the site's deploys work but no new phone app can be published any more.
@@ -241,7 +241,8 @@ key over the one on a phone, so **every phone removes the old app and installs t
 2. The new certificate: Actions › « Pilotix app » › Run workflow, on **a branch that is not `main`**. Its log says « app key: made
    from DEPLOY_SSH_KEY », then « the app is signed by the certificate … ». It must **not** be the one in `mobile.yml`
    (`APP_CERT`): the same = still the leaked key, go back to 1.
-3. The version published today: `"build"` in
+3. The live site must already know this way (R-11f): its live commit (Doctor) comes after the one that
+   brought `APP_KEY_AFTER` to `main`. An older site would offer the one-tap update to every phone. Then the version published today: `"build"` in
    <https://github.com/alaeddineballalou-hub/pilotix/releases/download/app-test/app-version.json>.
 4. On a branch, in `.github/workflows/mobile.yml`, two lines and nothing else: `APP_CERT` = the certificate of 2, `APP_KEY_AFTER` =
    the version of 3.
@@ -249,10 +250,12 @@ key over the one on a phone, so **every phone removes the old app and installs t
    PLAY_INTEGRITY_CERTS ») added after a comma, then the server restarted. The old one is taken out once the phones have moved.
 6. **The owner's yes**, then that change on `main`: the push **runs « Pilotix app » and publishes to the phones by itself**. The test
    « install over the published app » is left out that once: only while the published version is exactly `APP_KEY_AFTER`. Another app
-   published in between stops it and says which number to write. From the next app on, the test runs again.
+   published in between stops it and says which number to write. From the next app on, the test
+   runs again. Both lines then stay as they are: another number is refused.
 7. The phones: those on the old key see « Nouvelle app Pilotix à installer » (never the update in one tap, which Android would
    refuse). The team is told: send what is waiting, remove the old app, install the new one **only from Pilotix's own download
-   page**, log in again. Then control room › Réglages › App Android › « Rendre … obligatoire ».
+   page**, log in again. **Only once the team says it has sent what was waiting**: control room › Réglages › App Android ›
+   « Rendre … obligatoire » (it closes the old app's screens at once).
 
 A false app signed with the leaked key can still replace an **old** app: the danger ends on a phone when it has the new one.
 There is no way back to the leaked key.

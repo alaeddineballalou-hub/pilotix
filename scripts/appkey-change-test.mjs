@@ -35,6 +35,11 @@ const main = "github.ref == 'refs/heads/main'";
 assert.equal(published.if, main);
 assert.equal(installOver.if, `${main} && env.INSTALL_OVER != 'no'`, 'the install-over test runs unless the key has just changed');
 assert.equal(download.if, main);
+assert.match(installOver.run, /^adb install "\$RUNNER_TEMP\/previous\.apk"$/m, 'the published app is installed first');
+assert.match(installOver.run, /^adb install -r pilotix-test\.apk$/m, 'then the new one over it');
+assert.doesNotMatch(workflow, /continue-on-error/, 'a failed check must stop the build');
+const publishes = [...workflow.matchAll(/gh release create|action-gh-release|gh release upload/g)];
+assert.ok(publishes.length === 1 && download.run.includes('gh release create'), 'one step only publishes');
 const order = ["The app's key", "The published app's key", 'Verify in-place Android upgrade from the published APK', 'Put it on the download page'].map((n) => workflow.indexOf(`- name: ${n}\n`));
 assert.deepEqual(order, [...order].sort((a, b) => a - b), 'the checks come before the download page');
 
@@ -124,8 +129,14 @@ try {
 
   assert.ok(!build({ key: TODAY, after: 86, number: 90, page: change.page }).passed, 'the leaked key came back');
   assert.ok(!build({ key: OTHER, cert: NEW, after: 86, number: 90, page: change.page }).passed, 'a third key passed');
-  assert.ok(!build({ key: NEW, cert: NEW, after: 95, number: 90, page: change.page }).passed, 'phones with the right key told to install by hand');
-  ok('the old key, a third key, or a version number too high: refused');
+  ok('the old key back, or a third key: refused');
+
+  for (const after of [23, 85, 87, 88, 95]) {
+    const moved = build({ key: NEW, cert: NEW, after, number: 90, page: change.page });
+    assert.ok(!moved.passed && /write 86 back/.test(moved.out), `APP_KEY_AFTER ${after}: ${moved.out}`);
+  }
+  assert.ok(!build({ key: TODAY, after: 86, number: 87, page: v86 }).passed, 'the number alone changed');
+  ok('the version number moved later, or alone: refused, with the number to write back');
 
   assert.ok(!build({ key: NEW, cert: NEW, after: 86, number: 88, page: null }).passed, 'no published app to compare with');
   assert.ok(!build({ key: NEW, cert: NEW, after: 86, number: 88, page: { key: TODAY, card: '{}' } }).passed, 'a card without a version');

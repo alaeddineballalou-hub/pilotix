@@ -122,8 +122,11 @@ jobs:
             echo "::error::the published app's key or version could not be read"; exit 1
           fi
           if [ "$WAS" = "$APP_CERT" ]; then
-            if [ "$LAST" -le "$APP_KEY_AFTER" ]; then
-              echo "::error::APP_KEY_AFTER is $APP_KEY_AFTER, but version $LAST already has this key: its phones would be told to install by hand"; exit 1
+            # the number stays as published (cards before it existed: 23): lower, phones on the old key would be offered an
+            # update Android refuses; higher, phones with the right key would be told to install by hand
+            SAID=$(grep -oE '"keyAfter":[0-9]+' "$RUNNER_TEMP/previous.json" | cut -d: -f2)
+            if [ "$APP_KEY_AFTER" -ne "${SAID:-23}" ]; then
+              echo "::error::APP_KEY_AFTER is $APP_KEY_AFTER, but the key has not changed since version $LAST: write ${SAID:-23} back"; exit 1
             fi
             echo "INSTALL_OVER=yes" >> "$GITHUB_ENV"
           elif [ "$LAST" -eq "$APP_KEY_AFTER" ]; then
