@@ -87,6 +87,11 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   waits 2 s and its old lines show again until it is back; a Redis cut on the website hides the worker's job lines
   (« Redis » is red then). Tested with two processes in `scripts/split-test.mjs`. Live: `deploy/docker-compose.yml`
   › `server` and `worker` (S-11e2).
+- The small memory caches (S-03b, `cacheclear.ts`, whatever the role): a change made in one process (`CoreService.invalidate`,
+  `sessionsChanged`, `revoke`, `forgetRights`) is told on Redis `pilotix:cacheclear` (what to forget, never the data) and
+  every other copy, the worker too, reads it again at once: sessions, rights, shops, settings, the control room's staff,
+  ended tokens. Redis away: each cache ends by itself after its seconds (`CACHE_MS`). The team boards stay up to 20 s late
+  on purpose. New code that changes one of these calls these methods, never `authEpoch++`. `scripts/cacheclear-test.mjs`.
 - The two boxes (S-11e2): `worker` has the server's image and settings and no port; it waits for `/api/health` (the
   database steps are the server's, `workerwait.ts`). An update stops it first; « Worker: OK / OFF / NOT STARTED » in the
   update's log. Back to one box without an update: `SERVER_ROLE=all` in `deploy/.env`, then `docker compose … up -d server

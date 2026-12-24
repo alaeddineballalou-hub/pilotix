@@ -207,6 +207,8 @@ export class AuthGuard implements CanActivate {
     if (await this.core.isRevoked((c as { jti?: string }).jti)) throw new UnauthorizedException('Session terminée, reconnectez-vous');
     const id = Number(c.sub);
     const tv = Number(c.tv ?? 0);
+    // taken before anything is read: a change saved meanwhile (here or in another copy) makes this session old at once
+    const ep = this.core.authEpoch;
     const ref = c.shop ? await this.core.shop({ id: Number(c.shop) }) : await this.core.primary();
     if (!ref || ref.shop.status === 'archived' || ref.shop.status === 'deleted') throw new UnauthorizedException(CLOSED);
     const key = `${ref.shop.id}:${id}`;
@@ -231,7 +233,7 @@ export class AuthGuard implements CanActivate {
     const cur = await tokenVersion(ref.db, id);
     const s = await this.core.withShop(core.makeSession(p), ref, false);
     if (this.cache.size > 20_000) this.cache.clear();
-    this.cache.set(key, { s, at: Date.now(), tv: cur, ep: this.core.authEpoch });
+    this.cache.set(key, { s, at: Date.now(), tv: cur, ep });
     if (tv !== cur) throw new UnauthorizedException('Mot de passe changé : reconnectez-vous');
     await tooManyActions(countKey(ref, key, req));
     Object.assign(req, { session: s, shop: ref });
@@ -943,7 +945,7 @@ class ApiController {
   async twoStepConfirm(@Body() body: any, @Req() req: ShopRequest) {
     const acc = await this.twoStepAccount(req);
     const out = await this.twoStepTry(acc, req.shop.shop.id, () => core.twoStepConfirm(this.core.t, acc.id, String(body?.code ?? '').slice(0, 20)));
-    this.core.authEpoch++;
+    this.core.sessionsChanged();
     this.twoStepNews(acc, 'on', req.shop.shop.id);
     return { ...out, token: await this.signShop(req.shop, req.session.profile.id) };
   }
@@ -996,7 +998,7 @@ class ApiController {
       throw new core.AppError('forbidden', 'Cette personne utilise Pilotix dans une autre boutique : elle seule change sa connexion (Mon profil).');
     const acc = await core.accountByEmail(this.core.t, p.email);
     if (!acc || !(await core.twoStepReset(this.core.t, acc.id))) throw new core.AppError('bad_request', 'La connexion en deux étapes n’est pas active pour cette personne');
-    this.core.authEpoch++;
+    this.core.sessionsChanged();
     clearLogin(`twostep-acc:${acc.id}`);
     this.twoStepNews(acc, 'reset', req.shop.shop.id, req.session.profile.name);
     return { ok: true };
@@ -1409,7 +1411,7 @@ class ApiController {
       failedLogin(ipKey);
       throw e;
     }
-    this.core.authEpoch++;
+    this.core.sessionsChanged();
     if (changed) this.noticePassword(changed, 'link');
     return { ok: true };
   }
@@ -1750,7 +1752,7 @@ class ApiController {
     }
     // a confirmation agency's space: the seller chosen at the top of the page (one store, or all of them)
     let out: any = await this.core.call(req.shop, name, req.session, body ?? {}, sellerOf(req.headers?.['x-seller']));
-    if (AUTH_CHANGES.has(name)) this.core.authEpoch++;
+    if (AUTH_CHANGES.has(name)) this.core.sessionsChanged();
     if (!req.shop.shop.demo) out = await this.afterTeam(name, body as any, out, req);
     // shop #1's name in its links (« Lien des pages », else made from the shop's name) is its name on the platform too
     if (req.shop.shop.primary && STORE_NAMING.has(name)) {
@@ -1806,7 +1808,7 @@ class ApiController {
     if (name === 'archive.set' && body?.kind === 'users' && body?.archived === true && ownerId !== null && ids.includes(ownerId)) throw new core.AppError('forbidden', 'Le compte du propriétaire ne s’archive pas');
     const out: any = await this.core.call(req.shop, name, req.session, body ?? {});
     // archived or deleted accounts: their sessions end now
-    if (name !== 'archive.list' && body?.kind === 'users') this.core.authEpoch++;
+    if (name !== 'archive.list' && body?.kind === 'users') this.core.sessionsChanged();
     if (name === 'archive.list' && body?.kind === 'users' && ownerId !== null && Array.isArray(out))
       return out.map((r: core.ArchiveRow) => (r.id === ownerId && !r.archivedAt ? { ...r, blocked: 'owner' } : r));
     return out;

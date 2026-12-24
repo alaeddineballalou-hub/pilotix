@@ -1,6 +1,7 @@
 import { Injectable, Logger, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import IORedis from 'ioredis';
 import type { LiveEvent, ProcessRole } from '@pilotix/core';
+import { CacheClearLink } from './cacheclear';
 import { config } from './config';
 import { CoreService } from './core.service';
 import { DOCTOR_CMD_CHANNEL, resolveFromPeer } from './doctor';
@@ -107,5 +108,6 @@ export class LiveRelay implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-@Module({ providers: [LiveRelay] })
+// CacheClearLink (S-03b): a cache cleared in one copy is cleared in the others, whatever the role
+@Module({ providers: [LiveRelay, CacheClearLink] })
 export class LiveRelayModule {}

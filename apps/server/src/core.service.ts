@@ -6,6 +6,7 @@ import { promises as dnsp, lookup as dnsLookup } from 'node:dns';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import { Pool, PoolClient } from 'pg';
+import type { CacheClear } from './cacheclear';
 import { config } from './config';
 import { reachDomain } from './domainEcho';
 import { mediaHooks, spyVideoHooks } from './media';
@@ -479,7 +480,8 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Raised when sessions must be read again at once (a password changed, an account switched off, an agency's agents
-   * opened or closed, a change in the control room): the login guard keeps sessions 30 s otherwise.
+   * opened or closed, a change in the control room): the login guard keeps sessions 30 s otherwise. Raised through
+   * sessionsChanged() or invalidate(), so that the server's other copies do the same.
    */
   authEpoch = 0;
 
@@ -514,14 +516,36 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
   async revoke(jti: string, exp: Date) {
     await core.revokeToken(this.t, jti, exp);
     this.revoked.set(jti, exp.getTime());
+    this.tellCopies?.({ k: 'revoked', jti, exp: exp.getTime() });
   }
+
+  /** S-03b: each clear made here is told to the server's other copies and the worker (cacheclear.ts); null: no Redis. */
+  tellCopies: ((c: CacheClear) => void) | null = null;
 
   /** Forget what is kept (after a change in the control room: seen at once, sessions included). */
   invalidate() {
+    this.clearKept();
+    this.tellCopies?.({ k: 'all' });
+  }
+  private clearKept() {
     this.cache.clear();
     this.settingsCache = null;
     this.sys.clear();
     this.authEpoch++;
+  }
+
+  /** The sessions kept are read again at once, here and in the other copies (call it once the change is saved). */
+  sessionsChanged() {
+    this.authEpoch++;
+    this.tellCopies?.({ k: 'sessions' });
+  }
+
+  /** A clear made in another copy, done here too — never told again (no loop). */
+  clearFromCopy(c: CacheClear) {
+    if (c.k === 'all') this.clearKept();
+    else if (c.k === 'sessions') this.authEpoch++;
+    else if (c.k === 'revoked') this.revoked.set(c.jti, c.exp);
+    else core.forgetAllRights();
   }
 
   /** A shop by id, address (slug) or the owner's own shop; kept 15 s. */

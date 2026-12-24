@@ -41,13 +41,21 @@ import { getPrefs } from './prefs';
 export const rightsApply = (ctx: Pick<Ctx, 'shop'>) => !ctx.shop?.kind || ctx.shop.kind === 'store';
 
 const KEY = 'roleRights';
-const cache = new WeakMap<Db, { at: number; v: Promise<RoleRights> }>();
+let cache = new WeakMap<Db, { at: number; v: Promise<RoleRights> }>();
 
 /** each change of a boutique's rights here: what was worked out for a person before it is read again */
 let generation = 0;
 /** Forget what is kept of a boutique's rights (after a change). */
 export const forgetRights = (db: Db) => {
   cache.delete(db);
+  generation++;
+  rightsNews.changed?.();
+};
+/** Told of each change made here, after it is saved (S-03b: the server passes it to its other copies, cacheclear.ts). */
+export const rightsNews: { changed: (() => void) | null } = { changed: null };
+/** Another copy of the server changed a boutique's rights: every boutique's are read again here (never told further). */
+export const forgetAllRights = () => {
+  cache = new WeakMap();
   generation++;
 };
 

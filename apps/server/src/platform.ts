@@ -40,8 +40,9 @@ interface StaffClaims {
   typ: 'staff';
 }
 
-/** The staff sessions looked up in the last 30 seconds (id → its token version and who). */
-const staffCache = new Map<number, { at: number; tv: number; staff: StaffSession }>();
+/** The staff sessions looked up in the last 30 seconds (id → its token version and who); read again after any change in
+ * the control room, in every copy of the server (CoreService.authEpoch, S-03b). */
+const staffCache = new Map<number, { at: number; tv: number; ep: number; staff: StaffSession }>();
 
 @Injectable()
 export class PlatformGuard implements CanActivate {
@@ -64,8 +65,9 @@ export class PlatformGuard implements CanActivate {
       throw new UnauthorizedException('Session expirée, reconnectez-vous');
     }
     if (c.typ !== 'staff' || !c.st) throw new UnauthorizedException('Session expirée, reconnectez-vous');
+    const ep = this.core.authEpoch;
     const hit = staffCache.get(Number(c.st));
-    const fresh = !!hit && Date.now() - hit.at < core.CACHE_MS.sessions && hit.tv === c.tv;
+    const fresh = !!hit && Date.now() - hit.at < core.CACHE_MS.sessions && hit.tv === c.tv && hit.ep === ep;
     core.noteCache('sessions', fresh);
     if (hit && fresh) {
       req.staff = hit.staff;
@@ -73,7 +75,7 @@ export class PlatformGuard implements CanActivate {
     }
     const staff = await core.staffById(this.core.t, Number(c.st), Number(c.tv));
     if (!staff) throw new UnauthorizedException('Compte désactivé ou mot de passe changé : reconnectez-vous');
-    staffCache.set(Number(c.st), { at: Date.now(), tv: Number(c.tv), staff });
+    staffCache.set(Number(c.st), { at: Date.now(), tv: Number(c.tv), ep, staff });
     req.staff = staff;
     return true;
   }
@@ -247,11 +249,8 @@ export class PlatformController {
     }
     // the wrong codes typed before the reset count no more (api.ts › twoStepTry)
     if (name === 'p.shops.twoStepReset') clearLogin(`twostep-acc:${out.accountId}`);
-    if (name === 'p.staff.totpReset') {
-      clearLogin(`p-totp-st:${out.id}`);
-      // a lost phone may hold an open session: it ends now, not in 30 seconds
-      staffCache.delete(out.id);
-    }
+    // (a lost phone may hold an open session: invalidate() above ends it now, not in 30 seconds)
+    if (name === 'p.staff.totpReset') clearLogin(`p-totp-st:${out.id}`);
     // a new password logs out the other sessions: this one gets a fresh token
     if (name === 'p.me.password') {
       const r = (await this.core.t.platform.query('SELECT token_version FROM platform.staff WHERE id = $1', [req.staff.id]))[0];

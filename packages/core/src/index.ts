@@ -41,7 +41,7 @@ export { login, hashPassword, profileById } from './modules/users';
 export { reactivateByCode, reactivateCancelledOrder, REORDER_CODE_RE } from './modules/orders';
 export { storeOrderOnce, type StoreOrderAnswer } from './modules/storeorders';
 export { reorderPageHtml } from './modules/noanswer';
-export { boutiqueRights, forgetRights, rightsApply, sessionWithRights } from './modules/rights';
+export { boutiqueRights, forgetAllRights, forgetRights, rightsApply, rightsNews, sessionWithRights } from './modules/rights';
 export type { ArchiveBlock, ArchiveKind, ArchiveRow, UseKind } from './modules/archive';
 export { createPasswordReset, resetPassword, RESET_MINUTES, RESETS_PER_MONTH } from './passwordReset';
 export type { PasswordResetLink, PasswordResetMail } from './passwordReset';
