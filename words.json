@@ -1028,12 +1028,28 @@
    "words": "Photos and videos: kept up to a year; a missing one is no longer kept as missing"
   },
   "S-02b": {
-   "hash": "dbbf9531a232",
-   "words": "Count how often Cloudflare serves files itself; a rule for you to add only if it helps"
+   "hash": "947980a91332",
+   "words": "How often Cloudflare serves files itself; a rule for you only if it helps (in 2 steps)"
+  },
+  "S-02b1": {
+   "hash": "415ba653662b",
+   "words": "A night check, read only, counts how often Cloudflare sends files without the server"
+  },
+  "S-02b2": {
+   "hash": "9576048ea399",
+   "words": "The night check's numbers written down; if Cloudflare blocked it, you get a question"
   },
   "S-02c": {
    "hash": "e51cf65158ac",
    "words": "How fast a landing page opens on a small phone on weak 4G: goal under 2.5 seconds"
+  },
+  "S-02d": {
+   "hash": "f81182c9a4be",
+   "words": "Landing pages on slow 3G: the main photo comes first, the other pictures wait for it"
+  },
+  "S-02e": {
+   "hash": "8e3c7112df7a",
+   "words": "Very heavy landing page photos get a lighter copy, so they open faster; others unchanged"
   }
  },
  "decisions": {
