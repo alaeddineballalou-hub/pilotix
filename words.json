@@ -1208,6 +1208,14 @@
   "D49": {
    "hash": "b1991d61c27b",
    "words": "Starting Phase 3 while the old stock and money mistakes (P2-09) wait. You chose A: Phase 3 starts now; P2-09, P2-09a and P2-09b are finished later, on the side."
+  },
+  "D50": {
+   "hash": "5b252c700257",
+   "words": "The report of the old stock and money mistakes (P2-09a): only the list, without the advice. You chose A: the advice is taken out, the second AI checks the list once, and each correction is decided with you later."
+  },
+  "D51": {
+   "hash": "55fd5c16eccd",
+   "words": "Starting the next tasks before Node 22 is on your PC (P3-04b). You chose A: they start now; P3-04 and P3-04b wait until you install it, when you want."
   }
  }
 }
