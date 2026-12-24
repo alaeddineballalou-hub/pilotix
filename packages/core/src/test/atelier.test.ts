@@ -79,6 +79,13 @@ test('the age in the guide’s words, in months, and how the ad writes it in Ara
     ['dès 3 ans, pour 2 enfants', { kind: 'from', min: 36, max: null }, 'ابتداءً من 3 سنوات'],
     ['12P : de 2 à 4 ans', { kind: 'range', min: 24, max: 48 }, 'من 2 إلى 4 سنوات'],
     ['0-12 mois, 70 x 40 cm', { kind: 'range', min: 0, max: 12 }, 'من الولادة إلى سنة'],
+    // a lone number is no age (the auditor's second look, 24 Dec 2026)
+    ['2-6 ans, vélo 14"', { kind: 'range', min: 24, max: 72 }, 'من 2 إلى 6 سنوات'],
+    ['من 3 إلى 8 سنوات، 2 ألوان', { kind: 'range', min: 36, max: 96 }, 'من 3 إلى 8 سنوات'],
+    ['12 à 36 mois; 3 positions', { kind: 'range', min: 12, max: 36 }, 'من 1 إلى 3 سنوات'],
+    ['3 ans+ , 2 piles AA', { kind: 'from', min: 36, max: null }, 'ابتداءً من 3 سنوات'],
+    ['3 en 1 : de 6 mois à 3 ans', { kind: 'range', min: 6, max: 36 }, 'من 6 أشهر إلى 3 سنوات'],
+    ['6 mois à 3 ans, poids max : 15', { kind: 'range', min: 6, max: 36 }, 'من 6 أشهر إلى 3 سنوات'],
   ];
   for (const [text, range, ar] of cases) {
     assert.deepEqual(readAge(text), range, text);
@@ -422,8 +429,8 @@ test('making a picture: the guide’s age only, one photo per colour; the previe
   // the videos nobody checked (a page closed): the server's job, every 15 minutes
   videoState = 'making';
   const w3 = await wallet();
-  const idea: any = await call('createur.atelierVideo', server, { productId: sp, shot: pic.shot, image: pic.image, idea: 'i3' });
-  assert.equal((await sdb.query(`SELECT idea FROM atelier_videos WHERE id = $1`, [idea.video]))[0].idea, 'i3', 'its idea kept, to show it again');
+  const idea: any = await call('createur.atelierVideo', server, { productId: sp, shot: pic.shot, image: pic.image, idea: 'i3:' + vert });
+  assert.equal((await sdb.query(`SELECT idea FROM atelier_videos WHERE id = $1`, [idea.video]))[0].idea, `i3:${vert}`, 'its idea and its colour kept, to show it again');
   const lostV: any = await call('createur.atelierVideo', server, { productId: sp, shot: pic.shot, image: pic.image });
   const oldV: any = await call('createur.atelierVideo', server, { productId: sp, shot: pic.shot, image: pic.image });
   assert.equal(w3 - (await wallet()), 135);

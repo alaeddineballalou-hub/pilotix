@@ -77,7 +77,11 @@ function firstIdeas(vs: Variant[], whole: Age | null, many: boolean): Idea[] {
 const nearest = (age: Age | null, m: number | null) => (!age ? null : m == null ? age.picks[0] : age.choices.reduce((b, c) => (Math.abs(c - m) < Math.abs(b - m) ? c : b), age.choices[0]));
 
 export function Atelier({ product, shop }: { product: Product; shop: AtelierShop }) {
-  const q = useRpc('createur.atelier', { productId: product.id });
+  // never the kept answer: its list of videos still on their way must be fresh, or a paid video would not come back
+  // (the auditor, 24 Dec 2026)
+  const q = useRpc('createur.atelier', { productId: product.id }, { gcTime: 0, refetchOnMount: 'always' });
+  // only the first answer of this opening is waited for: a later refetch (the window focused again) never closes the
+  // page, whose pictures live in it
   if (q.isLoading || (q.data && q.data.product.id !== product.id)) return <Loading />;
   if (q.error || !q.data) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   return <Workshop at={q.data} shop={shop} />;
@@ -322,6 +326,8 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
     const jobs = [...vs.map((v, n) => ({ key: `s:${v.id}`, variant: v.id as Choice, q: siteAsk(v, n) })), ...ideas.map((i) => ({ key: `i:${i.key}`, variant: i.variant, q: ask(i.variant, 'ad', i.place, i.kid, i.age) }))];
     setPack({ done: 0, total: jobs.length });
     for (const [n, j] of jobs.entries()) {
+      // the page left (another product, another kind): the rest is not made, no credits spent for nothing
+      if (!alive.current) break;
       setBusy(j.key);
       // one that fails stops the rest (its reason is shown): no credits spent for nothing
       if (!(await makeOne(j.key, j.variant, j.q))) break;
@@ -375,7 +381,10 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
       return null;
     }
     try {
-      const r = await rpc('createur.atelierVideo', { productId: at.product.id, shot: m.shot, image: m.src.slice(m.src.indexOf(',') + 1), idea: key.slice(2) });
+      const i = ideas.find((x) => `i:${x.key}` === key);
+      // its idea and its colour, so a page opened again shows it with the same words
+      const idea = `${key.slice(2)}:${i && i.variant !== ALL ? i.variant : 0}`;
+      const r = await rpc('createur.atelierVideo', { productId: at.product.id, shot: m.shot, image: m.src.slice(m.src.indexOf(',') + 1), idea });
       return r.demo ? null : r.video;
     } catch (e) {
       toast(errText(e), 'bad');
@@ -412,12 +421,25 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
     if (alive.current) toast(t(K + 'videoLong'), 'bad');
     return false;
   };
-  // the videos asked before (the page closed, another product opened): asked for again, each on its idea
+  // the videos asked before (the page closed, another product opened): asked for again, each on its idea and its
+  // colour (« i1:<variant> »; 0: all of them)
   useEffect(() => {
     if (!at.server) return;
-    const todo = at.videos.filter((v) => v.idea && ideas.some((i) => i.key === v.idea));
+    const todo = at.videos
+      .map((v) => {
+        const [idea, vid] = String(v.idea ?? '').split(':');
+        return { id: v.id, idea, variant: Number(vid) || 0, since: new Date(v.madeAt).getTime() || Date.now() };
+      })
+      .filter((v) => ideas.some((i) => i.key === v.idea));
     if (!todo.length) return;
-    setVwork((w) => ({ ...w, ...Object.fromEntries(todo.map((v) => [`i:${v.idea}`, new Date(v.madeAt).getTime() || Date.now()])) }));
+    setIdeas((old) =>
+      old.map((i) => {
+        const v = todo.find((x) => x.idea === i.key);
+        const back: Choice | null = !v ? null : v.variant === 0 ? (many ? ALL : null) : vs.some((x) => x.id === v.variant) ? v.variant : null;
+        return back == null || back === i.variant ? i : { ...i, variant: back, kid: back === ALL ? 'group' : i.kid === 'group' ? 'girl' : i.kid, age: nearest(ageOf(back), i.age) };
+      }),
+    );
+    setVwork((w) => ({ ...w, ...Object.fromEntries(todo.map((v) => [`i:${v.idea}`, v.since])) }));
     for (const v of todo) void waitVideo(`i:${v.idea}`, v.id).finally(() => working0(`i:${v.idea}`));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -446,6 +468,8 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
     setVwork((w) => ({ ...w, ...Object.fromEntries(todo.map((i) => [`i:${i.key}`, since])) }));
     const started: [string, number][] = [];
     for (const i of todo) {
+      // the page left: no more videos asked (those asked wait on the server, found again on the next opening)
+      if (!alive.current) break;
       const id = await startVideo(`i:${i.key}`);
       if (!id) break;
       started.push([`i:${i.key}`, id]);

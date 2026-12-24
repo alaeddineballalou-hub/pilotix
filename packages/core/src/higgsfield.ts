@@ -174,7 +174,8 @@ export async function higgsfieldImage(key: HiggsKey | null, a: HiggsImageArgs, o
   const auth = { Authorization: `Key ${key.id}:${key.secret}` };
   const until = Date.now() + (opt.maxMs ?? IMAGE_MS);
   let asked: string | null = null;
-  // a request that ended badly (or late) is asked no more and deleted there: it shows the product and a child
+  // a request that ended badly (or late) is asked no more and deleted there: it shows the product and a child (a request
+  // still queued or running cannot be deleted, Higgsfield answers 409: it then goes by itself after its retention days)
   const end = async (r: HiggsFail): Promise<HiggsFail> => {
     if (asked) await forget(f, auth, asked);
     return r;

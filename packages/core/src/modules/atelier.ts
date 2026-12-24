@@ -49,6 +49,8 @@ const TOKEN = new RegExp(
   'giu',
 );
 const FROM = /dès|des\s|à partir|a partir|from|starting|ابتداء|إبتداء|بداية من|منذ|من/gi;
+/** the words that join two numbers of one range (« 1 à 5 », « 0-6 », « 2 ou 3 », « من 3 إلى 8 »), and nothing else */
+const RANGE_WORD = /^\s*(?:-|–|—|\/|~|à|a|au|et|ou|to|or|and|till|through|إلى|الى|و|أو|او)\s*$/i;
 const UPTO = /jusqu|up to|until|max|moins de|less than|حتى|غاية|لغاية|إلى|الى|أقل من/gi;
 /** the most an age can say here: 18 years */
 const AGE_MAX = 216;
@@ -64,20 +66,26 @@ export function readAge(text: string | null | undefined): AgeRange | null {
   const s = toLatin(String(text ?? '')).toLowerCase();
   if (!s.trim()) return null;
   // 'x': another unit (kg, cm, enfants…): not an age
-  const found: { at: number; n: number | null; unit: 'm' | 'y' | 'x' | null }[] = [];
+  const found: { at: number; end: number; n: number | null; unit: 'm' | 'y' | 'x' | null }[] = [];
   for (const m of s.matchAll(TOKEN)) {
     const at = m.index ?? 0;
-    if (m[1]) found.push({ at, n: Number(m[1].replace(',', '.')), unit: m[2] ? 'm' : m[3] ? 'y' : m[4] ? 'x' : null });
-    else if (m[5]) found.push({ at, n: 2, unit: 'y' });
-    else if (m[6]) found.push({ at, n: 2, unit: 'm' });
-    else if (m[7]) found.push({ at, n: 0, unit: 'm' });
-    else if (m[8]) found.push({ at, n: 1, unit: 'y' });
-    else if (m[9]) found.push({ at, n: 1, unit: 'm' });
+    const end = at + m[0].length;
+    if (m[1]) found.push({ at, end, n: Number(m[1].replace(',', '.')), unit: m[2] ? 'm' : m[3] ? 'y' : m[4] ? 'x' : null });
+    else if (m[5]) found.push({ at, end, n: 2, unit: 'y' });
+    else if (m[6]) found.push({ at, end, n: 2, unit: 'm' });
+    else if (m[7]) found.push({ at, end, n: 0, unit: 'm' });
+    else if (m[8]) found.push({ at, end, n: 1, unit: 'y' });
+    else if (m[9]) found.push({ at, end, n: 1, unit: 'm' });
   }
-  // a number without its word takes the next one's (« 1 à 5 ans », « 3-6 kg »), else the one before
+  // a number without its word takes the unit of the number a range word joins it to (« 1 à 5 ans », « 3-6 kg »,
+  // « من 3 إلى 8 سنوات »); any other lone number is no age (« vélo 14" », « 2 ألوان », « 3 positions », « 3 en 1 »:
+  // the auditor, 24 Dec 2026)
+  const joined = (a: number, b: number) => RANGE_WORD.test(s.slice(a, b));
   const months: { at: number; v: number }[] = [];
   found.forEach((x, k) => {
-    const unit = x.unit ?? found.slice(k + 1).find((y) => y.unit)?.unit ?? [...found.slice(0, k)].reverse().find((y) => y.unit)?.unit ?? null;
+    const next = found[k + 1];
+    const prev = found[k - 1];
+    const unit = x.unit ?? (next?.unit && joined(x.end, next.at) ? next.unit : prev?.unit && joined(prev.end, x.at) ? prev.unit : null);
     if (x.n == null || !unit || unit === 'x') return;
     const v = Math.round(unit === 'y' ? x.n * 12 : x.n);
     if (v >= 0 && v <= AGE_MAX) months.push({ at: x.at, v });
@@ -578,8 +586,8 @@ export const atelierProcs = {
       productId: Id,
       shot: Id,
       image: z.string().min(100).max(Math.ceil((2_000_000 * 4) / 3) + 4),
-      /** the page's idea (« i0 »…«i9 »): where it shows the video again after a reload */
-      idea: z.string().regex(/^i\d{1,2}$/).optional(),
+      /** the page's idea and its colour (« i1:123 », 0: all of them): where it shows the video again after a reload */
+      idea: z.string().regex(/^i\d{1,2}(:\d{1,12})?$/).optional(),
     }),
     async (ctx, i) => {
       const { p } = await loadProduct(ctx, i.productId);
