@@ -176,7 +176,7 @@ test('no route lives outside the three controllers the exam reads', () => {
 /**
  * Where a server file (not a controller) could add a door around Nest's routes: any `.use(` / `.route(`, any
  * `.get('/…')`-like call on a path, `fastify.<method>(`, and the web server itself (`getHttpAdapter()` /
- * `getInstance()`) used anywhere but the known places of main.ts (its hooks, its content-type parsers, the 4 guards
+ * `getInstance()`) used anywhere but the known places of main.ts (its hooks, its content-type parsers, the 5 functions
  * that add only hooks). Fail closed: a new use of the web server is added here on purpose, in the same commit.
  */
 function rawRouteProblems(src: string): string[] {
@@ -192,7 +192,7 @@ function rawRouteProblems(src: string): string[] {
   if (/(?<![\w@/-])fastify\b(?!\s*\.\s*addHook\s*\(|\s*:)/.test(src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''))) out.push('fastify used for something else than addHook');
   // the web server's known uses, removed one by one; anything left is a new use
   const rest = src
-    .replace(/\b(watchRequests|guardTrap|guardRequests|guardPublicDoors)\(app\.getHttpAdapter\(\)\.getInstance\(\)(, [\w ,]+)?\)/g, '')
+    .replace(/\b(watchRequests|keepOnlyWhatIsSaid|guardTrap|guardRequests|guardPublicDoors)\(app\.getHttpAdapter\(\)\.getInstance\(\)(, [\w ,]+)?\)/g, '')
     .replace(/\bapp\s*\.getHttpAdapter\(\)\s*\.getInstance\(\)\s*\.(addHook|addContentTypeParser)\(/g, '');
   if (/getHttpAdapter|getInstance/.test(rest)) out.push('the web server (getHttpAdapter / getInstance) used in a new place');
   return out;
@@ -232,6 +232,7 @@ test('a route added around the controllers, in any of these shapes, is refused',
 const SERVER_HOOKS = [
   'apps/server/src/apistats.ts onRequest', // the request id and the time of each request (S-15b)
   'apps/server/src/apistats.ts onResponse',
+  'apps/server/src/keeprule.ts onSend', // an answer that says nothing about caching: no-store (S-02a); it never answers itself
   'apps/server/src/main.ts onRoute', // the body limits per door (EXAM_UPLOADS)
   'apps/server/src/main.ts preValidation', // a body too big to check: 413
   'apps/server/src/ratelimit.ts onRequest', // the public doors' rate limits (S-04c)

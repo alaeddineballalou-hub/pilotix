@@ -22,6 +22,7 @@ Cloudflare sits in front of `pilotix.online`, `go.pilotix.online` and the shops'
 | The app's files | `/assets/…` | a year, `immutable` | yes |
 | Icons, couriers' pictures | `/couriers/…`, `/favicon.ico` | an hour | yes |
 | Product and page photos | `/api/lp/hd`, `/pp`, `/img` | a year, `immutable` | yes |
+| A product photo the server could not make in HD yet (its small copy instead) | `/api/lp/hd` | 5 minutes | yes, 5 minutes |
 | Planned posts' photos and `.mp4` videos, Dellal's photos, AI Spy videos | `/api/lp/pic`, `/vid`, `/dp`, `/spyvid` | a year, `immutable` | yes |
 | Planned posts' `.mov` videos | `/api/lp/vid/….mov` | a year, `immutable` | **no** (its ending) |
 | A shop's tab icon, a wilaya's communes | `/api/lp/icon/<v>`, `/api/lp/geo/<n>` | a week, a month | **no** (no ending): the visitor's browser alone |
