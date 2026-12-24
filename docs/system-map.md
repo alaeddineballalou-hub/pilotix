@@ -92,6 +92,8 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   every other copy, the worker too, reads it again at once: sessions, rights, shops, settings, the control room's staff,
   ended tokens. Redis away: each cache ends by itself after its seconds (`CACHE_MS`). The team boards stay up to 20 s late
   on purpose. New code that changes one of these calls these methods, never `authEpoch++`. `scripts/cacheclear-test.mjs`.
+  Money, stock and order statuses are never answered from memory (S-03c): `core/test/nocache.test.ts` lists what the
+  server keeps between two calls, and fails on something new until its line is written there.
 - The two boxes (S-11e2): `worker` has the server's image and settings and no port; it waits for `/api/health` (the
   database steps are the server's, `workerwait.ts`). An update stops it first; « Worker: OK / OFF / NOT STARTED » in the
   update's log. Back to one box without an update: `SERVER_ROLE=all` in `deploy/.env`, then `docker compose … up -d server

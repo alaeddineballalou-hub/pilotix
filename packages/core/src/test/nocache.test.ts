@@ -1,13 +1,14 @@
 // S-03c (docs/ROADMAP.md idea 3): money, stock and order statuses are never answered from the server's memory. The one
 // exception is the team boards (`stats.board`), late on purpose for up to 20 s.
-//   1. With every cache on, as on the live server: a number changed straight in the database (as another copy of the
+//   1. With core's caches on, as on the live server: a number changed straight in the database (as another copy of the
 //      server would do it, so nothing here hears of it) is in the very next answer; and each of these screens asked
 //      twice asks the database twice.
-//   2. Everything the code keeps in memory between two calls is written below, read from the files. Something new fails
-//      until its line is added: a cache of Pilotix's own data goes in CACHE_MS (cachemeter.ts) and in CACHES, anything
-//      else in KEPT under what it holds. Money, stock and order statuses go in neither.
-// Not seen by 2: a cache made inside a function that keeps living, a single number or text kept, an answer kept in Redis
-// by a file that already talks to it, or saved in the database (the Pro marketers' numbers).
+//   2. What the code keeps in memory between two calls is written below, read from the files. Something new fails until
+//      its line is added: a cache of Pilotix's own data goes in CACHE_MS (cachemeter.ts) and in CACHES, anything else in
+//      KEPT under what it holds. Money, stock and order statuses go in neither. The files that talk to Redis: the same.
+// Not seen by 2: a cache inside a function that keeps living (a closure whose maker's name says neither cache nor memo),
+// a single number or text kept, a property put on the database object or on a function, an answer kept in Redis by a file
+// that already talks to it, one saved in the database (the Pro marketers' numbers), a Cache-Control on an answer.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -135,24 +136,24 @@ const EXACT: [string, unknown?][] = [
   ['stats.now'], ['stats.overview', range], ['stats.agents', range], ['stats.livreurs', range], ['stats.dashDepot', range], ['stats.dashSuivi', range], ['stats.dashLivreurs', range],
   ['confirmation.list', { sub: 'nouvelles' }], ['suivi.list', { tab: 'enlivraison' }], ['caisse.view', { caisse: 'main' }],
 ];
-/** The shop's own data; its settings and rights may come from their caches (CACHE_MS). */
-const DATA = /\b(orders|sales|order_events|order_items|stock|stock_moves|purchases|cash_handovers|cash_moves|complaints)\b/;
+/** The settings (and the rights, saved in them) may come from their caches (CACHE_MS); every other read counts. */
+const SETTINGS = /\b(FROM|INTO) settings\b|^SELECT id, roles, agency_id, can_manage_users, can_assign, can_affect FROM profiles$/i;
 const dataReads = async (name: string, input: unknown = {}, who = watched) => {
   asked = [];
   await call(name as any, who, input as any);
-  return asked.filter((s) => DATA.test(s)).length;
+  return asked.filter((s) => !SETTINGS.test(s));
 };
 
 test('every screen of money, stock and statuses asked again asks the database again', async () => {
   for (const [name, input] of EXACT) {
     const first = await dataReads(name, input);
-    assert.ok(first > 0, `${name} reads the shop’s data`);
-    assert.equal(await dataReads(name, input), first, `${name}: the second answer came from memory`);
+    assert.ok(first.length > 0, `${name} reads the shop’s data`);
+    assert.deepEqual(await dataReads(name, input), first, `${name}: the second answer came from memory`);
   }
   // an agent's own day (Accueil): theirs only, an administrator has none
   const mine = await dataReads('stats.me', range, agent);
-  assert.ok(mine > 0, 'stats.me reads the shop’s data');
-  assert.equal(await dataReads('stats.me', range, agent), mine, 'stats.me: the second answer came from memory');
+  assert.ok(mine.length > 0, 'stats.me reads the shop’s data');
+  assert.deepEqual(await dataReads('stats.me', range, agent), mine, 'stats.me: the second answer came from memory');
 });
 
 test('the one exception: a team board stays up to 20 s late, then is right', async () => {
@@ -167,7 +168,7 @@ test('the one exception: a team board stays up to 20 s late, then is right', asy
   try {
     const was = await uncashed();
     await db.query('UPDATE orders SET total = total + 1000 WHERE id = $1', [o.id]);
-    assert.ok((await dataReads('stats.board', board)) === 0, 'answered from memory');
+    assert.ok(!(await dataReads('stats.board', board)).some((q) => /\b(orders|sales)\b/.test(q)), 'answered from memory');
     at = start + 19_999;
     assert.equal(await uncashed(), was, 'late on purpose');
     at = start + 20_000;
@@ -191,7 +192,7 @@ const CACHES: Record<string, keyof typeof CACHE_MS> = {
   'packages/core/src/modules/board.ts#boards': 'boards',
   'packages/core/src/modules/rights.ts#cache': 'rights',
 };
-/** What else stays in memory, by what it holds. Never an answer with money, stock or an order's status. */
+/** What else stays in memory, by what it holds. Never a shop screen's money, stock or order status (the data check's alarms count problems). */
 const KEPT: Record<string, string[]> = {
   'Counters and marks of the control room (Doctor, alarms, speeds, builds): how Pilotix runs, no shop’s numbers': [
     'apps/server/src/api.ts#submitTimes',
@@ -224,7 +225,6 @@ const KEPT: Record<string, string[]> = {
     'apps/server/src/trap.ts#lastLine',
     'apps/server/src/trap.ts#seen',
     'apps/server/src/watchers.ts#alertMemory',
-    'apps/server/src/watchers.ts#data',
     'apps/server/src/watchers.ts#outside',
     'apps/server/src/watchers.ts#robot',
     'apps/server/src/watchers.ts#robotFailedBefore',
@@ -240,7 +240,6 @@ const KEPT: Record<string, string[]> = {
     'apps/server/src/hookqueue.ts#running',
     'apps/server/src/hookqueue.ts#workers',
     'apps/server/src/integrity.ts#usedHere',
-    'apps/server/src/jobs.ts#newest',
     'apps/server/src/jobs.ts#running',
     'apps/server/src/limits.ts#asked',
     'apps/server/src/limits.ts#attempts',
@@ -301,16 +300,23 @@ const KEPT: Record<string, string[]> = {
     'packages/core/src/platform/appUpdate.ts#kept',
     'packages/core/src/spy-server.ts#robotsCache',
     'packages/shared/src/geo.ts#index',
+    'packages/shared/src/sha256.ts#K',
     'packages/shared/src/social.ts#byYear',
   ],
-  'One call only, or the browser preview': [
+  'The alarms of the control room’s data check (every 30 min): how many products under zero, wrong totals and double orders each store has, as a warning with its time; no shop screen reads it': [
+    'apps/server/src/watchers.ts#data',
+  ],
+  'A person’s rights, as long as their session is kept (CACHE_MS.sessions), forgotten when a right changes': [
+    'packages/core/src/modules/rights.ts#memo',
+  ],
+  'This call’s own work, or the browser preview': [
     'packages/core/src/db.ts#params',
     'packages/core/src/db.ts#parts',
     'packages/core/src/modules/pay.ts#SPACE',
-    'packages/core/src/modules/rights.ts#memo',
     'packages/core/src/modules/social.ts#demo',
   ],
-  'Counts late on purpose, no money, stock or status: the control room’s orders per store (1 min) and rows per store (30 min), the public page of the Pro marketers (1 min)': [
+  'Counts late on purpose, no money, stock or status: the control room’s orders per store (1 min) and rows per store (30 min), the public page of the Pro marketers (1 min), the time of a store’s newest order (10 min, to let a sleeping store’s jobs rest)': [
+    'apps/server/src/jobs.ts#newest',
     'packages/core/src/platform/procs.ts#usageCache',
     'packages/core/src/platform/dbsize.ts#kept',
     'apps/server/src/api.ts#prosCache',
@@ -324,7 +330,9 @@ const files = (dir: string): string[] =>
   readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (NOT_LIVE.has(e.name) ? [] : files(`${dir}/${e.name}`)) : e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [`${dir}/${e.name}`] : []));
 
 /** Types that hold no answer: a number, a text, a date, a function, a connection, a timer. */
-const PLAIN = /^(number|string|boolean|Date|null|undefined|IORedis|Promise<void>|Queue(<.*>)?|Worker(<.*>)?|Server|NodeJS\.Timeout|readonly number\[\]|Readonly(Set|Map)<.*>)$/;
+const PLAIN = /^(number|string|boolean|Date|null|undefined|IORedis|Promise<void>|Queue(<.*>)?|Worker(<.*>)?|Server|NodeJS\.Timeout|readonly number\[\])$/;
+/** Things made once that hold no answer. */
+const TOOLS = /^(RegExp|Date|Logger|Error|TextEncoder|TextDecoder|Intl\.\w+|AsyncLocalStorage(<.*>)?)$/;
 const bare = (e?: ts.Expression): ts.Expression | undefined => (e && (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e)) ? bare(e.expression) : e);
 
 /** The names a file keeps between two calls and that can hold an answer: its own variables and its classes' fields. */
@@ -336,16 +344,20 @@ function keeps(text: string): string[] {
   const look = (n: ts.Node): void => {
     if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment && (ts.isPropertyAccessExpression(n.left) || ts.isElementAccessExpression(n.left))) filled.add(n.left.expression.getText(sf));
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && /^(set|add|push|unshift)$/.test(n.expression.name.text)) filled.add(n.expression.expression.getText(sf));
+    if (ts.isCallExpression(n) && n.expression.getText(sf) === 'Object.assign' && n.arguments.length) filled.add(n.arguments[0].getText(sf));
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && /^(globalThis|global)\b./.test(n.left.getText(sf))) out.push(n.left.getText(sf));
     ts.forEachChild(n, look);
   };
   look(sf);
+  // a class written in this file: its own fields are read below
+  const own = new Set(sf.statements.filter(ts.isClassDeclaration).map((c) => c.name?.text));
   const plainType = (t: ts.TypeNode): boolean => {
     if (ts.isParenthesizedTypeNode(t)) return plainType(t.type);
     if (ts.isFunctionTypeNode(t)) return true;
     if (ts.isUnionTypeNode(t)) return t.types.every(plainType);
     return ts.isLiteralTypeNode(t) || PLAIN.test(t.getText(sf));
   };
-  const check = (d: ts.VariableDeclaration | ts.PropertyDeclaration, fixed: boolean) => {
+  const check = (d: ts.VariableDeclaration | ts.PropertyDeclaration | ts.ParameterDeclaration, fixed: boolean) => {
     const name = d.name.getText(sf);
     const v = bare(d.initializer);
     if (d.type && plainType(d.type)) return;
@@ -353,8 +365,12 @@ function keeps(text: string): string[] {
     const collection = !!v && ts.isNewExpression(v) && /^(Weak)?(Map|Set)$/.test(v.expression.getText(sf));
     const empty = !!v && ((collection && !(v as ts.NewExpression).arguments?.length) || (ts.isObjectLiteralExpression(v) && !v.properties.length) || (ts.isArrayLiteralExpression(v) && !v.elements.length));
     const holder = !!v && (collection || ts.isObjectLiteralExpression(v) || ts.isArrayLiteralExpression(v));
+    // an object of a class (`new LRUCache(…)`), a bare object, or what a cache maker gives (`memoize(…)`)
+    const made = !!v && !collection && ((ts.isNewExpression(v) && !TOOLS.test(v.expression.getText(sf)) && !own.has(v.expression.getText(sf))) || (ts.isCallExpression(v) && /cache|memo|lru|ttl|^Object\.create$/i.test(v.expression.getText(sf))));
     if (fixed) {
-      if (empty || (holder && (filled.has(name) || filled.has(`this.${name}`)))) out.push(name);
+      if (d.type && /^Readonly(Set|Map)</.test(d.type.getText(sf))) return;
+      // a field given its value in the constructor
+      if (made || (!v && ts.isPropertyDeclaration(d)) || empty || (holder && (filled.has(name) || filled.has(`this.${name}`)))) out.push(name);
       return;
     }
     // may be replaced: anything but a number, a text or yes/no written there
@@ -364,9 +380,11 @@ function keeps(text: string): string[] {
   const has = (n: ts.PropertyDeclaration, k: ts.SyntaxKind) => !!n.modifiers?.some((m) => m.kind === k);
   const fields = (n: ts.Node): void => {
     if (ts.isPropertyDeclaration(n) && !has(n, ts.SyntaxKind.DeclareKeyword)) check(n, has(n, ts.SyntaxKind.ReadonlyKeyword));
+    if (ts.isParameter(n) && n.initializer && ts.isParameterPropertyDeclaration(n, n.parent)) check(n, true);
     ts.forEachChild(n, fields);
   };
-  for (const s of sf.statements) if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) check(d, !!(s.declarationList.flags & ts.NodeFlags.Const));
+  const top = (list: readonly ts.Statement[]): ts.Statement[] => list.flatMap((x) => (ts.isBlock(x) ? top(x.statements) : ts.isModuleDeclaration(x) && x.body && ts.isModuleBlock(x.body) ? top(x.body.statements) : [x]));
+  for (const s of top(sf.statements)) if (ts.isVariableStatement(s) && !s.modifiers?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) for (const d of s.declarationList.declarations) check(d, !!(s.declarationList.flags & ts.NodeFlags.Const));
   fields(sf);
   return out;
 }
@@ -384,6 +402,18 @@ test('the reader sees a new cache, however it is written, and not what holds no 
     'export class A { private totals = new Map<number, number>(); }',
     'export class A { private static last: { at: number; v: Due } | null = null; }',
     'export class A { private readonly totals = { v: 0 }; f() { this.totals.v = 1; } }',
+    'const stock = new LRUCache<number, number>({ max: 100 });',
+    'const due = memoize(load, 20_000);',
+    'const rows = ttlCache(20_000);',
+    'const kept = Object.create(null);',
+    'const list = new Array<Due>();',
+    'const kept = { at: 0, rows: [] }; function f(d: Due) { Object.assign(kept, d); }',
+    'export class A { constructor(private readonly due = new Map<number, Due>()) {} }',
+    'export class A { private readonly due: Map<number, Due>; constructor() { this.due = new Map(); } }',
+    'let all: ReadonlyMap<number, Due> = new Map();',
+    'function f(d: Due) { globalThis.due = d; }',
+    'namespace A { const due = new Map<number, Due>(); }',
+    '{ const due = new Map<number, Due>(); }',
   ];
   for (const src of found) assert.equal(keeps(src).length, 1, src);
   const nothing = [
@@ -414,4 +444,11 @@ test('each cache keeps for its time of CACHE_MS and counts its reads', () => {
     const timed = name === 'boards' ? readFileSync(join(ROOT, 'apps/server/src/core.service.ts'), 'utf8') : src;
     assert.match(timed, new RegExp(`CACHE_MS\\.${name}\\b`), `${at} keeps for CACHE_MS.${name}`);
   }
+});
+
+/** The files that talk to Redis (queues, counters, words between the copies). None keeps a shop's money, stock or statuses there. */
+const REDIS = ['apistats', 'appbuilds', 'bothlock', 'cacheclear', 'cachestats', 'doctor', 'hookqueue', 'jobs', 'limits', 'liverelay', 'mailqueue', 'queuewait', 'ratelimit', 'zrshare'];
+test('no new file talks to Redis without its line', () => {
+  const found = HOMES.flatMap(files).filter((f) => /from '(ioredis|bullmq)'|(require|import)\('(ioredis|bullmq)'\)/.test(readFileSync(join(ROOT, f), 'utf8')));
+  assert.deepEqual(found.sort(), REDIS.map((n) => `apps/server/src/${n}.ts`).sort(), 'a new file keeping answers in Redis is a cache too: never money, stock or statuses');
 });
