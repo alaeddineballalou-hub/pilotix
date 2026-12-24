@@ -94,7 +94,7 @@ the PC), group pages. How heavy the shops' real photos are is not known here.
 
 **Slow points found, each its own row:**
 
-1. **S-02d — the description's pictures take the line from the main photo.** They are « lazy », but Chrome asks for a lazy
+1. **S-02d (done, below) — the description's pictures take the line from the main photo.** They are « lazy », but Chrome asks for a lazy
    picture long before it is on the screen, and earlier still on a slow connection: on 3G both were asked before the main
    photo had arrived. Nearly the same main photo without them: 1.73 s instead of 2.50 s on 3G, 2.91 s instead of 5.31 s on 3G lent. No
    difference on 4G faible. The gallery's small photos already wait for the main one.
@@ -104,3 +104,24 @@ the PC), group pages. How heavy the shops' real photos are is not known here.
 
 **Run it again:** `bash scripts/staging-local.sh --keep`, then `node scripts/landing-perf.mjs` (options at its top).
 **Rollback.** A script and this page only: revert the commit.
+
+## S-02d — the description's pictures wait for the main photo (24 Dec 2026)
+
+**Change.** A small script just before the description (`shared/landing.ts › HOLD_JS`, only on a page with a main photo and
+such a picture) puts the address of the description's pictures and of « Pourquoi nous » aside as each one is read, with an
+empty picture of the same size in its place. They come back, still « lazy », when the main photo is there, or failed, or
+after 10 s. The HTML keeps the real addresses: the ads' checks, which run no script, see every picture.
+
+**Measured** the same way as S-02c, the same day on the same PC, page « its own photos, 2 pictures in the description »
+(median of 3, lowest – highest):
+
+| | 4G faible | 3G | 3G lent |
+|---|---|---|---|
+| Before | 0.95 s (0.95 – 0.96) | 2.47 s (2.44 – 2.54) | 5.32 s (5.31 – 5.32) |
+| After | 0.93 s (0.91 – 0.94) | **1.68 s** (1.66 – 1.69) | **2.79 s** (2.78 – 2.80) |
+
+No other photo is asked before the main one is there. The page weighs 0.5 KB more. Looked at in Chrome too: nothing moves
+(CLS 0), every picture shows after scrolling down, also in TikTok's in-app browser (which gets the plain page) and when the
+main photo fails; without JavaScript the pictures are asked as before. Not checked: a real phone, Safari.
+
+**Check.** `core/test/landing-hold.test.ts`. **Rollback.** Revert the commit: the pictures are « lazy » only, as before.

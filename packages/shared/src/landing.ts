@@ -276,6 +276,20 @@ footer{text-align:center;color:var(--m);font-size:12px;padding:18px;display:flex
 .bk{display:block;background:#fff;border-bottom:1px solid var(--b);padding:10px 14px;font-weight:700;color:var(--c);text-decoration:none;font-size:15px}
 ${EDGE_CSS}`;
 
+// The big pictures under the form (the description's, « Pourquoi nous ») wait for the main photo (ledger S-02d). They are
+// « lazy », but on a slow connection the browser asks for a lazy picture long before it is on the screen: on 3G they took
+// the line from the main photo. This small script stands just before them: as each one arrives, before the browser looks
+// at what to load, its address is put aside and an empty picture of the same size takes its place (no jump, its blurred
+// background still shows). They come back, still lazy, once the main photo is there, or failed, or after 10 s, like the
+// gallery's small photos. The HTML itself keeps the real addresses: the ads' checks, which do not run it, see every
+// picture. Main photo already there, or a browser without lazy loading: nothing is touched.
+const HOLD_JS = `(function(d,q){var m=d.getElementById('mi');if(!m||m.complete||!('loading' in m))return;
+function h(){var a=d.querySelectorAll('img.di[srcset]');for(var i=0;q&&i<a.length;i++){var x=a[i],s=x.getAttribute('src');if(/^data:/.test(s))continue;q.push([x,s,x.getAttribute('srcset')]);
+x.src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='"+x.getAttribute('width')+"' height='"+x.getAttribute('height')+"'/%3E";x.removeAttribute('srcset')}}
+var o=new MutationObserver(h);o.observe(d.documentElement,{childList:true,subtree:true});
+function g(){if(!q)return;o.disconnect();for(var i=0;i<q.length;i++){q[i][0].setAttribute('srcset',q[i][2]);q[i][0].src=q[i][1]}q=null}
+d.addEventListener('DOMContentLoaded',function(){h();o.disconnect()});m.addEventListener('load',g);m.addEventListener('error',g);setTimeout(g,10000)})(document,[]);`;
+
 // The page's script, kept small and old-browser friendly (no build step on the page itself). The ad link's parameters
 // are kept for the order (utm_*, click ids, Pilotix's ad ids), and up to 6 long numbers under other names: Meta's own
 // ids, added to the link of an ad without URL parameters (the server finds what they are: core › landing › withAdIds). Meta's pixel (~94 KB)
@@ -478,6 +492,7 @@ export function renderLanding(v: LandingView, r: LandingRender): string {
   const descSec = desc ? `<section class="card d${descPics ? ' dx' : ''}">${desc}</section>` : '';
   // « Pourquoi nous »: the shop's own picture, the same on all its pages, edge to edge like a description picture
   const why = v.why ? `<section class="d dx">${descImageHtml(v.why)}</section>` : '';
+  const hold = img && (descPics || why) ? `<script>${HOLD_JS}</script>` : '';
   // search engines and shared links (Facebook, WhatsApp): the real page only, at its own address (site/<store>/<page>; else the order address minus /order)
   const meta = esc(landingMetaDescription(v));
   const url = r.mode !== 'live' ? '' : r.url && /^https?:\/\/[^\s"<>]+$/.test(r.url) ? r.url : /^https?:\/\/[^\s"<>]+\/order$/.test(r.post) ? r.post.slice(0, -'/order'.length) : '';
@@ -509,7 +524,7 @@ ${v.promo ? `<label for="pc">كود الخصم (اختياري)</label><div clas
     ? `<a id="wa" class="wa" href="https://wa.me/${whatsappNumber(v.whatsapp.number)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.5 11.5 0 0 0 4.4 3.9c1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>${esc(v.whatsapp.label || WHATSAPP_DEFAULT.label)}</a>`
     : ''
 }</div>`}</section></div>
-${v.whyFirst ? why + descSec : descSec + why}</main>${v.soldOut ? '' : `<div class="sb" id="sb"><button class="go" type="button">${cta}</button></div>`}${brandFoot(v.shopName, v.shopLogo)}
+${hold}${v.whyFirst ? why + descSec : descSec + why}</main>${v.soldOut ? '' : `<div class="sb" id="sb"><button class="go" type="button">${cta}</button></div>`}${brandFoot(v.shopName, v.shopLogo)}
 <script>window.__LP=${JSON.stringify(cfg).replace(/</g, '\\u003c')}</script><script>${JS}</script></body></html>`;
 }
 
