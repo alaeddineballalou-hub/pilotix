@@ -216,8 +216,8 @@
    "words": "Indexing: find and fix slow searches"
   },
   "S-03": {
-   "hash": "b38b4460a12e",
-   "words": "Caching: measure the caches we already have"
+   "hash": "90f0e5184592",
+   "words": "Caching: measure the caches we already have; nobody sees an old price (in 3 steps)"
   },
   "S-02": {
    "hash": "3bf0d87edcae",
@@ -1010,6 +1010,18 @@
   "R-10b": {
    "hash": "b1c65e7b02ed",
    "words": "The 29 problems the check found get fixed: pale texts easier to read, buttons named right"
+  },
+  "S-03a": {
+   "hash": "c85dc19c4fb6",
+   "words": "A Doctor card « Mémoire rapide du serveur »: how often each cache helps, day by day"
+  },
+  "S-03b": {
+   "hash": "7be94dcea74f",
+   "words": "With 2+ server copies, a change on one clears the others: no old role, plan or price"
+  },
+  "S-03c": {
+   "hash": "9fc6cf9dea4b",
+   "words": "A test proves money, stock and order statuses are never answered from a cache"
   }
  },
  "decisions": {
