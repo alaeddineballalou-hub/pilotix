@@ -16,7 +16,7 @@ Chrome's own phone emulation:
   app Pilotix à installer »);
 - a slow processor: Chrome's CPU slowed **6×** against this PC (a low-end Android phone; Lighthouse uses 4× for a slow
   phone);
-- a slow connection, Chrome DevTools' own throttling: **4G faible** 1.6 Mbit/s down, 750 kbit/s up, 150 ms; **3G**
+- a slow connection (`scripts/smallphone.mjs`, shared with the landing pages' measure, [cdn.md](cdn.md)), Chrome DevTools' own throttling: **4G faible** 1.6 Mbit/s down, 750 kbit/s up, 150 ms; **3G**
   780 / 330 kbit/s, 300 ms; **3G lent** 400 / 400 kbit/s, 400 ms (DevTools' « Slow 3G »);
 - the built website served by the script close to the way the live web box serves it (gzip, files with a fingerprint kept a
   year, the page always asked again: `deploy/Caddyfile`), `/api` and `/socket.io` passed to the staging server, one

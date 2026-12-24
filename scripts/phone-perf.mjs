@@ -29,13 +29,14 @@
 //                         office, and « Client risqué » customers, who get a warning first, are skipped: not timed)
 // Each moment also records the bytes downloaded. The table gives the median of the runs, and the lowest and highest.
 //
-// Options: AGENT_FROM (1: agent number to start from; each run confirms one order of its agent), RUNS (5), CPU (6), NETS (comma list of the names below, default all), AGENT (one account for every run; default agent1…agent40@load-1.pilotix.test in turn),
+// Options: AGENT_FROM (1: agent number to start from; each run confirms one order of its agent), RUNS (5), CPU (6), NETS (comma list of the names in scripts/smallphone.mjs, default all), AGENT (one account for every run; default agent1…agent40@load-1.pilotix.test in turn),
 // CHROME (path to Chrome or Edge; default the usual Windows / Linux places), HEADED=1 to watch it.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { chosenNets, med, NETWORKS, PHONE, slowDown } from './smallphone.mjs';
 import { checkBuild, chromePath, openWebBox, ORIGIN } from './webbox.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,45 +50,11 @@ const PASS = 'demo-pilotix';
 const HEADED = process.env.HEADED === '1';
 const STEP_TIMEOUT = 180_000;
 
-// Connections: download / upload in kbit/s, delay (round trip) in ms. « 4G faible »: Lighthouse's slow 4G. « 3G »: an
-// ordinary 3G cell far from the town. « 3G lent »: Chrome DevTools' « Slow 3G » numbers (400 kbit/s, 400 ms).
-const NETWORKS = {
-  '4g-faible': { down: 1600, up: 750, rtt: 150 },
-  '3g': { down: 780, up: 330, rtt: 300 },
-  '3g-lent': { down: 400, up: 400, rtt: 400 },
-};
-const NETS = (process.env.NETS || Object.keys(NETWORKS).join(',')).split(',').map((s) => s.trim()).filter(Boolean);
-for (const n of NETS) if (!NETWORKS[n]) { console.error(`unknown connection ${n} (${Object.keys(NETWORKS).join(', ')})`); process.exit(2); }
+const NETS = chosenNets(); // the phone and the connections: scripts/smallphone.mjs
 
 // Only local staging: the API it passes requests to is this PC, and the site it measures is the one it serves itself.
 if (!['127.0.0.1', 'localhost'].includes(API_HOST)) { console.error('refused: not local staging'); process.exit(2); }
 checkBuild(WEB);
-
-// ---------------------------------------------------------------- the phone
-const PHONE = {
-  viewport: { width: 360, height: 640 },
-  deviceScaleFactor: 2,
-  isMobile: true,
-  hasTouch: true,
-  userAgent: 'Mozilla/5.0 (Linux; Android 11; Go Edition) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-  locale: 'fr-FR',
-  timezoneId: 'Africa/Algiers',
-};
-
-async function slowDown(page, net) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Network.enable');
-  await cdp.send('Network.emulateNetworkConditions', {
-    offline: false,
-    latency: net.rtt,
-    downloadThroughput: (net.down * 1000) / 8,
-    uploadThroughput: (net.up * 1000) / 8,
-  });
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
-  let bytes = 0;
-  cdp.on('Network.loadingFinished', (e) => { bytes += e.encodedDataLength || 0; });
-  return { take: () => { const b = bytes; bytes = 0; return b; } };
-}
 
 // the phone draws the Confirmation list as cards (PhoneList.tsx › .pxp-card), a computer as a table
 const ROW = '.pxp-list .pxp-card, table.qtbl tbody tr';
@@ -128,7 +95,7 @@ async function oneRun(browser, netName) {
   const net = NETWORKS[netName];
   const ctx = await browser.newContext(PHONE);
   const page = await ctx.newPage();
-  const meter = await slowDown(page, net);
+  const meter = await slowDown(page, net, CPU);
   // each run its own made-up agent (agent1…agent40 of load-1), so every run finds orders still to call
   const agent = AGENT || `agent${(agentNo++ % 40) + 1}@load-1.pilotix.test`;
   const r = { net: netName, agent };
@@ -158,7 +125,7 @@ async function oneRun(browser, netName) {
 
   // 4. the app opened again (cache kept, still logged in) → first screen ready, then → Confirmation list
   const page2 = await ctx.newPage();
-  const meter2 = await slowDown(page2, net);
+  const meter2 = await slowDown(page2, net, CPU);
   await page.close();
   r.reopen = await timed(async () => {
     await page2.goto(`${ORIGIN}/`, { waitUntil: 'commit', timeout: STEP_TIMEOUT });
@@ -240,7 +207,6 @@ const STEPS = [
   ['reopenList', 'Accueil → Confirmation list (again)'],
   ['confirm', 'Confirm an order → « … confirmée » shown'],
 ];
-const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor((s.length - 1) / 2)] : NaN; };
 
 const box = await openWebBox({ web: WEB, apiHost: API_HOST, apiPort: API_PORT });
 if (process.env.SERVE === '1') {

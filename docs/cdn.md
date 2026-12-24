@@ -49,7 +49,6 @@ answer may be kept → `no-store`. The routes' own rules are not touched.
 ## Not measured yet
 
 - **S-02b**: how much Cloudflare really answers by itself on the live site. The measure is ready (below), no number yet.
-- **S-02c**: how long a landing page takes on a small phone (LCP, target < 2.5 s), on local staging.
 
 ## S-02b1 — the measure (24 Dec 2026)
 
@@ -67,3 +66,40 @@ Cloudflare's own word for each answer (`cf-cache-status`): `HIT` = its copy, `MI
   reads from one place say whether a file can be kept near that place, nothing more.
 
 **Check.** `scripts/cdn-check-test.mjs` (in CI, made-up sites only). **Rollback.** Delete the workflow.
+
+## S-02c — a landing page on a small phone (24 Dec 2026)
+
+**On local staging only, made-up pages and photos.** `scripts/landing-perf.mjs`: a page opened by a customer whose browser
+has nothing kept, on the small phone of [phone-perf.md](phone-perf.md) (360 × 640, processor slowed 6×, the same connections:
+`scripts/smallphone.mjs`). The time is the LCP: when the biggest thing of the first screen, the main photo, is drawn.
+Median of 3 runs (lowest – highest), Chrome on the owner's PC, app code of `46aee3e85`.
+
+| Page | 4G faible (target < 2.5 s) | 3G | 3G lent | Main photo |
+|---|---|---|---|---|
+| Its own photos, 2 pictures in the description | **0.94 s** (0.93 – 0.94) | 2.50 s (2.50 – 2.54) | 5.31 s (5.28 – 5.31) | 90 KB |
+| The product's HD photo, no picture in the description | **0.95 s** (0.94 – 0.96) | 1.73 s (1.72 – 1.76) | 2.91 s (2.91 – 2.91) | 96 KB |
+| Its own photos, the worst there can be (grain everywhere) | **1.57 s** (1.54 – 1.62) | — | — | 163 KB |
+| The product's HD photo, the worst there can be | **1.89 s** (1.89 – 1.91) | 3.76 s (3.76 – 3.77) | 6.84 s (6.83 – 6.84) | 287 KB |
+| The product's small photo, the heaviest allowed | **1.05 s** (1.02 – 1.05) | — | — | 120 KB |
+| No photo | **0.77 s** (0.75 – 0.78) | — | — | — |
+
+**The target is met on 4G faible for every page measured.** The page itself is 13–14 KB, the price and the title are drawn
+after 0.8 s, and nothing moves while it loads (CLS 0).
+
+**Not in these times:** opening the connection. Chrome's throttling adds one delay per request; a real phone first asks for the
+name, then opens TCP and TLS, and the line speeds up little by little: about 4 delays more, so roughly 0.6 s on 4G faible
+(an estimate, not measured). An ordinary page stays near 1.6 s; the worst HD photo comes to about 2.5 s, the limit. Not measured
+either: the live road (Cloudflare, HTTP/2), a real phone, Meta's and TikTok's scripts (the staging browser reaches nothing outside
+the PC), group pages. How heavy the shops' real photos are is not known here.
+
+**Slow points found, each its own row:**
+
+1. **S-02d — the description's pictures take the line from the main photo.** They are « lazy », but Chrome asks for a lazy
+   picture long before it is on the screen, and earlier still on a slow connection: on 3G both were asked before the main
+   photo had arrived. Nearly the same main photo without them: 1.73 s instead of 2.50 s on 3G, 2.91 s instead of 5.31 s on 3G lent. No
+   difference on 4G faible. The gallery's small photos already wait for the main one.
+2. **S-02e — the server's HD copies have no weight limit.** The editor aims for 100 KB at most at 720 px; the server makes its copy
+   at a fixed quality. The same worst photo: 163 KB from the editor, 287 KB from the server.
+
+**Run it again:** `bash scripts/staging-local.sh --keep`, then `node scripts/landing-perf.mjs` (options at its top).
+**Rollback.** A script and this page only: revert the commit.
