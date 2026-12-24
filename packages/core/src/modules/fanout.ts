@@ -337,7 +337,7 @@ function loadOver(list: any[], orders: 'orders' | 'leads'): any {
 const NV_SUM = ['received', 'called', 'under5', 'onTime', 'reached', 'converted'] as const;
 const EC_SUM = ['inProgress', 'wait', 'old', 'oldValue', 'called', 'left'] as const;
 const ED_SUM = ['entered', 'saved', 'lost', 'pending', 'never'] as const;
-const CF_SUM = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'upsell', 'shipped', 'delivered'] as const;
+const CF_SUM = ['leads', 'carts', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'upsell', 'shipped', 'delivered'] as const;
 const sellerLine = (p: Part) => ({ key: `s${p.seller.id}`, id: p.seller.id, kind: 'seller' as const, name: p.seller.name });
 
 /** Nouvelles › Statistiques. */
@@ -503,7 +503,7 @@ export const CF_FAN: Fan = {
         }
       table = [...m.values()].map((xs) => ({ key: xs[0].key, name: xs[0].name, ...(xs[0].kind ? { kind: xs[0].kind } : {}), ...addUp(xs, CF_SUM) }));
     }
-    table.sort((a, b) => (a.kind === 'none' ? 1 : 0) - (b.kind === 'none' ? 1 : 0) || b.leads - a.leads || String(a.name).localeCompare(String(b.name)));
+    table.sort((a, b) => (a.kind === 'none' ? 1 : 0) - (b.kind === 'none' ? 1 : 0) || b.leads + b.carts - (a.leads + a.carts) || String(a.name).localeCompare(String(b.name)));
     const agents = new Map<number, string>();
     for (const o of outs) for (const a of o.agents ?? []) if (!agents.has(a.id)) agents.set(a.id, a.name);
     return {

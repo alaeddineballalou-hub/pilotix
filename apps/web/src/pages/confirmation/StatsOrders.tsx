@@ -33,7 +33,7 @@ import '../orders/phone.css';
 import './confirmation.css';
 
 /** the numbers of a line, a tab each in the window */
-export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
+export const CF_SETS = ['entered', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending'] as const;
 /**
  * what pulls each rate down (the owner's answer « a », 2 Dec 2026): Qualité, Taux conf., Taux livr., Taux final — and
  * Upsell's own orders, those WITH an upsell (the owner, 21 Dec 2026: « here we show order with upsell not sans upsell »)
@@ -49,11 +49,11 @@ const FIN_BOXES = [
   { id: 'lost', ks: LOST_KINDS, cls: 'bad', wide: true },
 ] as const;
 const FIN_TONE: Record<(typeof FIN_BOXES)[number]['id'], CounterTone> = { delivered: 'ok', road: 'soon', depot: 'info', pending: 'off', lost: 'late' };
-export type CfSet = (typeof CF_SETS)[number] | (typeof RATE_SETS)[number];
+export type CfSet = (typeof CF_SETS)[number] | (typeof RATE_SETS)[number] | 'leads';
 /** the header word of each number's column */
-const SET_COL: Record<(typeof CF_SETS)[number], string> = { leads: 'cLeads', qualified: 'cQualified', confirmed: 'cConfirmed', cancelled: 'cCancelled', fake: 'cFake', pending: 'cPending' };
+const SET_COL: Record<(typeof CF_SETS)[number], string> = { entered: 'cLeads', qualified: 'cQualified', confirmed: 'cConfirmed', cancelled: 'cCancelled', fake: 'cFake', pending: 'cPending' };
 const isRate = (s: CfSet): s is (typeof RATE_SETS)[number] => (RATE_SETS as readonly string[]).includes(s);
-const setLabel = (t: TFunction, s: CfSet) => (isRate(s) ? t(`confirmation.cfo.set.${s}`) : t(`confirmation.cfs.${SET_COL[s]}`));
+const setLabel = (t: TFunction, s: CfSet) => (s === 'leads' ? t('confirmation.cfs.cLeads') : isRate(s) ? t(`confirmation.cfo.set.${s}`) : t(`confirmation.cfs.${SET_COL[s]}`));
 /** a rate's own words, when a rate was pressed: « Qualité » and « 89 % » */
 export interface CfRate {
   what: string;
@@ -130,9 +130,9 @@ export function whyText(t: TFunction, l: NonNullable<Row['lost']>): string {
 /** The pill of an order: lost (its status), confirmed (where the parcel is), or still in progress (its try). */
 function pillOf(t: TFunction, r: Row): { cls: string; text: string } {
   if (r.lost) return { cls: r.confStatus === 'duplicate' ? 'off' : 'bad', text: t(`status.conf.${r.confStatus}`) };
-  if (r.kind === 'new' || r.kind === 't1' || r.kind === 't2' || r.kind === 't3' || (r.kind === 'pending' && !r.followStatus))
+  if (r.kind === 'new' || r.kind === 't1' || r.kind === 't2' || r.kind === 't3' || ((r.kind === 'pending' || r.kind === 'cart') && !r.followStatus))
     // (En cours: one never « tried » yet says its own status — « À vérifier », « Reportée »)
-    return { cls: 'wn', text: r.attempts > 0 ? t('confirmation.cfo.try', { n: r.attempts }) : t(`status.conf.${r.kind === 'pending' ? r.confStatus : 'new'}`) };
+    return { cls: 'wn', text: r.attempts > 0 ? t('confirmation.cfo.try', { n: r.attempts }) : t(`status.conf.${r.kind === 'pending' || r.kind === 'cart' ? r.confStatus : 'new'}`) };
   const f = r.followStatus;
   if (!f) return { cls: 'ok', text: t('status.conf.confirmed') };
   const cls = f === 'delivered' || f === 'exchanged' ? 'ok' : ['returning', 'returned', 'lost', 'cancelled'].includes(f) ? 'bad' : f === 'to_prepare' || f === 'prepared' ? 'off' : 'wn';

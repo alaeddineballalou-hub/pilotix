@@ -144,7 +144,7 @@ test('Confirmées › Statistiques: taux (pending counted), the table adds up to
     assert.equal(x.confirmed + x.cancelled + x.fake + x.pending, x.leads, `${who}: confirmées + annulées + fake + en cours = leads`);
     for (const r of s.table) assert.equal(r.confirmed + r.cancelled + r.fake + r.pending, r.leads, `${who}: a line adds up too (${r.key})`);
     // per agent (per team for the owner): every lead in one line, so the lines add up to the cards
-    for (const k of ['leads', 'qualified', 'confirmed', 'cancelled', 'pending', 'delivered'] as const)
+    for (const k of ['leads', 'carts', 'qualified', 'confirmed', 'cancelled', 'pending', 'delivered'] as const)
       assert.equal(s.table.reduce((n: number, r: any) => n + r[k], 0), x[k], `${who}: the lines add up (${k})`);
     assert.equal(s.director, who === 'vendeur');
     const real = s.reasons.reduce((n: number, r: any) => n + r.n, 0);
@@ -176,11 +176,11 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
   const now = Date.now();
   const KF30 = { per: '30', basis: 'updated' } as const;
   await assert.rejects(call('confirmation.confirmeesOrders', await at(EMAILS.conf, now), { ...KF30, set: 'leads' }), /Accès refusé/);
-  const SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'upsell', 'notDelivered', 'notFinal', 'final'] as const;
+  const SETS = ['entered', 'leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'upsell', 'notDelivered', 'notFinal', 'final'] as const;
   // a rate opens what pulls it down (the owner's « a »): Qualité, Taux conf., Taux livr., Taux final — Upsell opens its own
   // orders, the confirmed WITH an upsell (the owner, 21 Dec 2026: « here we show order with upsell not sans upsell »)
   const want = (r: any, set: (typeof SETS)[number]) =>
-    ({ bad: r.leads - r.qualified, notConfirmed: r.qualified - r.confirmed, upsell: r.upsell, notDelivered: r.shipped - r.delivered, notFinal: r.qualified - r.delivered, final: r.qualified } as Record<string, number>)[set] ?? r[set];
+    ({ entered: r.leads + r.carts, bad: r.leads - r.qualified, notConfirmed: r.qualified - r.confirmed, upsell: r.upsell, notDelivered: r.shipped - r.delivered, notFinal: r.qualified - r.delivered, final: r.qualified } as Record<string, number>)[set] ?? r[set];
   let upsellSeen = 0;
   for (const who of ['vendeur', 'manager'] as const) {
     const ctx = await at(EMAILS[who], now);
@@ -244,4 +244,45 @@ test('Confirmées › Statistiques: the « Fake » column, and every number open
   }
   // (the demo has confirmed orders with an upsell: the Upsell check above really looked at some)
   assert.ok(upsellSeen > 0, 'Upsell opened some orders');
+});
+
+test('Confirmées › Statistiques: « Leads » is every lead that entered, abandoned carts too; no rate moves (24 Dec 2026)', async () => {
+  // the owner: « leads here should show the real number as marketing the one leads entered all of them », then his
+  // « choice A »: lead quality, fake and the taux stay on the orders without the carts not confirmed
+  const now = Date.now();
+  const KF = { per: '30', basis: 'created' } as const;
+  const ctx = await at(EMAILS.vendeur, now);
+  const s0: any = await call('confirmation.confirmees', ctx, KF);
+  const entered = async () => (await call('confirmation.confirmeesOrders', ctx, { ...KF, set: 'entered', limit: 2000 })) as any;
+  const all0 = await entered();
+  assert.equal(all0.total, s0.sum.leads + s0.sum.carts, 'the list is the number');
+  const pick = async (status: string) => {
+    const [o] = await db.query(
+      `SELECT id FROM orders WHERE conf_status = $1 AND NOT is_exchange AND came IS DISTINCT FROM 'abandoned' AND came IS DISTINCT FROM 'recovered'
+          AND created_at >= now() - interval '20 days' AND created_at < now() - interval '1 hour' ORDER BY id LIMIT 1`,
+      [status],
+    );
+    assert.ok(o, `the demo has a recent order ${status}`);
+    return Number(o.id);
+  };
+  // three orders become carts: one cancelled and one still to call (left out of the rates), one confirmed (kept)
+  const lost = await pick('cancelled');
+  const wait = await pick('no_answer');
+  const conf = await pick('confirmed');
+  await db.query(`UPDATE orders SET came = 'abandoned' WHERE id = ANY($1)`, [[lost, wait, conf]]);
+  const s1: any = await call('confirmation.confirmees', ctx, KF);
+  assert.equal(s1.sum.carts, s0.sum.carts + 2, 'the two not confirmed are carts');
+  assert.equal(s1.sum.leads, s0.sum.leads - 2, 'the rates leave them out');
+  assert.equal(s1.sum.confirmed, s0.sum.confirmed, 'a confirmed cart is an order the team saved');
+  assert.equal(s1.sum.leads + s1.sum.carts, s0.sum.leads + s0.sum.carts, 'every lead that entered is still counted');
+  const all1 = await entered();
+  assert.equal(all1.total, all0.total);
+  assert.equal(all1.boxes.find((b: any) => b.k === 'cart')?.n, s1.sum.carts, 'the carts have their own box');
+  for (const id of [lost, wait]) assert.equal(all1.rows.find((r: any) => r.id === id)?.kind, 'cart');
+  assert.equal(all1.rows.find((r: any) => r.id === conf)?.kind, 'confirmed');
+  // … and in no other number
+  for (const set of ['leads', 'qualified', 'cancelled', 'pending', 'fake', 'bad', 'notConfirmed', 'final'] as const) {
+    const o: any = await call('confirmation.confirmeesOrders', ctx, { ...KF, set, limit: 2000 });
+    assert.ok(!o.rows.some((r: any) => r.id === lost || r.id === wait), `${set}: no cart that is not confirmed`);
+  }
 });

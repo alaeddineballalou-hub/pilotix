@@ -1109,6 +1109,9 @@ const cfIn = (f: CfF) => ({ per: f.per, basis: f.basis, ...(f.per === 'custom' ?
 const useCf = (f: CfF) => useRpc('confirmation.confirmees', cfIn(f), { refetchInterval: 60_000 });
 type Cf = NonNullable<ReturnType<typeof useCf>['data']>;
 type CfS = Cf['sum'];
+/** every lead that entered, the abandoned carts not confirmed too (the owner, 24 Dec 2026): the number marketing brought.
+ *  The rates keep `leads`, without those carts (his « choice A », the same day). */
+const cfAll = (s: CfS) => s.leads + s.carts;
 const cfQual = (s: CfS) => pOf(s.qualified, s.leads);
 const cfConf = (s: CfS) => pOf(s.confirmed, s.qualified);
 const cfUp = (s: CfS) => pOf(s.upsell, s.confirmed);
@@ -1191,16 +1194,16 @@ function CfBody({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => void
   return (
     <>
       <div className={`px-sx-t6${D.perAgent ? ' t7' : ''}`}>
-        <Tile label={t('confirmation.cfs.leads')} help={t('confirmation.cfs.hLeads')} value={n(S.leads)} gl={t('confirmation.cfs.leadsSub')} />
+        <Tile label={t('confirmation.cfs.leads')} help={t('confirmation.cfs.hLeads')} value={n(cfAll(S))} gl={S.carts > 0 ? t(S.carts === 1 ? 'confirmation.cfs.leadsCart1' : 'confirmation.cfs.leadsCarts', { o: n(S.leads), c: n(S.carts) }) : t('confirmation.cfs.leadsSub')} />
         {D.perAgent && <Tile label={t('confirmation.cfs.perAgent')} help={t('confirmation.cfs.hPerAgent')} value={per === null ? '—' : n(per)} gl={t('confirmation.nv.agents', { count: D.perAgent.agents })} />}
         <Tile label={t('confirmation.cfs.qualified')} help={t('confirmation.cfs.hQualified')} value={n(S.qualified)} gl={t('confirmation.cfs.qualifiedSub')} />
         <Tile label={t('confirmation.cfs.confirmed')} help={t('confirmation.cfs.hConfirmed')} value={n(S.confirmed)} gl={t('confirmation.cfs.confirmedSub')} />
-        {/* where the other leads are (the owner's ask, 28 Nov 2026): leads = confirmées + annulées + en cours */}
+        {/* where the other leads are (the owner's ask, 28 Nov 2026): leads = confirmées + annulées + fake + en cours + paniers */}
         <Tile label={t('confirmation.cfs.cancelled')} help={t('confirmation.cfs.hCancelled')} value={n(S.cancelled)} gl={t('confirmation.cfs.cancelledSub')} />
         {/* the fakes, next to « Annulées » (the owner's « yes », 2 Dec 2026) */}
         <Tile label={t('confirmation.cfs.fake')} help={t('confirmation.cfs.hFake')} value={n(S.fake)} gl={t('confirmation.cfs.fakeSub', { p: pOf(S.fake, S.leads) ?? 0 })} />
         <Tile label={t('confirmation.cfs.pending')} help={t('confirmation.cfs.hPending')} value={n(S.pending)} gl={t('confirmation.cfs.pendingSub')} />
-        <Tile label={t('confirmation.cfs.quality')} help={t('confirmation.cfs.hQuality')} value={pctTxt(cfQual(S))} gl={t('confirmation.cfs.qualitySub')} />
+        <Tile label={t('confirmation.cfs.quality')} help={t('confirmation.cfs.hQuality')} value={pctTxt(cfQual(S))} gl={t('confirmation.cfs.qualitySub', { n: n(S.leads) })} />
         <Tile main label={t('confirmation.cfs.taux')} help={t('confirmation.cfs.hTaux')} value={pctTxt(cfConf(S))} gl={t('confirmation.cfs.tauxSub')} />
         <Tile label={t('confirmation.cfs.upsell')} help={t('confirmation.cfs.hUpsell')} value={pctTxt(cfUp(S))} gl={t('confirmation.cfs.upsellSub')} />
       </div>
@@ -1263,6 +1266,7 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
     key,
     name: nm,
     nums: {
+      entered: cfAll(r),
       leads: r.leads,
       qualified: r.qualified,
       confirmed: r.confirmed,
@@ -1278,7 +1282,7 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
     },
   });
   const rate = (ln: CfLine, set: CfSet, k: (typeof cols)[number], p: number | null) => drill.num(ln, set, pctTxt(p), { what: head(k), v: pctTxt(p) });
-  const cells = (r: CfS & { agents?: number | null }, judge: boolean, ln: CfLine, per: number | null = r.agents ? Math.round(r.leads / r.agents) : null) => {
+  const cells = (r: CfS & { agents?: number | null }, judge: boolean, ln: CfLine, per: number | null = r.agents ? Math.round(cfAll(r) / r.agents) : null) => {
     const q = cfQual(r);
     const u = cfUp(r);
     const l = cfLivr(r);
@@ -1291,7 +1295,7 @@ function CfTable({ D, f, setF }: { D: Cf; f: CfF; setF: (p: Partial<CfF>) => voi
             </td>,
           ]
         : []),
-      <td key="n" className="num ltr" data-l={head('cLeads')}>{drill.num(ln, 'leads', n(r.leads))}</td>,
+      <td key="n" className="num ltr" data-l={head('cLeads')}>{drill.num(ln, 'entered', n(cfAll(r)))}</td>,
       ...(dir ? [<td key="p" className="num ltr" data-l={head('cPerAgent')}>{per === null ? '—' : n(per)}</td>] : []),
       <td key="q" className="num ltr" data-l={head('cQualified')}>{drill.num(ln, 'qualified', n(r.qualified))}</td>,
       <td key="c" className="num ltr" data-l={head('cConfirmed')}>{drill.num(ln, 'confirmed', n(r.confirmed))}</td>,

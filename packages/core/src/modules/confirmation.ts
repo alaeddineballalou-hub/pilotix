@@ -1476,6 +1476,10 @@ const SHIPPED = [...ROUTE, ...OK, ...BACK];
 export interface CfSum {
   /** every order of the period (an abandoned cart only once confirmed) */
   leads: number;
+  /** the abandoned carts not confirmed of the period: marketing brought them, no rate of the team counts them. The page's
+   *  « Leads » = leads + carts, every lead that entered (the owner, 24 Dec 2026: « leads here should show the real number
+   *  as marketing the one leads entered all of them ») */
+  carts: number;
   /** not a fake, a competitor, a duplicate, a wrong number or a « never answered » (a pending order stays qualified) */
   qualified: number;
   confirmed: number;
@@ -1520,7 +1524,7 @@ export const CfInput = KfInput.extend({
  * opens the orders counted… and why »), and the boxes each one is split into: why an order was lost (Terminé ›
  * Annulé's types), where a confirmed one is, how far a pending one got.
  */
-export const CF_SETS = ['leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'upsell', 'notDelivered', 'notFinal', 'final'] as const;
+export const CF_SETS = ['entered', 'leads', 'qualified', 'confirmed', 'cancelled', 'fake', 'pending', 'bad', 'notConfirmed', 'upsell', 'notDelivered', 'notFinal', 'final'] as const;
 export type CfSet = (typeof CF_SETS)[number];
 // A rate opens the orders that pull it down (the owner's answer « a », 2 Dec 2026): Qualité → the bad leads, Taux conf.
 // → the clean leads not confirmed, Taux livr. → the parcels gone and not delivered, Taux final → the clean leads not
@@ -1529,6 +1533,8 @@ export type CfSet = (typeof CF_SETS)[number];
 // « Annulées » never holds a fake (the owner, 2 Dec 2026: « annuler do not contain fake order, its client annuler or ne
 // répond pas »): the leads are confirmées + annulées + fake + en cours.
 export const CF_KINDS: Record<CfSet, readonly string[]> = {
+  // every lead that entered, the abandoned carts not confirmed in their own box (24 Dec 2026)
+  entered: ['confirmed', 'cancelled', 'fake', 'pending', 'cart'],
   leads: ['confirmed', 'cancelled', 'fake', 'pending'],
   qualified: ['confirmed', 'client', 'cart', 'pending'],
   confirmed: ['depot', 'road', 'delivered', 'back', 'cancelled'],
@@ -1579,9 +1585,10 @@ async function cfLeads(ctx: Ctx, i: z.infer<typeof CfInput>) {
     [isoT(R.a), isoT(R.b)],
   );
   let O = rows
-    .filter((o: any) => !cartLeftOut(o.came, o.conf_status))
     .map((o: any) => ({
       id: num(o.id),
+      // an abandoned cart not confirmed: a lead that entered, in no other number (carts.ts)
+      cart: cartLeftOut(o.came, o.conf_status),
       status: String(o.conf_status),
       follow: (o.follow_status ?? null) as string | null,
       // the delivery company took the parcel (a dispatched one it has not taken is still in the depot)
@@ -1666,10 +1673,12 @@ async function cfLeads(ctx: Ctx, i: z.infer<typeof CfInput>) {
 async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
   const { director, dir, lines, T, A, agency, opened, AP, L, prods, who, agentChoices, prodChoices, lineOf, agentKey } = await cfLeads(ctx, i);
   type Ld = (typeof L)[number];
-  const sumOf = (xs: Ld[]): CfSum => {
+  const sumOf = (all: Ld[]): CfSum => {
+    const xs = all.filter((o) => !o.cart);
     const conf = xs.filter((o) => o.lead === 'confirmed');
     return {
       leads: xs.length,
+      carts: all.length - xs.length,
       qualified: xs.filter((o) => o.lead === 'confirmed' || o.lead === 'refused' || o.lead === 'pending').length,
       confirmed: conf.length,
       // a real client's no, no answer or a duplicate — never a fake (its own number: the owner, 2 Dec 2026)
@@ -1683,7 +1692,7 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
   };
   // why real clients said no (fakes, competitors, wrong numbers, no answers and duplicates are not clients' answers)
   const RS = new Map<string, number>();
-  for (const o of L.filter((x) => x.lead === 'refused')) {
+  for (const o of L.filter((x) => !x.cart && x.lead === 'refused')) {
     const k = CF_REASON[cancelReason(o.note)] ?? 'other';
     RS.set(k, (RS.get(k) ?? 0) + 1);
   }
@@ -1700,7 +1709,7 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
         return { key: `t${t.id}`, name: t.name, kind: 'team', agents: new Set(xs.map((o) => o.agentId)).size, ...sumOf(xs) };
       }),
       ...A.map((a): CfRow => ({ key: `a${a.id}`, name: a.name, kind: 'agency', agents: null, ...sumOf(L.filter(lineOf(`a${a.id}`))) })),
-    ].filter((r) => r.kind === 'team' || r.leads);
+    ].filter((r) => r.kind === 'team' || r.leads || r.carts);
     // the leads no team has (no agent yet, or an agent in no team): one line, so the lines add up to the cards
     const rest = L.filter(lineOf('none'));
     if (rest.length) table.push({ key: 'none', name: '', kind: 'none', agents: null, ...sumOf(rest) });
@@ -1713,7 +1722,7 @@ async function confirmeesStats(ctx: Ctx, i: z.infer<typeof CfInput>) {
     }
     table = [...per.entries()].map(([k, v]) => ({ key: k, name: v.name, ...(k === 'none' ? { kind: 'none' as const } : {}), ...sumOf(v.xs) }));
   }
-  table.sort((a, b) => (a.kind === 'none' ? 1 : 0) - (b.kind === 'none' ? 1 : 0) || b.leads - a.leads || a.name.localeCompare(b.name));
+  table.sort((a, b) => (a.kind === 'none' ? 1 : 0) - (b.kind === 'none' ? 1 : 0) || b.leads + b.carts - (a.leads + a.carts) || a.name.localeCompare(b.name));
   // Leads/agent (the owner): his own agents with leads in the period — an agency's chief: his agency's (and who they are)
   const ownAgents = new Set(L.filter((o) => o.agencyId === null && o.agentId !== null).map((o) => o.agentId)).size;
   const agencyAgents = AP ? [...new Set(L.flatMap((o) => (o.agentId !== null && AP.has(o.agentId) ? [AP.get(o.agentId)!] : [])))] : [];
@@ -1746,6 +1755,7 @@ const deliveredOf = (f: string | null) => f !== null && OK.includes(f);
 /** lost at the confirmation: a real client's no, an attack (fake, wrong number, no answer, competitor) or a duplicate */
 const lostLead = (o: { lead: Lead }) => o.lead === 'refused' || o.lead === 'attack' || o.lead === 'duplicate';
 const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean; up: boolean; follow: string | null }) => boolean> = {
+  entered: () => true,
   leads: () => true,
   qualified: (o) => o.lead === 'confirmed' || o.lead === 'refused' || o.lead === 'pending',
   confirmed: (o) => o.lead === 'confirmed',
@@ -1768,9 +1778,10 @@ const CF_IN: Record<CfSet, (o: { lead: Lead; fake: boolean; up: boolean; follow:
 };
 
 /** The box of a lead in the number pressed (CF_KINDS). */
-function cfKind(set: CfSet, o: { lead: Lead; fake: boolean; status: string; note: string | null; came: string | null; follow: string | null; taken?: boolean; attempts: number }): string {
+function cfKind(set: CfSet, o: { cart: boolean; lead: Lead; fake: boolean; status: string; note: string | null; came: string | null; follow: string | null; taken?: boolean; attempts: number }): string {
   if (set === 'upsell') return '';
-  if (set === 'leads') return o.lead === 'confirmed' ? 'confirmed' : o.lead === 'pending' ? 'pending' : o.fake ? 'fake' : 'cancelled';
+  if (o.cart) return 'cart';
+  if (set === 'leads' || set === 'entered') return o.lead === 'confirmed' ? 'confirmed' : o.lead === 'pending' ? 'pending' : o.fake ? 'fake' : 'cancelled';
   if (o.lead === 'confirmed') {
     if (set === 'qualified') return 'confirmed';
     const f = o.follow;
@@ -1799,7 +1810,7 @@ function cfKind(set: CfSet, o: { lead: Lead; fake: boolean; status: string; note
 async function confirmeesOrders(ctx: Ctx, i: z.infer<typeof CfOrdersInput>) {
   const { L, who, lineOf } = await cfLeads(ctx, i);
   const inLine = lineOf(i.line);
-  const xs = L.filter((o) => inLine(o) && CF_IN[i.set](o));
+  const xs = L.filter((o) => inLine(o) && (i.set === 'entered' || !o.cart) && CF_IN[i.set](o));
   const K = new Map(xs.map((o) => [o.id, cfKind(i.set, o)]));
   const boxes = new Map<string, number>();
   for (const k of K.values()) boxes.set(k, (boxes.get(k) ?? 0) + 1);
