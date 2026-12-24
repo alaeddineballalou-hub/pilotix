@@ -28,6 +28,7 @@ import * as core from '@pilotix/core';
 import { keepBothLock, stopBothLock } from './bothlock';
 import { CoreModule, CoreService } from './core.service';
 import { JobsModule } from './jobs';
+import { keepOnlyWhatIsSaid } from './keeprule';
 import { LiveRelayModule } from './liverelay';
 import { keepLimits, stopKeepingLimits } from './limits';
 import { guardPublicDoors, keepRateLimits, stopRateLimits } from './ratelimit';
@@ -125,6 +126,8 @@ async function bootstrap() {
   });
   // the request id and the time and result of every request, per route and per day (S-15b, apistats.ts)
   watchRequests(app.getHttpAdapter().getInstance());
+  // an answer that does not say how long it may be kept is kept by nobody, Cloudflare included (S-02a, keeprule.ts)
+  keepOnlyWhatIsSaid(app.getHttpAdapter().getInstance());
   // what anyone can send without being logged in stays small: logins and sign-ups, landing page forms, webhooks
   // (the rest — the app's own actions, its pictures and imports — keeps the 5 MB above)
   app
