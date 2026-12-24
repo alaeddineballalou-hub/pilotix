@@ -7,7 +7,7 @@
 //   - Whatever the PROCESS_ROLE (two copies may both be `all`), on two Redis connections of its own.
 //   - Redis away: the word is lost, each cache ends by itself after its few seconds (@pilotix/core › CACHE_MS), as before.
 import { randomUUID } from 'node:crypto';
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { rightsNews } from '@pilotix/core';
 import IORedis from 'ioredis';
 import { config } from './config';
@@ -63,7 +63,6 @@ export function wireCacheClear(core: Pick<CoreService, 'tellCopies' | 'clearFrom
 /** In the website and in the worker (liverelay.ts › LiveRelayModule). No Redis: nothing runs, one copy only. */
 @Injectable()
 export class CacheClearLink implements OnModuleInit, OnModuleDestroy {
-  private readonly log = new Logger('CacheClear');
   private pub: IORedis | null = null;
   private sub: IORedis | null = null;
   private off: () => void = () => {};
@@ -75,8 +74,9 @@ export class CacheClearLink implements OnModuleInit, OnModuleDestroy {
     // with Redis away a word is dropped, never piled up in memory
     this.pub = new IORedis(config.redisUrl, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
     this.sub = new IORedis(config.redisUrl, { maxRetriesPerRequest: null });
-    this.pub.on('error', (e) => this.log.warn(`redis (publish): ${e.message}`));
-    this.sub.on('error', (e) => this.log.warn(`redis (listen): ${e.message}`));
+    // (the Doctor says « Redis arrêté »: not one more line every 2 seconds here)
+    this.pub.on('error', () => null);
+    this.sub.on('error', () => null);
     this.off = wireCacheClear(this.core, this.pub, this.sub);
   }
 

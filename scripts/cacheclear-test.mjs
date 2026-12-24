@@ -1,5 +1,6 @@
 // S-03b: a change made on one copy of the server is seen at once on the others (apps/server/src/cacheclear.ts).
 //   1. in-process (built server, no Redis): what is told, never one's own word twice, never passed on, junk dropped
+//      and a session read while a change is saved is never kept (the real guards)
 //   2. two copies of the website (ports 3064 and 3065) on the same database and a Redis database of their own: each
 //      thing is first asked on copy B (so B keeps it), changed on copy A, then asked again on B within a second — far
 //      below the 10 to 30 s the caches keep
@@ -39,6 +40,10 @@ step('one word, every copy');
     }
     async publish(ch, msg) {
       sent.push(msg);
+      if (sent.length > 1000) {
+        console.log('✗ a word heard is passed on again: it never ends');
+        process.exit(1);
+      }
       for (const b of hub) if (b.channels.has(ch)) b.ev.emit('message', ch, msg);
     }
     async subscribe(...chs) {
@@ -103,6 +108,44 @@ step('one word, every copy');
   off();
 }
 
+step('a change saved while a session is being read');
+{
+  // the server's own guards: the answer read before the change serves this request only, it is never kept
+  const { AuthGuard } = require(join(ROOT, 'apps/server/dist/api.js'));
+  const { PlatformGuard } = require(join(ROOT, 'apps/server/dist/platform.js'));
+  const { JwtService } = require('@nestjs/jwt');
+  const { config } = require(join(ROOT, 'apps/server/dist/config.js'));
+  const jwt = new JwtService({ secret: config.jwtSecret });
+  const ctx = (token) => ({ getHandler: () => null, getClass: () => null, switchToHttp: () => ({ getRequest: () => ({ headers: { authorization: `Bearer ${token}` } }), getResponse: () => ({ header() {} }) }) });
+  const reflector = { getAllAndOverride: () => false };
+  let reads = 0;
+  let during = () => {};
+  const row = { id: 7, email: 'a@b.dz', name: 'A', active: true, roles: ['confirmation'], role: 'support', token_version: 0, tv: 0 };
+  const query = async () => {
+    reads++;
+    during();
+    return [row];
+  };
+  const ref = { db: { query }, shop: { id: 3, slug: 's', status: 'active', kind: 'store' }, status: {} };
+  const fake = { isRevoked: async () => false, shop: async () => ref, primary: async () => ref, withShop: async (s) => s, touch() {}, authEpoch: 0, t: { platform: { query } } };
+  const cases = [
+    ['a shop’s session', new AuthGuard(jwt, fake, reflector), await jwt.signAsync({ sub: 7, tv: 0, shop: 3, jti: 'j' })],
+    ['the control room’s', new PlatformGuard(jwt, fake, reflector), await jwt.signAsync({ st: 7, tv: 0, typ: 'staff' }, { secret: `${config.jwtSecret}:platform` })],
+  ];
+  for (const [who, guard, token] of cases) {
+    const asked = async () => {
+      const n = reads;
+      await guard.canActivate(ctx(token));
+      return reads > n;
+    };
+    during = () => fake.authEpoch++;
+    await asked();
+    during = () => {};
+    check(await asked(), `${who}: read again after it`);
+    check(!(await asked()), `${who}: then kept`);
+  }
+}
+
 // ---------------------------------------------------------------- 2. two copies
 if (!process.env.REDIS_URL || !process.env.DATABASE_URL) {
   console.log('(no REDIS_URL / DATABASE_URL: the two-copy part is skipped)');
@@ -118,8 +161,8 @@ if (!process.env.REDIS_URL || !process.env.DATABASE_URL) {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const procs = [];
   let logs = '';
-  const start = (port) => {
-    const p = spawn(process.execPath, [join(ROOT, 'apps/server/dist/main.js')], { env: { ...process.env, REDIS_URL: REDIS, PROCESS_ROLE: 'web', PORT: String(port), PUBLIC_URL: 'http://localhost:3064' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const start = (port, role = 'web') => {
+    const p = spawn(process.execPath, [join(ROOT, 'apps/server/dist/main.js')], { env: { ...process.env, REDIS_URL: REDIS, PROCESS_ROLE: role, PORT: String(port), PUBLIC_URL: 'http://localhost:3064' }, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const s of [p.stdout, p.stderr]) s.on('data', (d) => (logs += `[${port}] ${d}`));
     procs.push(p);
     return `http://localhost:${port}/api`;
@@ -138,6 +181,17 @@ if (!process.env.REDIS_URL || !process.env.DATABASE_URL) {
     };
     check((await Promise.all([up(A), up(B)])).every(Boolean), 'both answer');
     check(Number((await r.pubsub('NUMSUB', cc.CACHE_CLEAR_CHANNEL))[1]) >= 2, 'both listen to each other'); // (Redis channels are one for the whole server: another one may listen too)
+
+    // the worker listens too (its own caches: the jobs' shops and settings)
+    const listening = async () => Number((await r.pubsub('NUMSUB', cc.CACHE_CLEAR_CHANNEL))[1]);
+    const n0 = await listening();
+    start(3066, 'worker');
+    let n1 = n0;
+    for (let i = 0; i < 120 && n1 <= n0; i++) {
+      await sleep(250);
+      n1 = await listening();
+    }
+    check(n1 > n0, 'the worker listens too', [n0, n1]);
 
     const post = async (api, path, token, body = {}) => {
       const res = await fetch(api + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
