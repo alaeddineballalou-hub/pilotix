@@ -100,6 +100,13 @@ export const rerouterSql = (o: string) => `(SELECT coalesce(s.user_id,
  *  the owner, 12 Dec 2026, « yes » to « this kind of swap counts as « Sauvé » and in the agent's pay ») — a « Commande
  *  sauvée » once delivered */
 export const savedSql = (o: string) => `(${relivreSql(o)} OR ${swappedInSql(o)} OR ${reroutedSql(o)})`;
+/**
+ * Hint, never the rule: a history line `e` that every saved order has (each part of savedSql needs one of these). Reading
+ * the rule costs about ten looks in the history per order: Suivi first keeps the few orders with such a line, then asks
+ * the rule (ledger S-06, docs/slow-queries.md). A new way of being saved in savedSql goes here too (slowqueries.test.ts).
+ */
+export const savedHintSql = (e: string) =>
+  `(${e}.kind = 'follow_status' AND (${e}.from_value IN ('alert', 'returning') OR ${e}.data->>'swap_from' IS NOT NULL OR ${e}.data->>'reroute' = 'true'))`;
 /** who saved it (« Sauvée par », the one paid): the one who pressed « Relivrer », else the one who made the swap */
 export const saverSql = (o: string) =>
   `coalesce(${relivreurSql(o)}, CASE WHEN ${swappedInSql(o)} THEN ${swapperSql(o)} END, CASE WHEN ${reroutedSql(o)} THEN ${rerouterSql(o)} END)`;

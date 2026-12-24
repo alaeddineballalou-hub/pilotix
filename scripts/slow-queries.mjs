@@ -60,6 +60,9 @@ const CASES = [
   ['Dépôt: Préparées', owner, 'orders.list', () => ({ ...depot, follow: ['prepared'], sort: 'updated_at' })],
   ['Dépôt: Dispatchées', owner, 'orders.list', () => ({ ...depot, follow: ['shipped'], taken: false, sort: 'shipped_at' })],
   ['Dépôt: Retours', owner, 'orders.list', () => ({ ...depot, conf: undefined, follow: ['returning'], sort: 'updated_at' })],
+  ['Suivi: counts', owner, 'suivi.counts', () => ({})],
+  ...['enlivraison', 'alertes', 'alertes_new', 'annules', 'livres', 'resolus'].map((tab) => [`Suivi: ${tab}`, owner, 'suivi.list', () => ({ tab, page: 1, pageSize: 50 })]),
+  ['Suivi: statistiques', owner, 'suivi.stats', () => ({ per: '30' })],
   ['Stats: overview2', owner, 'stats.overview2', range30],
   ['Stats: board confirmation', owner, 'stats.board', () => ({ ...range30(), area: 'confirmation' })],
   ['Stats: board dépôt', owner, 'stats.board', () => ({ ...range30(), area: 'depot' })],
@@ -94,6 +97,13 @@ const top = json(`SELECT s.queryid::text id, s.calls, round(s.mean_exec_time::nu
 // the real plans: auto_explain for the app's connections only while each screen is called once
 const since = new Date(Date.now() - 1000).toISOString();
 let log = '';
+const settingsOff = () =>
+  psql(`${['session_preload_libraries', 'auto_explain.log_min_duration', 'auto_explain.log_analyze', 'auto_explain.log_buffers', 'auto_explain.log_verbose', 'auto_explain.log_timing', 'compute_query_id'].map((k) => `ALTER DATABASE pilotix RESET ${k};`).join(' ')} SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'pilotix' AND pid <> pg_backend_pid();`);
+// stopped by hand in the middle: the settings go too
+process.on('SIGINT', () => {
+  settingsOff();
+  process.exit(130);
+});
 try {
   psql(`ALTER DATABASE pilotix SET session_preload_libraries = 'auto_explain'; ALTER DATABASE pilotix SET auto_explain.log_min_duration = 5;
     ALTER DATABASE pilotix SET auto_explain.log_analyze = on; ALTER DATABASE pilotix SET auto_explain.log_buffers = on; ALTER DATABASE pilotix SET compute_query_id = on;
@@ -104,7 +114,7 @@ try {
   await round(1);
   log = execFileSync('sh', ['-c', `docker logs --since "$1" "$2" 2>&1`, 'x', since, PG], { encoding: 'utf8', maxBuffer: 1 << 29 });
 } finally {
-  psql(`${['session_preload_libraries', 'auto_explain.log_min_duration', 'auto_explain.log_analyze', 'auto_explain.log_buffers', 'auto_explain.log_verbose', 'auto_explain.log_timing', 'compute_query_id'].map((k) => `ALTER DATABASE pilotix RESET ${k};`).join(' ')} SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'pilotix' AND pid <> pg_backend_pid();`);
+  settingsOff();
 }
 const plans = {};
 for (const b of log.split(/(?=^\d{4}-\d\d-\d\d [\d:.]+ \w+ \[\d+\])/m)) {

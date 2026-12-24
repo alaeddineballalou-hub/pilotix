@@ -189,6 +189,7 @@ core.boardCache.ttlMs = Number(process.env.BOARD_CACHE_MS ?? 20_000);
 function openPool(max = config.dbPoolMax, waitMs = 0): Pool {
   const pool = new Pool({
     connectionString: config.databaseUrl,
+    options: core.DB_SESSION_OPTIONS,
     max,
     maxUses: config.dbConnMaxUses,
     maxLifetimeSeconds: config.dbConnMaxSeconds,

@@ -21,7 +21,7 @@ import { KINDS } from '../couriers/kinds';
 import { type CommuneName, intl, matchCommune } from '../couriers/util';
 import { demoClaimFound, demoClaimState } from '../couriers/demo';
 import { SUB_ERREUR, SUB_MODIFIED } from '../couriers/alertstart';
-import { actedAtSql, alertTreatedSql, relivreSql, saverSql, savedSql, swapFromSql } from './alerttouch';
+import { actedAtSql, alertTreatedSql, relivreSql, saverSql, savedHintSql, savedSql, swapFromSql } from './alerttouch';
 import { tellGiven, tellTaken } from './inbox';
 import type { ClaimCategory, ClaimFound, ClaimMessage, ClaimSent, ClaimState, ParcelInfo, SwapSent, TrackItem } from '../couriers/types';
 import type { CourierKind } from '@pilotix/shared';
@@ -2280,7 +2280,9 @@ export interface ClairExtra {
 async function savedIds(ctx: Ctx): Promise<number[]> {
   return (
     await ctx.db.query(
-      `SELECT o.id FROM orders o WHERE o.follow_status = 'delivered' AND o.delivered_at >= $1
+      `WITH d AS MATERIALIZED (SELECT o.id FROM orders o WHERE o.follow_status = 'delivered' AND o.delivered_at >= $1),
+         m AS MATERIALIZED (SELECT DISTINCT e.order_id FROM order_events e WHERE e.order_id = ANY(ARRAY(SELECT d.id FROM d)) AND ${savedHintSql('e')})
+       SELECT o.id FROM orders o WHERE o.id = ANY(ARRAY(SELECT m.order_id FROM m)) AND o.follow_status = 'delivered' AND o.delivered_at >= $1
          AND ${savedSql('o')}${andSql(queueSql(ctx, readQueue(ctx)))}
        ORDER BY o.delivered_at DESC LIMIT 500`,
       [new Date(ctx.now() - 30 * DAY).toISOString()],

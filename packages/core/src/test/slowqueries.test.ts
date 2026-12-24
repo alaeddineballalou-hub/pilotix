@@ -1,11 +1,14 @@
 // S-06 (docs/slow-queries.md): the busy lists never read the whole `orders` or `order_events` table. The real SQL of
 // each screen is caught while it runs on several made-up shops, then PostgreSQL is asked how it does it (EXPLAIN, its own
-// choice, nothing forced). And the two looks S-06 made fast stay so: a phone (first or second) reads a few orders, the
-// parcels sent read their history once, with the same answer as the plain rule.
+// choice, nothing forced), and how many rows the lists read by an index. And what S-06 made fast stays so, with the same
+// answers as the plain rules: a phone, the parcels sent, the parcels cancelled, the orders saved, the last activity.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { DEMO_PASSWORD } from '@pilotix/shared';
-import { call, Ctx, Db, login, migrateAll, pgliteTenancy, seedLoad } from '../index';
+import { call, Ctx, Db, DB_SESSION_OPTIONS, login, migrateAll, pgliteTenancy, seedLoad } from '../index';
+import { savedSql } from '../modules/alerttouch';
 import { cancelDaySql, cancelledInSql, followChangedHintSql } from '../modules/statusday';
 import { migratedCopy, migratedDb } from './harness';
 
@@ -54,6 +57,12 @@ async function bigTables() {
   const rows = await db.query(`SELECT relname FROM pg_class WHERE relkind = 'r' AND reltuples > 200 AND (relname = 'orders' OR relname LIKE 'order\\_events\\_%')`);
   return new Set(rows.map((r: any) => String(r.relname)));
 }
+/** The rows a query reads in `orders` / `order_events`, whatever the way (the whole table, or all the shop's rows by an index). */
+async function rowsRead(sql: string, params: unknown[]) {
+  const ns = await plan(sql, params, true);
+  const of = (re: RegExp) => ns.filter((n) => re.test(n['Relation Name'] ?? '')).reduce((s, n) => s + ((n['Actual Rows'] ?? 0) + (n['Rows Removed by Filter'] ?? 0)) * (n['Actual Loops'] ?? 1), 0);
+  return { orders: of(/^orders$/), events: of(/^order_events/) };
+}
 async function run(ctx: Ctx, name: string, input: unknown) {
   caught = [];
   try {
@@ -79,12 +88,18 @@ test('Confirmation, Dépôt, Suivi, Statistiques, search by phone: never a full 
     [owner, 'orders.list', { follow: ['returning'], sort: 'updated_at', dir: 'asc', ...page }],
     [owner, 'orders.list', { q: one.phone, ...page }],
     [owner, 'suivi.counts', {}],
+    ...['enlivraison', 'alertes', 'alertes_new', 'annules', 'livres', 'resolus'].map((tab): [Ctx, string, unknown] => [owner, 'suivi.list', { tab, ...page }]),
+    [owner, 'suivi.stats', { per: '30' }],
     [owner, 'stats.overview2', { from: new Date(Date.now() - 30 * 86_400_000).toISOString(), to: new Date().toISOString() }],
     [owner, 'confirmation.overview', { per: '30' }],
     [owner, 'depot.stats', { per: '30' }],
     [agent, 'orders.counts', {}],
     [agent, 'orders.next', { skip: [] }],
   ];
+  // the lists (not the counts and the statistics, which need all the shop's orders): never all its orders, nor a big part
+  // of its history, even by an index. « Confirmées » is most of a shop: its limit is « not all ».
+  const LISTS = new Set(['confirmation.list', 'orders.list', 'suivi.list', 'suivi.counts', 'depot.pickList']);
+  const history = Number((await db.query('SELECT count(*) AS n FROM order_events'))[0].n);
   const full: string[] = [];
   let seen = 0;
   for (const [ctx, name, input] of screens) {
@@ -95,6 +110,10 @@ test('Confirmation, Dépôt, Suivi, Statistiques, search by phone: never a full 
       seen++;
       for (const n of await plan(q.sql, q.params))
         if (n['Node Type'] === 'Seq Scan' && big.has(n['Relation Name'] ?? '')) full.push(`${name}: ${n['Relation Name']} — ${q.sql.replace(/\s+/g, ' ').slice(0, 160)}`);
+      if (LISTS.has(name) && /^\s*(SELECT|WITH)/i.test(q.sql) && !/FOR UPDATE/i.test(q.sql)) {
+        const r = await rowsRead(q.sql, q.params);
+        if (r.orders > ORDERS * 0.9 || r.events > history / 3) full.push(`${name} ${JSON.stringify(input)}: ${r.orders} orders (of ${ORDERS}), ${r.events} steps (of ${history}) — ${q.sql.replace(/\s+/g, ' ').slice(0, 160)}`);
+      }
     }
   }
   assert.ok(seen > 25, `${seen} queries checked`);
@@ -143,6 +162,13 @@ test('Dépôt › Statistiques reads the history of the parcels sent once, never
   assert.equal(by.get(Number(sent[2].id))![2], null, 'nobody');
   const loops = (await plan(q.sql, q.params, true)).filter((n) => /^order_events/.test(n['Relation Name'] ?? '')).map((n) => n['Actual Loops'] ?? 0);
   assert.ok(loops.length > 0 && Math.max(...loops) <= 1, `the history read ${Math.max(...loops)} times`);
+  // and not all the shop's steps of these kinds (three days: over a month of a small shop, both are about the same).
+  // Measured here: about 330 of 4,000 steps; 1,150 when the order's index cannot be used
+  const near = [new Date(Date.now() - 3 * 86_400_000).toISOString(), q.params[1]];
+  const few = (await db.query(q.sql, near)).map((r: any) => r.id);
+  const history = Number((await db.query('SELECT count(*) AS n FROM order_events'))[0].n);
+  const { events } = await rowsRead(q.sql, near);
+  assert.ok(few.length > 0 && events < history / 6, `${events} steps read of ${history}, for ${few.length} parcels`);
 });
 
 test('the parcels cancelled in a period: the same ones as the rule asked parcel by parcel', async () => {
@@ -155,6 +181,43 @@ test('the parcels cancelled in a period: the same ones as the rule asked parcel 
     some += now.length;
   }
   assert.ok(some > 20, `${some} parcels compared`);
+  // the day is worked out only for the parcels of the period, once each: never for all those that ever came back
+  const p = [new Date(Date.now() - 3 * 86_400_000).toISOString(), new Date().toISOString()];
+  const back = Number((await db.query(`SELECT count(*) AS n FROM orders WHERE follow_status IN ('returning','returned')`))[0].n);
+  const near = Number((await db.query(`SELECT count(*) AS n FROM orders o WHERE o.follow_status IN ('returning','returned') AND ${followChangedHintSql('o', '$1', '$2')}`, p))[0].n);
+  const loops = (await plan(`SELECT o.id FROM sales o WHERE o.follow_status IN ('returning','returned') AND ${cancelledInSql('o', '$1', '$2')}`, p, true)).filter((n) => /^order_events/.test(n['Relation Name'] ?? '')).map((n) => n['Actual Loops'] ?? 0);
+  assert.ok(near < back / 2 && Math.max(...loops) <= Math.max(1, near), `the history read ${Math.max(...loops)} times for ${near} parcels of the period (${back} ever came back)`);
+});
+
+test('Suivi › Résolu: the same orders as the rule asked order by order, for each way of being saved', async () => {
+  const done = await db.query(`SELECT id, delivered_at FROM orders WHERE follow_status = 'delivered' AND delivered_at >= now() - interval '25 days' AND NOT is_exchange ORDER BY id LIMIT 6`);
+  assert.equal(done.length, 6);
+  const [who] = await db.query('SELECT id FROM profiles ORDER BY id LIMIT 1');
+  const step = (i: number, from: string | null, to: string, hours: number, data: object = {}, user: unknown = who.id) =>
+    db.query(`INSERT INTO order_events (order_id, kind, from_value, to_value, data, user_id, at) VALUES ($1, 'follow_status', $2, $3, $4, $5, $6)`, [done[i].id, from, to, JSON.stringify(data), user, new Date(new Date(done[i].delivered_at).getTime() - hours * 3_600_000).toISOString()]);
+  await step(0, 'shipped', 'alert', 9, {}, null);
+  await step(0, 'alert', 'out_for_delivery', 5); // « Relivrer »
+  await step(1, 'shipped', 'alert', 9, {}, null);
+  await step(1, 'returning', 'shipped', 5, { relink: 'true' }); // the customer's tap on the link
+  await step(2, 'prepared', 'shipped', 5, { swap_from: 1 }); // a swap
+  await step(3, 'cancelled', 'shipped', 5, { reroute: 'true' }); // swapped to the same customer
+  await step(4, 'shipped', 'alert', 9, {}, null);
+  await step(4, 'alert', 'shipped', 5, { courier: 'true' }); // the company's own news: not saved
+  await step(5, 'prepared', 'shipped', 5, { swap_from: 1 });
+  await step(5, 'shipped', 'shipped', 4, { unswap: 1 }); // the swap undone: not saved
+  const { sql } = await run(owner, 'suivi.counts', {});
+  const q = sql.find((x) => /ANY\(ARRAY\(SELECT m\.order_id FROM m\)\)/.test(x.sql));
+  assert.ok(q, 'the query of the orders saved');
+  const ids = (rows: any[]) => rows.map((r) => Number(r.id)).sort((a, b) => a - b);
+  const got = ids(await db.query(q.sql, q.params));
+  assert.deepEqual(got, ids(await db.query(`SELECT o.id FROM orders o WHERE o.follow_status = 'delivered' AND o.delivered_at >= $1 AND ${savedSql('o')}`, q.params)));
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => got.includes(Number(done[i].id))), [true, true, true, true, false, false]);
+});
+
+test('the server’s connections run without PostgreSQL’s JIT compiler', () => {
+  assert.equal(DB_SESSION_OPTIONS, '-c jit=off');
+  const src = readFileSync(join(__dirname, '..', '..', '..', '..', 'apps', 'server', 'src', 'core.service.ts'), 'utf8');
+  assert.equal(src.split('new Pool({').length - 1, src.split('options: core.DB_SESSION_OPTIONS').length - 1, 'every pool of the server');
 });
 
 test('the last activity: the six last steps, also in a shop quiet for more than two days', async () => {

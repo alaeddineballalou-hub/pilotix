@@ -33,6 +33,13 @@ export const DB_POOLS = {
   others: 4,
 } as const;
 
+/**
+ * Set on every connection of the server: PostgreSQL's JIT compiler off (ledger S-06, docs/slow-queries.md). It is made for
+ * reports of minutes; here it compiled Suivi › Statistiques for 11 seconds, a query that runs in 0.1 s (one piece per
+ * month of `order_events` and per look in it). No answer changes, only the time.
+ */
+export const DB_SESSION_OPTIONS = '-c jit=off';
+
 /** How many server copies fit in PostgreSQL's connections with these pool sizes (S-05: 2+ copies). */
 export function copiesThatFit(team: number = DB_POOLS.team, customers: number = DB_POOLS.customers, max: number = DB_POOLS.maxConnections): number {
   const room = max - DB_POOLS.reserved - DB_POOLS.others;
