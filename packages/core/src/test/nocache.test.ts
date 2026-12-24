@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { after, before, mock, test } from 'node:test';
 import ts from 'typescript';
 import { boardCache, CACHE_MS, call, Ctx, Db } from '../index';
+import { payModes } from '../modules/courierpay';
 import { EMAILS, setup } from './harness';
 
 /* ---------------------------------------- 1. the answers ---------------------------------------- */
@@ -31,6 +32,7 @@ before(async () => {
   ({ db, as } = await setup(200));
   boardCache.ttlMs = CACHE_MS.boards; // on, as the server does (off in the other tests)
   admin = await as(EMAILS.admin);
+  await payModes(admin); // the demo shop only: its first look at the Caisse makes its companies' made-up payments
   const watch = (d: Db): Db =>
     Object.create(d, {
       query: { value: (sql: string, params?: unknown[]) => (asked.push(sql), d.query(sql, params)) },
@@ -58,6 +60,35 @@ async function seen(read: () => Promise<Record<string, number | string>>, change
 const deliveredOrder = async () =>
   (await db.query(`SELECT id, ref, total, company_id FROM orders WHERE conf_status = 'confirmed' AND follow_status = 'delivered' AND NOT cashed AND NOT is_exchange AND livreur_id IS NULL AND company_id IS NOT NULL ORDER BY id DESC LIMIT 1`))[0] as any;
 const row = (list: any, id: number) => list.rows.find((o: any) => o.id === id);
+
+// First in the file: a cache already filled by another test would answer both readings and not be seen.
+/** The screens of money, stock and statuses (and their questions). Asked twice, each asks the database twice. */
+const EXACT: [string, unknown?][] = [
+  ['orders.list'], ['orders.counts'], ['confirmation.counts'], ['suivi.counts'], ['depot.counts'], ['confirmation.nouvelles'], ['depot.pickList'],
+  ['catalog.stock'], ['catalog.alerts'], ['catalog.forecast'], ['catalog.movements'], ['purchases.list'],
+  ['cash.due'], ['cash.livreurs'], ['cash.history'], ['caisse.overview'], ['caisse.mine'], ['caisse.settings'], ['admin.payroll', { month: new Date().toISOString().slice(0, 7) }],
+  ['stats.now'], ['stats.overview', range], ['stats.agents', range], ['stats.livreurs', range], ['stats.dashDepot', range], ['stats.dashSuivi', range], ['stats.dashLivreurs', range],
+  ['confirmation.list', { sub: 'nouvelles' }], ['suivi.list', { tab: 'enlivraison' }], ['caisse.view', { caisse: 'main' }],
+];
+/** The settings (and the rights, saved in them) may come from their caches (CACHE_MS); every other read counts. */
+const SETTINGS = /\b(FROM|INTO) settings\b|^SELECT id, roles, agency_id, can_manage_users, can_assign, can_affect FROM profiles$/i;
+const dataReads = async (name: string, input: unknown = {}, who = watched) => {
+  asked = [];
+  await call(name as any, who, input as any);
+  return asked.filter((s) => !SETTINGS.test(s));
+};
+
+test('every screen of money, stock and statuses asked again asks the database again', async () => {
+  for (const [name, input] of EXACT) {
+    const first = await dataReads(name, input);
+    assert.ok(first.length > 0, `${name} reads the shop’s data`);
+    assert.deepEqual(await dataReads(name, input), first, `${name}: the second answer came from memory`);
+  }
+  // an agent's own day (Accueil): theirs only, an administrator has none
+  const mine = await dataReads('stats.me', range, agent);
+  assert.ok(mine.length > 0, 'stats.me reads the shop’s data');
+  assert.deepEqual(await dataReads('stats.me', range, agent), mine, 'stats.me: the second answer came from memory');
+});
 
 test('money: an order’s total changed is at once in the order, the list, the money outside and the Caisse', async () => {
   const o = await deliveredOrder();
@@ -126,34 +157,6 @@ test('stock: pieces added are at once in the stock, what is available and what t
   const { was, now } = await seen(read, 'UPDATE stock SET qty = qty + 500 WHERE variant_id = $1 AND warehouse_id = $2', 'UPDATE stock SET qty = qty - 500 WHERE variant_id = $1 AND warehouse_id = $2', params);
   assert.equal(was.alert, 'alert');
   assert.deepEqual(now, { qty: Number(was.qty) + 500, available: Number(was.available) + 500, alert: 'fine' });
-});
-
-/** The screens of money, stock and statuses (and their questions). Asked twice, each asks the database twice. */
-const EXACT: [string, unknown?][] = [
-  ['orders.list'], ['orders.counts'], ['confirmation.counts'], ['suivi.counts'], ['depot.counts'], ['confirmation.nouvelles'], ['depot.pickList'],
-  ['catalog.stock'], ['catalog.alerts'], ['catalog.forecast'], ['catalog.movements'], ['purchases.list'],
-  ['cash.due'], ['cash.livreurs'], ['cash.history'], ['caisse.overview'], ['caisse.mine'], ['caisse.settings'], ['admin.payroll', { month: new Date().toISOString().slice(0, 7) }],
-  ['stats.now'], ['stats.overview', range], ['stats.agents', range], ['stats.livreurs', range], ['stats.dashDepot', range], ['stats.dashSuivi', range], ['stats.dashLivreurs', range],
-  ['confirmation.list', { sub: 'nouvelles' }], ['suivi.list', { tab: 'enlivraison' }], ['caisse.view', { caisse: 'main' }],
-];
-/** The settings (and the rights, saved in them) may come from their caches (CACHE_MS); every other read counts. */
-const SETTINGS = /\b(FROM|INTO) settings\b|^SELECT id, roles, agency_id, can_manage_users, can_assign, can_affect FROM profiles$/i;
-const dataReads = async (name: string, input: unknown = {}, who = watched) => {
-  asked = [];
-  await call(name as any, who, input as any);
-  return asked.filter((s) => !SETTINGS.test(s));
-};
-
-test('every screen of money, stock and statuses asked again asks the database again', async () => {
-  for (const [name, input] of EXACT) {
-    const first = await dataReads(name, input);
-    assert.ok(first.length > 0, `${name} reads the shop’s data`);
-    assert.deepEqual(await dataReads(name, input), first, `${name}: the second answer came from memory`);
-  }
-  // an agent's own day (Accueil): theirs only, an administrator has none
-  const mine = await dataReads('stats.me', range, agent);
-  assert.ok(mine.length > 0, 'stats.me reads the shop’s data');
-  assert.deepEqual(await dataReads('stats.me', range, agent), mine, 'stats.me: the second answer came from memory');
 });
 
 test('the one exception: a team board stays up to 20 s late, then is right', async () => {
@@ -332,7 +335,7 @@ const files = (dir: string): string[] =>
 /** Types that hold no answer: a number, a text, a date, a function, a connection, a timer. */
 const PLAIN = /^(number|string|boolean|Date|null|undefined|IORedis|Promise<void>|Queue(<.*>)?|Worker(<.*>)?|Server|NodeJS\.Timeout|readonly number\[\])$/;
 /** Things made once that hold no answer. */
-const TOOLS = /^(RegExp|Date|Logger|Error|TextEncoder|TextDecoder|Intl\.\w+|AsyncLocalStorage(<.*>)?)$/;
+const TOOLS = /^(RegExp|Date|Logger|Error|TextEncoder|TextDecoder|Intl\.\w+|AsyncLocalStorage(<.*>)?|URL|AbortController)$/;
 const bare = (e?: ts.Expression): ts.Expression | undefined => (e && (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e)) ? bare(e.expression) : e);
 
 /** The names a file keeps between two calls and that can hold an answer: its own variables and its classes' fields. */
@@ -341,16 +344,21 @@ function keeps(text: string): string[] {
   const out: string[] = [];
   // names filled later: `x.y = …`, `x[k] = …`, `x.set(…)`, `x.push(…)`
   const filled = new Set<string>();
+  const root = (n: ts.Expression): string => {
+    const b = bare(n)!;
+    if ((ts.isPropertyAccessExpression(b) || ts.isElementAccessExpression(b)) && bare(b.expression)!.kind !== ts.SyntaxKind.ThisKeyword) return root(b.expression);
+    return b.getText(sf);
+  };
   const look = (n: ts.Node): void => {
-    if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment && (ts.isPropertyAccessExpression(n.left) || ts.isElementAccessExpression(n.left))) filled.add(n.left.expression.getText(sf));
-    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && /^(set|add|push|unshift)$/.test(n.expression.name.text)) filled.add(n.expression.expression.getText(sf));
-    if (ts.isCallExpression(n) && n.expression.getText(sf) === 'Object.assign' && n.arguments.length) filled.add(n.arguments[0].getText(sf));
-    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && /^(globalThis|global)\b./.test(n.left.getText(sf))) out.push(n.left.getText(sf));
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment && (ts.isPropertyAccessExpression(n.left) || ts.isElementAccessExpression(n.left))) filled.add(root(n.left.expression));
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && /^(set|add|push|unshift|splice)$/.test(n.expression.name.text)) filled.add(root(n.expression.expression));
+    if (ts.isCallExpression(n) && n.expression.getText(sf) === 'Object.assign' && n.arguments.length) filled.add(root(n.arguments[0]));
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment && /^\(*(globalThis|global)\b./.test(n.left.getText(sf))) out.push(n.left.getText(sf));
     ts.forEachChild(n, look);
   };
   look(sf);
   // a class written in this file: its own fields are read below
-  const own = new Set(sf.statements.filter(ts.isClassDeclaration).map((c) => c.name?.text));
+  const own = new Set(sf.statements.filter(ts.isClassDeclaration).filter((c) => !c.heritageClauses?.some((h) => h.token === ts.SyntaxKind.ExtendsKeyword)).map((c) => c.name?.text));
   const plainType = (t: ts.TypeNode): boolean => {
     if (ts.isParenthesizedTypeNode(t)) return plainType(t.type);
     if (ts.isFunctionTypeNode(t)) return true;
@@ -366,11 +374,12 @@ function keeps(text: string): string[] {
     const empty = !!v && ((collection && !(v as ts.NewExpression).arguments?.length) || (ts.isObjectLiteralExpression(v) && !v.properties.length) || (ts.isArrayLiteralExpression(v) && !v.elements.length));
     const holder = !!v && (collection || ts.isObjectLiteralExpression(v) || ts.isArrayLiteralExpression(v));
     // an object of a class (`new LRUCache(…)`), a bare object, or what a cache maker gives (`memoize(…)`)
-    const made = !!v && !collection && ((ts.isNewExpression(v) && !TOOLS.test(v.expression.getText(sf)) && !own.has(v.expression.getText(sf))) || (ts.isCallExpression(v) && /cache|memo|lru|ttl|^Object\.create$/i.test(v.expression.getText(sf))));
+    const made = !!v && !collection && ((ts.isNewExpression(v) && !TOOLS.test(v.expression.getText(sf)) && !own.has(v.expression.getText(sf))) || (ts.isCallExpression(v) && /cache|memo|lru|^ttl|^Object\.create$/i.test(v.expression.getText(sf))));
+    const choice = !!v && ts.isConditionalExpression(v) && [v.whenTrue, v.whenFalse].some((x) => ts.isNewExpression(bare(x)!));
     if (fixed) {
       if (d.type && /^Readonly(Set|Map)</.test(d.type.getText(sf))) return;
       // a field given its value in the constructor
-      if (made || (!v && ts.isPropertyDeclaration(d)) || empty || (holder && (filled.has(name) || filled.has(`this.${name}`)))) out.push(name);
+      if (made || choice || (!v && ts.isPropertyDeclaration(d)) || empty || (holder && (filled.has(name) || filled.has(`this.${name}`)))) out.push(name);
       return;
     }
     // may be replaced: anything but a number, a text or yes/no written there
@@ -385,6 +394,7 @@ function keeps(text: string): string[] {
   };
   const top = (list: readonly ts.Statement[]): ts.Statement[] => list.flatMap((x) => (ts.isBlock(x) ? top(x.statements) : ts.isModuleDeclaration(x) && x.body && ts.isModuleBlock(x.body) ? top(x.body.statements) : [x]));
   for (const s of top(sf.statements)) if (ts.isVariableStatement(s) && !s.modifiers?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) for (const d of s.declarationList.declarations) check(d, !!(s.declarationList.flags & ts.NodeFlags.Const));
+  for (const s of sf.statements) if (ts.isExportAssignment(s) && ts.isNewExpression(bare(s.expression)!)) out.push('default');
   fields(sf);
   return out;
 }
@@ -412,6 +422,13 @@ test('the reader sees a new cache, however it is written, and not what holds no 
     'export class A { private readonly due: Map<number, Due>; constructor() { this.due = new Map(); } }',
     'let all: ReadonlyMap<number, Due> = new Map();',
     'function f(d: Due) { globalThis.due = d; }',
+    'const kept = { byShop: new Map() }; function f(d: Due) { kept.byShop.set(1, d); }',
+    'const kept = { byShop: {} as any }; function f(d: Due) { kept.byShop[1] = d; }',
+    'export class A { private kept = { byShop: new Map() }; f(d: Due) { this.kept.byShop.set(1, d); } }',
+    'function f(d: Due) { (globalThis as any).due ??= d; }',
+    'class Kept extends Map<number, Due> {} const due = new Kept();',
+    'const due = process.env.X ? new Map<number, Due>() : null;',
+    'export default new LRUCache({ max: 10 });',
     'namespace A { const due = new Map<number, Due>(); }',
     '{ const due = new Map<number, Due>(); }',
   ];
@@ -449,6 +466,6 @@ test('each cache keeps for its time of CACHE_MS and counts its reads', () => {
 /** The files that talk to Redis (queues, counters, words between the copies). None keeps a shop's money, stock or statuses there. */
 const REDIS = ['apistats', 'appbuilds', 'bothlock', 'cacheclear', 'cachestats', 'doctor', 'hookqueue', 'jobs', 'limits', 'liverelay', 'mailqueue', 'queuewait', 'ratelimit', 'zrshare'];
 test('no new file talks to Redis without its line', () => {
-  const found = HOMES.flatMap(files).filter((f) => /from '(ioredis|bullmq)'|(require|import)\('(ioredis|bullmq)'\)/.test(readFileSync(join(ROOT, f), 'utf8')));
+  const found = HOMES.flatMap(files).filter((f) => /from ['"](ioredis|bullmq)['"]|(require|import)\(['"](ioredis|bullmq)['"]\)/.test(readFileSync(join(ROOT, f), 'utf8')));
   assert.deepEqual(found.sort(), REDIS.map((n) => `apps/server/src/${n}.ts`).sort(), 'a new file keeping answers in Redis is a cache too: never money, stock or statuses');
 });
