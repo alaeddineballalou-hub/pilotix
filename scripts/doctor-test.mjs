@@ -294,6 +294,15 @@ const R = r.data;
 // every API request counted per day (S-15b): the requests of this test are in today's numbers, routes as patterns only
 check(Array.isArray(R.api) && R.api.length === 7 && R.api[0].requests > 0, 'API counts: the last 7 days, today with this test’s requests', R.api?.[0]);
 check((R.api ?? []).every((d) => d.errorRate >= 0 && d.errorRate <= 1 && d.p95Ms >= 0 && d.requests >= d.errors + d.refused), 'API counts: a clean error rate and p95 every day', R.api);
+check(R.caches?.length === 6 && R.caches.find((c) => c.name === 'sessions').today.hits > 0 && R.caches.find((c) => c.name === 'shops').today.misses > 0, 'memory caches: today’s reads of this server (S-03a)', R.caches);
+{
+  // the shop's own sign-in check counts too: 20 requests of one person, at least 20 more reads (the control room's few aside)
+  const reads = (rep) => ((x) => x.hits + x.misses)(rep.caches.find((c) => c.name === 'sessions').today);
+  const before = reads((await req('/platform/doctor', {}, OWN)).data);
+  for (let i = 0; i < 20; i++) await req('/rpc/me.get', {}, SHOP_ADMIN);
+  const after = reads((await req('/platform/doctor', {}, OWN)).data);
+  check(after - before >= 20, 'memory caches: the shops’ signed-in people are counted', { before, after });
+}
 check((R.api?.[0]?.slowest ?? []).every((x) => /^[A-Z]+ (\/api\/|\(no route\)|\(other\))/.test(x.route) && !/@|demo/.test(x.route)), 'API counts: routes are patterns (no e-mail, no shop)', R.api?.[0]?.slowest);
 {
   const h = await fetch(`${API}/health`);

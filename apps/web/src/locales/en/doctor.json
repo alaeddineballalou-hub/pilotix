@@ -843,6 +843,26 @@
     "none": "No app seen in the last 30 days.",
     "unknown": "Count not available: Redis does not answer."
   },
+  "caches": {
+    "title": "Server's quick memory",
+    "help": "The server keeps a few answers in memory for some seconds instead of reading them from the database again. The percentage says how many reads were answered from memory. Low with few reads: normal. Low with many reads: this memory is of little use.",
+    "name": "What is kept",
+    "kept": "Kept",
+    "today": "Today",
+    "week": "7 days",
+    "reads": "{{n}} reads",
+    "s": "{{n}} s",
+    "off": "Off",
+    "unknown": "Count not available: Redis does not answer.",
+    "n": {
+      "sessions": "Signed-in people",
+      "shops": "Stores",
+      "settings": "Pilotix settings",
+      "rights": "Role rights",
+      "boards": "Team boards",
+      "system": "Stores' system account"
+    }
+  },
   "cuts": {
     "title": "Cuts",
     "help": "When Pilotix stops answering on someone's screen, the screen itself tests each road at that moment, and the server adds their internet company. So every cut says where the road was cut.",

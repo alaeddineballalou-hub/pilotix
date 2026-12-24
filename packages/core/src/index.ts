@@ -72,6 +72,7 @@ export type { BoutiqueAllOut } from './modules/boutiquework';
 export { listPros, proByCode, computeProStats, STATS_HOURS } from './modules/pro';
 export * as pilotLearn from './modules/pilotlearn';
 export { boardCache } from './modules/board';
+export { CACHE_MS, cacheMeter, noteCache } from './cachemeter';
 export { pilotOn } from './modules/dellal';
 export { appEndpoint, canPush, fcmGone, fcmMessage, pushShopAdmins } from './modules/push';
 export { seedPos } from './modules/pos';

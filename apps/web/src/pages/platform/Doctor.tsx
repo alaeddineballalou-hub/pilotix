@@ -1,6 +1,6 @@
 // Control room › Doctor: the health of the Pilotix server — machine, database, background jobs, errors in the code,
 // shops that went silent, settings. Looks again every 15 seconds and when you come back to the page (no button). In the preview (no server) it shows an example.
-import type { DbWeek, DoctorAppBuild, DoctorCut, DoctorBreaker, DoctorFailedJob, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
+import type { DbWeek, DoctorAppBuild, DoctorCache, DoctorCut, DoctorBreaker, DoctorFailedJob, DoctorItem, DoctorTurnstile, RoadVerdict, ServerDoctorReport } from '@pilotix/shared';
 import { doctorScore, doctorSort, errorForClaude, roadTone } from '@pilotix/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -94,6 +94,7 @@ export function DoctorPage({ demo, owner }: { demo?: boolean; owner?: boolean })
       <DoctorList items={r.items} onAction={busy ? undefined : (id, kind) => act(id, kind)} />
       {r.cuts && <Cuts cuts={r.cuts} />}
       {r.apps !== undefined && <Apps apps={r.apps} />}
+      {r.caches !== undefined && <Caches caches={r.caches} />}
       <Card
         title={t('doctor.robot.title')}
         badge={
@@ -577,6 +578,49 @@ function Apps({ apps }: { apps: DoctorAppBuild[] | null }) {
   );
 }
 
+/** Control room › Doctor › Mémoire rapide: what each small memory cache of the server is worth (S-03a, server cachestats.ts). */
+function Caches({ caches }: { caches: DoctorCache[] | null }) {
+  const { t } = useTranslation();
+  const share = (r: DoctorCache['today']) => {
+    const all = r.hits + r.misses;
+    return all ? `${(Math.floor((r.hits / all) * 1000) / 10).toFixed(1)}\u00a0%` : '—';
+  };
+  return (
+    <Card title={t('doctor.caches.title')} help={t('doctor.caches.help')}>
+      {caches ? (
+        <table className="dr-jobs">
+          <thead>
+            <tr>
+              <th>{t('doctor.caches.name')}</th>
+              <th>{t('doctor.caches.kept')}</th>
+              <th>{t('doctor.caches.today')}</th>
+              <th>{t('doctor.caches.week')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {caches.map((c) => (
+              <tr key={c.name}>
+                <td>
+                  <b>{t(`doctor.caches.n.${c.name}`)}</b>
+                </td>
+                <td>{c.keptMs ? t('doctor.caches.s', { n: n(c.keptMs / 1000) }) : t('doctor.caches.off')}</td>
+                <td className="ltr">{share(c.today)}</td>
+                <td>
+                  <span className="ltr">{share(c.week)}</span>
+                  <br />
+                  <small className="muted">{t('doctor.caches.reads', { n: n(c.week.hits + c.week.misses) })}</small>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted">{t('doctor.caches.unknown')}</p>
+      )}
+    </Card>
+  );
+}
+
 function CutRow({ c }: { c: DoctorCut }) {
   const { t } = useTranslation();
   const isp = c.isp ?? t('doctor.cuts.ispUnknown');
@@ -752,6 +796,15 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
       { build: 86, week: 12, month: 14, lastDay: new Date(now).toISOString().slice(0, 10) },
       { build: 57, week: 1, month: 2, lastDay: new Date(now - 2 * 86_400_000).toISOString().slice(0, 10) },
       { build: 0, week: 0, month: 1, lastDay: new Date(now - 12 * 86_400_000).toISOString().slice(0, 10) },
+    ],
+    // S-03a: the server's memory caches (an example)
+    caches: [
+      { name: 'sessions', keptMs: 30_000, today: { hits: 18_420, misses: 1_260 }, week: { hits: 121_300, misses: 8_940 } },
+      { name: 'shops', keptMs: 15_000, today: { hits: 24_110, misses: 2_380 }, week: { hits: 158_700, misses: 16_020 } },
+      { name: 'settings', keptMs: 15_000, today: { hits: 6_050, misses: 1_410 }, week: { hits: 40_200, misses: 9_800 } },
+      { name: 'rights', keptMs: 10_000, today: { hits: 9_730, misses: 3_020 }, week: { hits: 66_100, misses: 20_900 } },
+      { name: 'boards', keptMs: 20_000, today: { hits: 140, misses: 310 }, week: { hits: 960, misses: 2_240 } },
+      { name: 'system', keptMs: 30_000, today: { hits: 7_880, misses: 640 }, week: { hits: 51_000, misses: 4_300 } },
     ],
     errors: [
       { at: ago(3), level: 'error', source: 'Courier sync', shop: 'boutique-amine', message: 'ZR: 401 Unauthorized (token expired)', count: 28 },

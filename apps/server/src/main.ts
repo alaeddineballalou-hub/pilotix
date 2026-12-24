@@ -21,6 +21,7 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import { ApiModule } from './api';
 import { keepAppBuilds, stopKeepingAppBuilds } from './appbuilds';
 import { keepApiStats, newRequestId, stopKeepingApiStats, tagConsole, watchRequests } from './apistats';
+import { keepCacheStats, stopKeepingCacheStats } from './cachestats';
 import { config } from './config';
 import { DoctorLogger, keepDoctor, stopKeepingDoctor, watchProcess, WORKER_DOCTOR_KEY } from './doctor';
 import * as core from '@pilotix/core';
@@ -51,6 +52,7 @@ class LimitsKeeper implements OnApplicationShutdown {
     await stopKeepingDoctor();
     await stopKeepingApiStats();
     await stopKeepingAppBuilds();
+    await stopKeepingCacheStats();
     await stopRateLimits();
     await shieldGate.stop();
     stopWorkerWatch();
@@ -67,6 +69,7 @@ class AppModule {}
 class WorkerKeeper implements OnApplicationShutdown {
   async onApplicationShutdown() {
     await stopKeepingDoctor();
+    await stopKeepingCacheStats();
     stopZrShared();
     stopBothLock();
   }
@@ -93,6 +96,8 @@ async function bootstrapWorker() {
   watchProcess();
   // every 10 s (when something changed): the website's Doctor reads the jobs from this copy (S-11b)
   await keepDoctor(config.redisUrl, undefined, WORKER_DOCTOR_KEY, 10_000);
+  // its caches' reads, added to the website's (S-03a)
+  await keepCacheStats(config.redisUrl);
   // ZR's speed limits, one budget for both processes (S-11e1)
   await keepZrShared();
   // and what must run once at a time, whichever process runs it (S-11f)
@@ -185,6 +190,8 @@ async function bootstrap() {
   await keepApiStats(config.redisUrl);
   // and which phone app each login session has (R-07b)
   await keepAppBuilds(config.redisUrl);
+  // and what each small memory cache answers (S-03a)
+  await keepCacheStats(config.redisUrl);
   // the landing pages' rate limits, shared by every copy of the server (S-04a)
   await keepRateLimits(config.redisUrl);
   // ZR's speed limits, one budget for both processes, and the red alerts when the worker is silent (S-11e1; one process:

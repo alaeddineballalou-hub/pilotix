@@ -92,7 +92,9 @@ export class McpController {
   private async person(ref: ShopRef, profileId: number): Promise<{ tv: number; session: Session } | null> {
     const key = `${ref.shop.id}:${profileId}`;
     const hit = this.people.get(key);
-    if (hit && Date.now() - hit.at < 30_000 && hit.ep === this.core.authEpoch) return hit.session ? { tv: hit.tv, session: hit.session } : null;
+    const fresh = !!hit && Date.now() - hit.at < core.CACHE_MS.sessions && hit.ep === this.core.authEpoch;
+    core.noteCache('sessions', fresh);
+    if (hit && fresh) return hit.session ? { tv: hit.tv, session: hit.session } : null;
     const ep = this.core.authEpoch;
     const p = await core.profileById(ref.db, profileId);
     // closed accounts are out; a partner's person inside a store works from the partner's space, never from here

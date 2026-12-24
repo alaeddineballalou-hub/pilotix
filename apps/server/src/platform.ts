@@ -65,7 +65,9 @@ export class PlatformGuard implements CanActivate {
     }
     if (c.typ !== 'staff' || !c.st) throw new UnauthorizedException('Session expirée, reconnectez-vous');
     const hit = staffCache.get(Number(c.st));
-    if (hit && Date.now() - hit.at < 30_000 && hit.tv === c.tv) {
+    const fresh = !!hit && Date.now() - hit.at < core.CACHE_MS.sessions && hit.tv === c.tv;
+    core.noteCache('sessions', fresh);
+    if (hit && fresh) {
       req.staff = hit.staff;
       return true;
     }

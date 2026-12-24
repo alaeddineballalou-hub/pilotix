@@ -212,7 +212,9 @@ export class AuthGuard implements CanActivate {
     const key = `${ref.shop.id}:${id}`;
     const hit = this.cache.get(key);
     // a token of another version than the cached one (just logged in again, password just changed): read again
-    if (hit && Date.now() - hit.at < 30_000 && tv === hit.tv && hit.ep === this.core.authEpoch) {
+    const fresh = !!hit && Date.now() - hit.at < core.CACHE_MS.sessions && tv === hit.tv && hit.ep === this.core.authEpoch;
+    core.noteCache('sessions', fresh);
+    if (hit && fresh) {
       await tooManyActions(countKey(ref, key, req));
       Object.assign(req, { session: hit.s, shop: ref });
       noteRequestWho(ref.shop.slug, key);

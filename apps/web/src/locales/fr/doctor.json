@@ -843,6 +843,26 @@
     "none": "Aucune app vue ces 30 derniers jours.",
     "unknown": "Compte indisponible : Redis ne répond pas."
   },
+  "caches": {
+    "title": "Mémoire rapide du serveur",
+    "help": "Le serveur garde quelques réponses en mémoire pendant quelques secondes au lieu de les relire dans la base. Le pourcentage dit combien de lectures ont été répondues de mémoire. Bas avec peu de lectures : normal. Bas avec beaucoup de lectures : cette mémoire sert peu.",
+    "name": "Ce qui est gardé",
+    "kept": "Gardé",
+    "today": "Aujourd'hui",
+    "week": "7 jours",
+    "reads": "{{n}} lectures",
+    "s": "{{n}} s",
+    "off": "Arrêtée",
+    "unknown": "Compte indisponible : Redis ne répond pas.",
+    "n": {
+      "sessions": "Personnes connectées",
+      "shops": "Boutiques",
+      "settings": "Réglages de Pilotix",
+      "rights": "Droits des rôles",
+      "boards": "Tableaux des équipes",
+      "system": "Compte système des boutiques"
+    }
+  },
   "cuts": {
     "title": "Coupures",
     "help": "Quand Pilotix ne répond plus sur l'écran de quelqu'un, l'écran teste lui-même chaque route à ce moment-là, et le serveur ajoute son fournisseur internet. Ainsi chaque coupure dit où la route était coupée.",

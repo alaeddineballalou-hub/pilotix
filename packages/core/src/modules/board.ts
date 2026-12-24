@@ -3,6 +3,7 @@
 // manager sees where the team stands, who needs help and on what; and an agent sees their own day next to the team's.
 import { addWorkMinutes, claimReasonsOf, CONF_CONFIRMED, CONF_TODO, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, nextDue, ORDER_TEAM, SHOP_MANAGERS } from '@pilotix/shared';
 import { z } from 'zod';
+import { noteCache } from '../cachemeter';
 import { iso, num } from '../db';
 import { Ctx, proc } from '../rpc';
 import { getSetting } from '../settings';
@@ -657,7 +658,9 @@ function cachedBoard<T>(ctx: Ctx, i: unknown, make: () => Promise<T>): Promise<T
   const key = `${ctx.shop?.id ?? 0}:${ctx.session.profile.id}:${JSON.stringify(i)}`;
   const now = Date.now();
   const hit = boards.get(key);
-  if (hit && now - hit.at < boardCache.ttlMs) return hit.v as Promise<T>;
+  const fresh = !!hit && now - hit.at < boardCache.ttlMs;
+  noteCache('boards', fresh);
+  if (hit && fresh) return hit.v as Promise<T>;
   if (boards.size >= boardCache.max) for (const [k, e] of boards) if (now - e.at >= boardCache.ttlMs || boards.size >= boardCache.max) boards.delete(k); else break;
   const v = make();
   boards.set(key, { at: now, v });

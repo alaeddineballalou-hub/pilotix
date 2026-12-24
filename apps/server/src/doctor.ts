@@ -19,6 +19,7 @@ import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
 import { appBuildReport } from './appbuilds';
 import { apiDayOf, apiDays, currentRequestId, currentRequestWho } from './apistats';
+import { cacheReport } from './cachestats';
 import { newerWatch, readSamples, robotReport, type Sample as WatchSample, watchCopy, watchFrom, watchItems, watchState } from './watchers';
 import { listCuts } from './cuts';
 import { shieldGate, shieldItem } from './shields';
@@ -1618,5 +1619,7 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
     api: await apiDays(7).catch(() => []),
     // how many login sessions are on each phone app (R-07b)
     apps: await appBuildReport().catch(() => null),
+    // what each small memory cache answered, today and over 7 days (S-03a)
+    caches: await cacheReport().catch(() => null),
   };
 }

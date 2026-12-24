@@ -396,6 +396,22 @@ export interface ServerDoctorReport {
   api?: DoctorApiDay[];
   /** R-07b: the phone apps in use, the newest build first; null: Redis cannot be read now (server appbuilds.ts) */
   apps?: DoctorAppBuild[] | null;
+  /** S-03a: what each small memory cache answered; null: Redis cannot be read now (server cachestats.ts) */
+  caches?: DoctorCache[] | null;
+}
+
+/** The server's small memory caches whose reads are counted (S-03a; how long each keeps: core › CACHE_MS). */
+export const CACHE_NAMES = ['sessions', 'shops', 'settings', 'rights', 'boards', 'system'] as const;
+export type CacheName = (typeof CACHE_NAMES)[number];
+
+/** One cache's reads: answered from memory (hits), read again from the database (misses). */
+export interface DoctorCache {
+  name: CacheName;
+  /** how long an answer is kept, ms (0: this cache is off) */
+  keptMs: number;
+  today: { hits: number; misses: number };
+  /** today and the 6 days before */
+  week: { hits: number; misses: number };
 }
 
 /** One build of the phone app: how many login sessions use it (each counted under the last build it was seen with). */

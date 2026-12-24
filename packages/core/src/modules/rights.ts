@@ -30,6 +30,7 @@ import {
 } from '@pilotix/shared';
 import { z } from 'zod';
 import type { Db } from '../db';
+import { CACHE_MS, noteCache } from '../cachemeter';
 import { num, numOrNull } from '../db';
 import { bad, type Ctx, forbidden, notFound, proc } from '../rpc';
 import { agencyLead } from './agencyscope';
@@ -40,7 +41,6 @@ import { getPrefs } from './prefs';
 export const rightsApply = (ctx: Pick<Ctx, 'shop'>) => !ctx.shop?.kind || ctx.shop.kind === 'store';
 
 const KEY = 'roleRights';
-const TTL = 10_000;
 const cache = new WeakMap<Db, { at: number; v: Promise<RoleRights> }>();
 
 /** each change of a boutique's rights here: what was worked out for a person before it is read again */
@@ -57,7 +57,9 @@ export const forgetRights = (db: Db) => {
  */
 export async function boutiqueRights(db: Db): Promise<RoleRights> {
   const hit = cache.get(db);
-  if (hit && Date.now() - hit.at < TTL) return hit.v;
+  const fresh = !!hit && Date.now() - hit.at < CACHE_MS.rights;
+  noteCache('rights', fresh);
+  if (hit && fresh) return hit.v;
   const v = (async () => {
     const row = (await db.query<{ value: unknown }>('SELECT value FROM settings WHERE key = $1', [KEY]))[0];
     if (row) return withCustom(db, cleanRoleRights(row.value));

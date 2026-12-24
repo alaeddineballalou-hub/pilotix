@@ -135,7 +135,10 @@ test('the board cache: off by default; on, the same person asking again gets the
   const a1: any = await call('stats.board', admin, { ...r, area: 'confirmation' });
   const a2: any = await call('stats.board', admin, { ...r, area: 'confirmation' });
   assert.notEqual(a1, a2, 'off: worked out each time');
+  const { cacheMeter } = await import('../cachemeter');
+  const reads: string[] = [];
   boardCache.ttlMs = 60_000;
+  cacheMeter.count = (name, hit) => name === 'boards' && reads.push(hit ? 'hit' : 'miss');
   try {
     const [b1, b2]: any[] = await Promise.all([call('stats.board', admin, { ...r, area: 'confirmation' }), call('stats.board', admin, { ...r, area: 'confirmation' })]);
     assert.equal(b1, b2, 'asked twice at once: worked out once');
@@ -145,7 +148,10 @@ test('the board cache: off by default; on, the same person asking again gets the
     assert.ok(mgr.members.length < b1.members.length, 'the manager still sees only his team');
     const other: any = await call('stats.board', admin, { ...r, area: 'suivi' });
     assert.notEqual(other, b1, 'another question: its own answer');
+    // S-03a: each read counted once, as answered from memory or worked out
+    assert.deepEqual(reads, ['miss', 'hit', 'hit', 'miss', 'miss']);
   } finally {
+    cacheMeter.count = null;
     boardCache.ttlMs = 0;
   }
 });

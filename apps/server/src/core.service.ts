@@ -174,10 +174,8 @@ export interface ShopRef {
  */
 export const intake = (ref: ShopRef): ShopRef => (ref.status.state === 'expired' ? { ...ref, rules: { ...ref.rules, locked: false } } : ref);
 
-const SHOP_TTL = 15_000;
-
 // a team's board asked again within 20 s: the same answer (some thirty reads each time)
-core.boardCache.ttlMs = Number(process.env.BOARD_CACHE_MS ?? 20_000);
+core.boardCache.ttlMs = Number(process.env.BOARD_CACHE_MS ?? core.CACHE_MS.boards);
 
 /**
  * The database connections. Each one is replaced after DB_CONN_MAX_USES queries or DB_CONN_MAX_SECONDS: a connection
@@ -469,7 +467,10 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
 
   /** The platform's settings (trial, payment details, message to shops), kept 15 s. */
   settings(): Promise<PlatformSettings> {
-    if (this.settingsCache && Date.now() - this.settingsCache.at < SHOP_TTL) return this.settingsCache.p;
+    const kept = this.settingsCache;
+    const fresh = !!kept && Date.now() - kept.at < core.CACHE_MS.settings;
+    core.noteCache('settings', fresh);
+    if (kept && fresh) return kept.p;
     const p = core.platformSettings(this.t);
     this.settingsCache = { at: Date.now(), p };
     p.catch(() => (this.settingsCache = null));
@@ -527,7 +528,9 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
   shop(by: { id: number } | { slug: string } | { primary: true }): Promise<ShopRef | null> {
     const key = 'id' in by ? `i${by.id}` : 'slug' in by ? `s${by.slug}` : 'primary';
     const hit = this.cache.get(key);
-    if (hit && Date.now() - hit.at < SHOP_TTL) return hit.p;
+    const fresh = !!hit && Date.now() - hit.at < core.CACHE_MS.shops;
+    core.noteCache('shops', fresh);
+    if (hit && fresh) return hit.p;
     const p = (async () => {
       const s = await core.loadShop(this.t, by);
       if (!s) return null;
@@ -663,7 +666,9 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
    */
   systemSession(ref: ShopRef): Promise<Session> {
     const hit = this.sys.get(ref.shop.id);
-    if (hit && Date.now() - hit.at < 30_000) return hit.s;
+    const fresh = !!hit && Date.now() - hit.at < core.CACHE_MS.system;
+    core.noteCache('system', fresh);
+    if (hit && fresh) return hit.s;
     const s = (async () => {
       const r = (await ref.db.query(`SELECT id FROM profiles WHERE 'admin' = ANY(roles) AND active ORDER BY id LIMIT 1`))[0];
       if (!r) throw new Error(`No admin account in shop ${ref.shop.slug}`);
