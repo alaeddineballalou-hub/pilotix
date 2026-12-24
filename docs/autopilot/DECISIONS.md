@@ -723,7 +723,7 @@ The next run applies it.
 - Answer: A — start Phase 3 now: « P2 done » means every P2 row done except P2-09, P2-09a and P2-09b. « Start Phase 3 », 23 Dec 2026 (the owner, in the autopilot’s chat)
 
 ### D50 — The report of the old mistakes: only the list, without the advice?
-- Status: open
+- Status: closed
 - Holds: P2-09a, P2-09b, P2-09
 - Why it needs you: the second AI looked once more, as you asked (D48), and said no again. So the tool is not on `main`,
   and only you can choose what it becomes.
@@ -735,7 +735,7 @@ The next run applies it.
   mistakes stay as they are. Nothing changes for the shops today, A, B or C.
 - Options: A) only the list, no advice, then one check by the second AI (recommended)  B) repair the advice and check again
   C) leave it aside
-- Answer:
+- Answer: A — only the list, no advice, then one check by the second AI. 24 Dec 2026 (the owner, in chat)
 
 ### D51 — May the next tasks start before Node 22 is on your PC?
 - Status: closed
