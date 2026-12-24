@@ -88,7 +88,7 @@ after 0.8 s, and nothing moves while it loads (CLS 0).
 
 **Not in these times:** opening the connection. Chrome's throttling adds one delay per request; a real phone first asks for the
 name, then opens TCP and TLS, and the line speeds up little by little: about 4 delays more, so roughly 0.6 s on 4G faible
-(an estimate, not measured). An ordinary page stays near 1.6 s; the worst HD photo comes to about 2.5 s, the limit. Not measured
+(an estimate, not measured). An ordinary page stays near 1.5 s; the worst HD photo comes to about 2.5 s, the limit. Not measured
 either: the live road (Cloudflare, HTTP/2), a real phone, Meta's and TikTok's scripts (the staging browser reaches nothing outside
 the PC), group pages. How heavy the shops' real photos are is not known here.
 
