@@ -43,7 +43,7 @@ import { getSetting } from '../settings';
 import { agencyLead, andSql, listScopeSql, rowScopeSql } from './agencyscope';
 import { companyRules, FEE_COLS, noOrderAccess, parcelFees } from './orders';
 import { moveStock } from './catalog';
-import { cancelDaySql, followChangedHintSql } from './statusday';
+import { cancelDaySql, cancelledInSql } from './statusday';
 
 const id = z.number().int().positive();
 const dateStr = z.string().min(10).max(40);
@@ -418,7 +418,7 @@ export async function savFaultsOf(ctx: Ctx, tickets: { ticketId: number; type: s
  *  agent manager: his team's, listScopeSql), so the card's numbers match the page's. */
 async function returnsOf(ctx: Ctx, from: string, to: string): Promise<number[]> {
   return (
-    await ctx.db.query(`SELECT o.id FROM sales o WHERE ${RETURNS} AND ${followChangedHintSql('o', '$1', '$2')} AND ${BACK_AT} >= $1 AND ${BACK_AT} < $2${andSql(listScopeSql(ctx))}`, [from, to])
+    await ctx.db.query(`SELECT o.id FROM sales o WHERE ${RETURNS} AND ${cancelledInSql('o', '$1', '$2')}${andSql(listScopeSql(ctx))}`, [from, to])
   ).map((r: any) => num(r.id));
 }
 
@@ -640,10 +640,15 @@ function median(xs: number[]) {
  *  the pay's person). */
 async function sentOf(db: Db, from: string, to: string) {
   const rows = await db.query(
-    `SELECT o.id, o.ref, o.customer_name, o.shipped_at,
-            GREATEST(o.confirmed_at, (SELECT max(e.at) FROM order_events e WHERE e.order_id = o.id AND e.kind = 'conf_status' AND e.from_value = 'no_stock' AND e.to_value = 'confirmed')) AS start,
-            (SELECT e.user_id FROM order_events e WHERE e.order_id = o.id AND e.kind = 'follow_status' AND e.to_value = 'prepared' ORDER BY e.at DESC LIMIT 1) AS prep
-       FROM sales o WHERE o.shipped_at >= $1 AND o.shipped_at < $2`,
+    // the history of all these orders read once: a lookup per order goes through every month of it (S-06, docs/slow-queries.md)
+    `WITH s AS MATERIALIZED (SELECT o.id, o.ref, o.customer_name, o.shipped_at, o.confirmed_at FROM sales o WHERE o.shipped_at >= $1 AND o.shipped_at < $2),
+     h AS (SELECT e.order_id, max(e.at) FILTER (WHERE e.kind = 'conf_status') AS back,
+                  (array_agg(e.user_id ORDER BY e.at DESC) FILTER (WHERE e.kind = 'follow_status'))[1] AS prep
+             FROM order_events e
+            WHERE e.order_id = ANY(ARRAY(SELECT s.id FROM s))
+              AND ((e.kind = 'conf_status' AND e.from_value = 'no_stock' AND e.to_value = 'confirmed') OR (e.kind = 'follow_status' AND e.to_value = 'prepared'))
+            GROUP BY 1)
+     SELECT s.id, s.ref, s.customer_name, s.shipped_at, GREATEST(s.confirmed_at, h.back) AS start, h.prep FROM s LEFT JOIN h ON h.order_id = s.id ORDER BY s.shipped_at, s.id`,
     [from, to],
   );
   return rows.map((r: any) => {
@@ -765,7 +770,7 @@ export const faultsProcs = {
   /** An agent's own errors (his dashboard, the depot's « Mes erreurs »): never anyone else's. */
   'faults.mine': proc(null, Period, async (ctx, i) => {
     const me = ctx.session.profile.id;
-    await ensureFaults(ctx.db, (await ctx.db.query(`SELECT o.id FROM sales o WHERE ${RETURNS} AND ${followChangedHintSql('o', '$1', '$2')} AND ${BACK_AT} >= $1 AND ${BACK_AT} < $2`, [i.from, i.to])).map((r: any) => num(r.id)));
+    await ensureFaults(ctx.db, (await ctx.db.query(`SELECT o.id FROM sales o WHERE ${RETURNS} AND ${cancelledInSql('o', '$1', '$2')}`, [i.from, i.to])).map((r: any) => num(r.id)));
     const rows = (await ctx.db.query('SELECT * FROM order_faults WHERE person_id = $1 AND at >= $2 AND at < $3 ORDER BY at DESC', [me, i.from, i.to])).map(toRow);
     const orders = await ordersOf(ctx.db, rows.map((r) => r.order_id));
     const handled = await handledBy(ctx.db, i.from, i.to);

@@ -21,6 +21,15 @@ export const cancelDaySql = (o = 'o') => `coalesce((SELECT max(e.at) FROM order_
     AND e.kind = 'follow_status' AND e.to_value IN ${ANNULE} AND coalesce(e.from_value, '') NOT IN ${ANNULE}
     AND e.at >= ${o}.created_at), ${o}.returning_at, ${o}.returned_at, ${o}.updated_at)`;
 
+/**
+ * The parcels cancelled (cancelDaySql) in [from, to). The day costs a lookup in the history per parcel: here it is read
+ * once, and only for the parcels the hint keeps — written as two conditions beside the hint, Postgres read it twice for
+ * every parcel that ever came back (ledger S-06: 420 ms on a 50,000-order shop, docs/slow-queries.md). OFFSET 0 keeps it so.
+ */
+export const cancelledInSql = (o: string, from: string, to: string) =>
+  `${o}.id IN (SELECT d.id FROM (SELECT b.id, ${cancelDaySql('b')} AS day FROM orders b
+    WHERE b.follow_status IN (${SQL_FOLLOW_BACK}) AND ${followChangedHintSql('b', from, to)} OFFSET 0) d WHERE ${betweenSql('d.day', from, to)})`;
+
 /** The day an order's confirmation status last changed (cancelled, fake, wrong number…). */
 export const confDaySql = (o = 'o') =>
   `coalesce((SELECT max(e.at) FROM order_events e WHERE e.order_id = ${o}.id AND e.kind = 'conf_status' AND e.at >= ${o}.created_at), ${o}.updated_at)`;

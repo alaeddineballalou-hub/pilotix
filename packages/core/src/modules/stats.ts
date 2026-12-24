@@ -480,11 +480,15 @@ async function overview(ctx: Ctx, r: RangeT) {
        FROM sales o ORDER BY o.created_at DESC, o.id DESC LIMIT 6`,
     [],
   );
-  const act = await ctx.db.query(
-    `SELECT e.at, e.kind, e.to_value, e.note, o.ref, o.id, p.name AS who FROM order_events e JOIN sales o ON o.id = e.order_id LEFT JOIN profiles p ON p.id = e.user_id
-      WHERE e.kind IN ('conf_status','follow_status','created') AND e.at <= $1 ORDER BY e.at DESC, e.id DESC LIMIT 6`,
-    [isoNow(ctx)],
-  );
+  const lastSteps = (since: string | null) =>
+    ctx.db.query(
+      `SELECT e.at, e.kind, e.to_value, e.note, o.ref, o.id, p.name AS who FROM order_events e JOIN sales o ON o.id = e.order_id LEFT JOIN profiles p ON p.id = e.user_id
+        WHERE e.kind IN ('conf_status','follow_status','created') AND e.at <= $1${since ? ' AND e.at >= $2' : ''} ORDER BY e.at DESC, e.id DESC LIMIT 6`,
+      since ? [isoNow(ctx), since] : [isoNow(ctx)],
+    );
+  // the last six are nearly always of the last two days: the whole history is read only for a shop quieter than that (S-06)
+  let act = await lastSteps(new Date(ctx.now() - 2 * 86_400_000).toISOString());
+  if (act.length < 6) act = await lastSteps(null);
   return {
     kpis: {
       revenue: num(cur.revenue),
