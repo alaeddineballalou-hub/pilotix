@@ -93,7 +93,7 @@ async function madeUpPhotos(browser) {
       const small = (w, q) => { const k = document.createElement('canvas'); k.width = w; k.height = w * 1.25; k.getContext('2d').drawImage(c, 0, 0, k.width, k.height); return k.toDataURL('image/jpeg', q); };
       // the product's small photo: the heaviest the server takes (200 000 characters)
       let heaviest = '';
-      for (let w = 400; w <= 1600; w += 100) { const u = small(w, 0.85); if (u.length > 200_000) break; heaviest = u; }
+      for (let w = 400; w <= 1600; w += 20) { const u = small(w, 0.85); if (u.length > 200_000) break; heaviest = u; }
       return { e, hd: small(1600, 0.9).split(',')[1], thumb: small(320, 0.7), heaviest };
     }, o);
     await page.close();
@@ -156,7 +156,7 @@ async function makePages(browser) {
 }
 
 // ---------------------------------------------------------------- one visit
-async function visit(browser, url, netName) {
+async function visit(browser, url, netName, withPhoto) {
   const ctx = await browser.newContext(PHONE);
   try {
     const page = await ctx.newPage();
@@ -175,7 +175,7 @@ async function visit(browser, url, netName) {
       const mi = document.getElementById('mi');
       const main = mi?.currentSrc ? performance.getEntriesByName(mi.currentSrc)[0] : null;
       return {
-        ...window.__m, shown: !!document.getElementById('f'), drawn: !mi || mi.tagName !== 'IMG' || (mi.complete && mi.naturalWidth > 0),
+        ...window.__m, shown: !!document.getElementById('f'), drawn: mi?.tagName === 'IMG' && mi.complete && mi.naturalWidth > 0,
         fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null,
         ttfb: nav.responseStart, htmlEnd: nav.responseEnd, htmlKB: nav.encodedBodySize / 1024,
         photo: main ? { file: main.name.split('/').slice(-3).join('/'), start: main.startTime, end: main.responseEnd, KB: main.encodedBodySize / 1024 } : null,
@@ -183,7 +183,7 @@ async function visit(browser, url, netName) {
       };
     });
     // a page that did not really show must stop the measure, not give a quick time
-    if (!m.shown || !m.drawn || !m.lcp) throw new Error(`${url}: the page or its photo did not show (${JSON.stringify(m).slice(0, 300)})`);
+    if (!m.shown || !m.lcp || (withPhoto && (!m.drawn || m.lcp.id !== 'mi'))) throw new Error(`${url}: the page or its photo did not show (${JSON.stringify(m).slice(0, 300)})`);
     return { ...m, totalKB: meter.take() / 1024 };
   } finally {
     await ctx.close();
@@ -202,10 +202,10 @@ try {
   console.log(`made-up photos, KB at 480 / 720 / 960 px wide: ${Object.entries(sizes).map(([k, b]) => `${k} ${[b.w480, b.w720, b.w960].map((x) => Math.round(x / 1024)).join(' / ')}`).join(' · ')}`);
   // the first visit of each page, apart: the server makes a product's HD copies then, and keeps them
   for (const p of PAGES) {
-    const first = await visit(browser, made.urls[p], NETS[0]);
+    const first = await visit(browser, made.urls[p], NETS[0], p !== 'text');
     results.push({ net: NETS[0], page: p, run: 0, ...first });
   }
-  for (const n of NETS) for (let i = 1; i <= RUNS; i++) for (const p of PAGES) results.push({ net: n, page: p, run: i, ...(await visit(browser, made.urls[p], n)) });
+  for (const n of NETS) for (let i = 1; i <= RUNS; i++) for (const p of PAGES) results.push({ net: n, page: p, run: i, ...(await visit(browser, made.urls[p], n, p !== 'text')) });
 } finally {
   await browser.close();
 }
