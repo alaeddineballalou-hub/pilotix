@@ -203,6 +203,7 @@
     "age": "Âge",
     "variant": "Couleur",
     "allColors": "Toutes les couleurs",
+    "firstColors": "Les {{n}} premières couleurs",
     "places": {
       "garden": "Jardin",
       "bedroom": "Chambre",

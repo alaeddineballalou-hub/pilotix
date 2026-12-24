@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db, login, migrate, migrateAll, PCtx, pgliteTenancy, platformCall, seedBase, ServerHooks, shopCtx, shopStatus, staffLogin } from '../index';
 import { ageAr, ageChoices, ageWords, arStrengths, atelierPrompt, atelierVideoPrompt, ideaAges, productAge, readAge, sizeOf } from '../modules/atelier';
-import { higgsBody, higgsfieldImage, higgsfieldVideoCheck, higgsfieldVideoStart, higgsVideoBody } from '../higgsfield';
+import { higgsBody, higgsfieldForget, higgsfieldImage, higgsfieldVideoCheck, higgsfieldVideoStart, higgsVideoBody } from '../higgsfield';
+import { atelierToday, pilotToday } from '../platform/pilotai';
 import { loadShop, passwordFromLink } from '../platform';
 import type { Tenancy } from '../platform/tenancy';
 
@@ -70,6 +71,14 @@ test('the age in the guide’s words, in months, and how the ad writes it in Ara
     ['', null, null],
     ['taille unique', null, null],
     ['jusqu’à 15 kg', null, null],
+    // a weight, a size or a count beside the age is never an age (the auditor's cases, 24 Dec 2026)
+    ['1 à 3 ans, jusqu’à 15 kg', { kind: 'range', min: 12, max: 36 }, 'من 1 إلى 3 سنوات'],
+    ['من 1 إلى 3 سنوات، حتى 15 كغ', { kind: 'range', min: 12, max: 36 }, 'من 1 إلى 3 سنوات'],
+    ['0-3 mois (3-6 kg)', { kind: 'range', min: 0, max: 3 }, 'من الولادة إلى 3 أشهر'],
+    ['0 à 6 mois, 2.5 à 8 kg', { kind: 'range', min: 0, max: 6 }, 'من الولادة إلى 6 أشهر'],
+    ['dès 3 ans, pour 2 enfants', { kind: 'from', min: 36, max: null }, 'ابتداءً من 3 سنوات'],
+    ['12P : de 2 à 4 ans', { kind: 'range', min: 24, max: 48 }, 'من 2 إلى 4 سنوات'],
+    ['0-12 mois, 70 x 40 cm', { kind: 'range', min: 0, max: 12 }, 'من الولادة إلى سنة'],
   ];
   for (const [text, range, ar] of cases) {
     assert.deepEqual(readAge(text), range, text);
@@ -168,8 +177,8 @@ test('Higgsfield: a photo is put on its storage first, the request followed to i
     if (u.endsWith('/files/generate-upload-url')) return ok({ upload_url: 'https://store.example/up/1', public_url: 'https://cdn.example/p1.jpg', upload_headers: { 'x-amz-tagging': 'retention=temporary' } });
     if (u === 'https://store.example/up/1') return new Response('', { status: 200 });
     if (u.endsWith('/xai/grok-imagine-image-2.0')) return ok({ status: 'queued', request_id: 'r-1', status_url: 'https://api.higgsfield.ai/requests/r-1/status' });
-    if (u.endsWith('/requests/r-1/status')) return ok(++polls < 2 ? { status: 'in_progress', request_id: 'r-1' } : { status: 'completed', request_id: 'r-1', images: [{ url: 'https://cdn.example/out.png' }] });
-    if (u === 'https://cdn.example/out.png') return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } });
+    if (u.endsWith('/requests/r-1/status')) return ok(++polls < 2 ? { status: 'in_progress', request_id: 'r-1' } : { status: 'completed', request_id: 'r-1', images: [{ url: 'https://d1abc.cloudfront.net/out.png' }] });
+    if (u === 'https://d1abc.cloudfront.net/out.png') return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } });
     if (u.endsWith('/requests/r-1') && init.method === 'DELETE') return new Response('', { status: 204 });
     return new Response('{}', { status: 404 });
   }) as typeof fetch;
@@ -186,13 +195,44 @@ test('Higgsfield: a photo is put on its storage first, the request followed to i
   assert.deepEqual(JSON.parse(sent.body), higgsBody('P', ['https://cdn.example/p1.jpg', 'https://bucket.example/v2.jpg'], '3:4', '1k'));
   assert.ok(seen.some((x) => x.url.endsWith('/requests/r-1') && x.method === 'DELETE'), 'the request is deleted on Higgsfield');
 
-  const nsfw = (async (url: any) => {
+  const dels: string[] = [];
+  const nsfw = (async (url: any, init: any = {}) => {
     const u = String(url);
+    if (init.method === 'DELETE') return void dels.push(u), new Response('', { status: 204 });
     if (u.endsWith('/xai/grok-imagine-image-2.0')) return new Response(JSON.stringify({ status: 'queued', request_id: 'r-2' }), { status: 200 });
     return new Response(JSON.stringify({ status: 'nsfw', request_id: 'r-2' }), { status: 200 });
   }) as typeof fetch;
   const no = await higgsfieldImage(key, { model: 'xai/grok-imagine-image-2.0', prompt: 'P', refs: [{ url: 'https://bucket.example/v.jpg' }], aspect: '3:4' }, { fetch: nsfw, pollMs: 1 });
   assert.deepEqual(no.ok ? null : no.code, 'refused');
+  assert.ok(dels.some((u) => u.endsWith('/requests/r-2')), 'a refused request is deleted there too');
+  // the whole picture within its time (Cloudflare cuts at ~100 s): late, it is asked no more, deleted there
+  dels.length = 0;
+  const slow = (async (url: any, init: any = {}) => {
+    const u = String(url);
+    if (init.method === 'DELETE') return void dels.push(u), new Response('', { status: 204 });
+    if (u.endsWith('/xai/grok-imagine-image-2.0')) return new Response(JSON.stringify({ status: 'queued', request_id: 'r-3' }), { status: 200 });
+    return new Response(JSON.stringify({ status: 'in_progress', request_id: 'r-3' }), { status: 200 });
+  }) as typeof fetch;
+  const late = await higgsfieldImage(key, { model: 'xai/grok-imagine-image-2.0', prompt: 'P', refs: [{ url: 'https://bucket.example/v.jpg' }], aspect: '3:4' }, { fetch: slow, pollMs: 5, maxMs: 60 });
+  assert.equal(late.ok ? null : late.code, 'timeout');
+  assert.ok(dels.some((u) => u.endsWith('/requests/r-3')), 'a late request is deleted there');
+  // a result is read only from Higgsfield's own addresses, and never too big
+  const elsewhere = (async (url: any) => {
+    const u = String(url);
+    if (u.endsWith('/xai/grok-imagine-image-2.0')) return new Response(JSON.stringify({ status: 'completed', request_id: 'r-4', images: [{ url: 'https://evil.example/x.png' }] }), { status: 200 });
+    if (u.startsWith('https://evil.example/')) throw new Error('never fetched');
+    return new Response('', { status: 204 });
+  }) as typeof fetch;
+  const bad = await higgsfieldImage(key, { model: 'xai/grok-imagine-image-2.0', prompt: 'P', refs: [{ url: 'https://bucket.example/v.jpg' }], aspect: '3:4' }, { fetch: elsewhere, pollMs: 1 });
+  assert.match(bad.ok ? '' : bad.error, /adresse inconnue \(evil\.example\)/);
+  const huge = (async (url: any) => {
+    const u = String(url);
+    if (u.endsWith('/xai/grok-imagine-image-2.0')) return new Response(JSON.stringify({ status: 'completed', request_id: 'r-5', images: [{ url: 'https://cdn.higgsfield.ai/x.png' }] }), { status: 200 });
+    if (u === 'https://cdn.higgsfield.ai/x.png') return new Response(new Uint8Array(8), { status: 200, headers: { 'content-length': String(64 * 1024 * 1024) } });
+    return new Response('', { status: 204 });
+  }) as typeof fetch;
+  const big = await higgsfieldImage(key, { model: 'xai/grok-imagine-image-2.0', prompt: 'P', refs: [{ url: 'https://bucket.example/v.jpg' }], aspect: '3:4' }, { fetch: huge, pollMs: 1 });
+  assert.match(big.ok ? '' : big.error, /trop lourd/);
   assert.deepEqual(((await higgsfieldImage(null, { model: 'xai/grok-imagine-image-2.0', prompt: 'P', refs: [], aspect: '3:4' })) as any).code, 'off');
 });
 
@@ -206,8 +246,8 @@ test('Higgsfield video: asked once (the picture put on its storage first), then 
     if (u.endsWith('/files/generate-upload-url')) return ok({ upload_url: 'https://store.example/up/9', public_url: 'https://cdn.example/start.jpg' });
     if (u === 'https://store.example/up/9') return new Response('', { status: 200 });
     if (u.endsWith('/bytedance/seedance-2.5/image-to-video')) return ok({ status: 'queued', request_id: 'vid-1' });
-    if (u.endsWith('/requests/vid-1/status')) return ok(state === 'done' ? { status: 'completed', video: { url: 'https://cdn.example/out.mp4' } } : { status: state });
-    if (u === 'https://cdn.example/out.mp4') return new Response(Buffer.from('MP4DATA'), { status: 200, headers: { 'content-type': 'video/mp4' } });
+    if (u.endsWith('/requests/vid-1/status')) return ok(state === 'done' ? { status: 'completed', video: { url: 'https://d2xyz.cloudfront.net/out.mp4' } } : { status: state });
+    if (u === 'https://d2xyz.cloudfront.net/out.mp4') return new Response(Buffer.from('MP4DATA'), { status: 200, headers: { 'content-type': 'video/mp4' } });
     if (u.endsWith('/requests/vid-1') && init.method === 'DELETE') return new Response('', { status: 204 });
     return new Response('{}', { status: 404 });
   }) as typeof fetch;
@@ -227,7 +267,10 @@ test('Higgsfield video: asked once (the picture put on its storage first), then 
     assert.equal(Buffer.from(done.bytes).toString(), 'MP4DATA');
     assert.equal(done.mime, 'video/mp4');
   }
-  assert.ok(seen.some((x) => x.url.endsWith('/requests/vid-1') && x.method === 'DELETE'), 'deleted on Higgsfield once home');
+  assert.ok(!seen.some((x) => x.method === 'DELETE'), 'kept on Higgsfield until the page has it: a lost answer is downloaded again');
+  assert.equal(await higgsfieldForget(key, 'vid-1', { fetch: fake }), true);
+  assert.ok(seen.some((x) => x.url.endsWith('/requests/vid-1') && x.method === 'DELETE'), 'deleted on Higgsfield once the page has it');
+  assert.equal(((await higgsfieldVideoCheck(key, 'gone-1', { fetch: fake })) as any).code, 'failed', 'a request Higgsfield no longer knows (404) is final');
   state = 'nsfw';
   assert.equal(((await higgsfieldVideoCheck(key, 'vid-1', { fetch: fake })) as any).code, 'refused');
   state = 'failed';
@@ -342,9 +385,24 @@ test('making a picture: the guide’s age only, one photo per colour; the previe
   assert.equal(((await call('createur.atelierVideoCheck', server, { video: v.video })) as any).status, 'making', 'a cut connection is no failure: asked again');
   assert.equal(vLeft - (await wallet()), 45);
   videoState = 'done';
+  const cost = async () =>
+    Number((await t.platform.query(`SELECT coalesce(sum(calls), 0) AS n FROM platform.ai_usage WHERE model = 'higgsfield:bytedance/seedance-2.5/image-to-video'`))[0].n);
+  const before3 = await cost();
   const home: any = await call('createur.atelierVideoCheck', server, { video: v.video });
   assert.deepEqual(home, { status: 'done', video: MP4, mime: 'video/mp4' });
-  assert.equal(((await call('createur.atelierVideoCheck', server, { video: v.video })) as any).status, 'failed', 'once home, Higgsfield’s copy is gone');
+  // the answer lost, or the page closed: the same video downloaded again, paid once (the auditor, 24 Dec 2026)
+  const again2: any = await call('createur.atelierVideoCheck', server, { video: v.video });
+  assert.deepEqual(again2, { status: 'done', video: MP4, mime: 'video/mp4' }, 'still there until the page has it');
+  assert.equal((await cost()) - before3, 1, 'its cost counted once');
+  assert.equal(vLeft - (await wallet()), 45, 'its credits taken once');
+  // the page opened again finds it, on its idea
+  const reopened: any = await call('createur.atelier', server, { productId: sp });
+  assert.ok(reopened.videos.some((x: any) => x.id === v.video && x.status === 'ready'), 'the page finds its video again');
+  asked.length = 0;
+  assert.deepEqual(await call('createur.atelierVideoGot', server, { video: v.video }), { ok: true });
+  assert.ok(asked.some((x) => x.action === 'atelierVideoForget'), 'once in the page, deleted on Higgsfield');
+  assert.equal(((await call('createur.atelierVideoCheck', server, { video: v.video })) as any).status, 'failed', 'once in the page, never downloaded again');
+  assert.ok(!((await call('createur.atelier', server, { productId: sp })) as any).videos.some((x: any) => x.id === v.video));
   // Higgsfield says no: the credits come back, once
   videoState = 'refused';
   const w2 = await wallet();
@@ -360,5 +418,63 @@ test('making a picture: the guide’s age only, one photo per colour; the previe
   videoState = 'nostart';
   await assert.rejects(call('createur.atelierVideo', server, { productId: sp, shot: pic.shot, image: pic.image }), /Pas de clé Higgsfield/);
   assert.equal(await wallet(), w2);
+
+  // the videos nobody checked (a page closed): the server's job, every 15 minutes
   videoState = 'making';
+  const w3 = await wallet();
+  const idea: any = await call('createur.atelierVideo', server, { productId: sp, shot: pic.shot, image: pic.image, idea: 'i3' });
+  assert.equal((await sdb.query(`SELECT idea FROM atelier_videos WHERE id = $1`, [idea.video]))[0].idea, 'i3', 'its idea kept, to show it again');
+  const lostV: any = await call('createur.atelierVideo', server, { productId: sp, shot: pic.shot, image: pic.image });
+  const oldV: any = await call('createur.atelierVideo', server, { productId: sp, shot: pic.shot, image: pic.image });
+  assert.equal(w3 - (await wallet()), 135);
+  await sdb.query(`UPDATE atelier_videos SET made_at = now() - interval '30 minutes' WHERE id = $1`, [idea.video]);
+  await sdb.query(`UPDATE atelier_videos SET made_at = now() - interval '3 hours' WHERE id = $1`, [lostV.video]);
+  await sdb.query(`UPDATE atelier_videos SET status = 'ready', ready_at = now() - interval '25 hours' WHERE id = $1`, [oldV.video]);
+  videoState = 'lost';
+  asked.length = 0;
+  const settled: any = await call('createur.atelierSettle', server, {});
+  assert.deepEqual(settled, { checked: 2, ready: 0, failed: 1, expired: 1 }, 'not made in 2 hours: given up; ready a day and not taken: deleted');
+  assert.equal(w3 - (await wallet()), 90, 'the one given up is refunded; the one made is not');
+  assert.equal((await sdb.query(`SELECT status FROM atelier_videos WHERE id = $1`, [idea.video]))[0].status, 'making', 'a cut connection, 30 minutes: still waited for');
+  assert.ok(asked.filter((x) => x.action === 'atelierVideoForget').length >= 2, 'given up and expired: deleted on Higgsfield');
+  videoState = 'done';
+  assert.deepEqual(await call('createur.atelierSettle', server, {}), { checked: 1, ready: 1, failed: 0, expired: 0 }, 'made: kept for the page');
+  assert.equal(((await call('createur.atelierVideoCheck', server, { video: oldV.video })) as any).status, 'failed', 'expired');
+  videoState = 'making';
+
+  // the Atelier's own day (the owner, 24 Dec 2026: 100 $ a day, apart from Pilot AI's): full, nothing new is taken
+  const today = await atelierToday(t);
+  await t.platform.query(
+    `INSERT INTO platform.ai_usage (day, shop_id, feature, model, payer, calls, usd) VALUES ((now() AT TIME ZONE 'Africa/Algiers')::date, $1, 'cm', 'higgsfield:test-day', 'pilotix', 1, $2)`,
+    [s.id, Math.max(0, 100 - today.usd) + 1],
+  );
+  assert.equal((await atelierToday(t)).rest, true);
+  assert.equal((await pilotToday(t)).rest, false, 'Dellal never stops because of the Atelier');
+  const w4 = await wallet();
+  await assert.rejects(call('createur.atelierMake', server, { productId: sp, variantIds: [vert], kind: 'ad', place: 'garden', kid: 'girl', age: 36 }), /limite du jour/);
+  await assert.rejects(call('createur.atelierVideo', server, { productId: sp, shot: pic.shot, image: pic.image }), /limite du jour/);
+  assert.equal(await wallet(), w4, 'nothing taken');
+  await t.platform.query(`DELETE FROM platform.ai_usage WHERE model = 'higgsfield:test-day'`);
+  assert.equal((await atelierToday(t)).rest, false);
+});
+
+test('the main shop buys and spends AI credits like the others (the owner, 24 Dec 2026)', async () => {
+  const { staff } = await staffLogin(t, OWNER.email, OWNER.password);
+  const pctx: PCtx = { t, staff, now: () => Date.now() };
+  const p = (name: string, input: unknown = {}) => platformCall(name, pctx, input) as Promise<any>;
+  const home = (await loadShop(t, { primary: true }))!;
+  assert.ok(home, 'the main shop');
+  await p('p.credits.gift', { shopId: home.id, credits: 50, note: 'test' });
+  const hdb = t.shop(home.schema);
+  const ctx: Ctx = { db: hdb, session: await login(hdb, OWNER.email, OWNER.password), now: () => Date.now(), emit: () => {}, shop: shopCtx(home, shopStatus(home, Date.now(), 3)), t, server: hooks };
+  const st: any = await call('createur.state', ctx, {});
+  assert.ok(st.wallet, 'the main shop has a wallet');
+  assert.equal(st.wallet.left >= 50, true);
+  const hp = Number((await hdb.query(`INSERT INTO products (name, sku, price) VALUES ('Nid bébé', 'NID', 4500) RETURNING id`))[0].id);
+  const hv = Number((await hdb.query(`INSERT INTO product_variants (product_id, title, sku, photo) VALUES ($1, 'Bleu', 'NID-B', $2) RETURNING id`, [hp, `data:image/jpeg;base64,${JPEG('nid')}`]))[0].id);
+  await hdb.query(`INSERT INTO product_guides (product_id, guide) VALUES ($1, $2)`, [hp, JSON.stringify({ brief: 'Nid.', fit: { age: '0 à 18 mois', weight: '', measures: '' } })]);
+  const r: any = await call('createur.atelierMake', ctx, { productId: hp, variantIds: [hv], kind: 'site', place: 'living', kid: 'boy', age: 6 });
+  assert.equal(r.demo, false);
+  const after: any = await call('createur.state', ctx, {});
+  assert.equal(st.wallet.left - after.wallet.left, 6, 'its credits taken');
 });

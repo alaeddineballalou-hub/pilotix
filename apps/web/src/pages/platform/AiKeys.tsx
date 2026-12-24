@@ -134,6 +134,7 @@ function ProvCard({
         {t(k + 'calls', { count: s.calls30, n: s.calls30.toLocaleString('fr-DZ') })}
         {s.shopsOwn30 > 0 && <> · {t(k + 'shopsOwn', { usd: usd(s.shopsOwn30) })}</>}
       </p>
+      {two && <AtelierLimit d={d} manager={manager} onSaved={onSaved} />}
       {manager && (
         <>
           <Field label={two ? t(k + 'keyId') : t(k + 'key')} hint={has ? t(k + 'keyKept') : t(k + `keyHint.${p.k}`)}>
@@ -160,5 +161,35 @@ function ProvCard({
         </>
       )}
     </div>
+  );
+}
+
+/** Studio photo › Atelier's own daily limit on Pilotix's Higgsfield key, apart from Dellal's (the owner, 24 Dec 2026). */
+function AtelierLimit({ d, manager, onSaved }: { d: Data; manager: boolean; onSaved: () => void }) {
+  const { t } = useTranslation();
+  const k = 'platform.pilot.ai.';
+  const a = d.atelier;
+  const [day, setDay] = useState(String(a.dayUsd));
+  const save = usePilotAction('p.ai.atelierLimit', { success: t('platform.saved'), onDone: onSaved });
+  return (
+    <>
+      <p className="small muted">{a.dayUsd > 0 ? t(k + 'atelierToday', { usd: usd(a.usd), max: usd(a.dayUsd) }) : t(k + 'atelierNoLimit', { usd: usd(a.usd) })}</p>
+      {a.rest && <p className="warnbox">{t(k + 'atelierRest')}</p>}
+      {manager && (
+        <Field label={t(k + 'atelierDay')} hint={t(k + 'atelierDayHint')}>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <input type="number" min={0} max={1000} step={1} className="ltr" style={{ maxWidth: 120 }} value={day} onChange={(e) => setDay(e.target.value)} />
+            <button
+              type="button"
+              className="btn small"
+              disabled={save.isPending || Number(day) === a.dayUsd}
+              onClick={() => save.mutate({ dayUsd: Math.max(0, Math.min(1000, Math.round(Number(day) || 0))) })}
+            >
+              <Icon name="check" /> {t('common.save')}
+            </button>
+          </div>
+        </Field>
+      )}
+    </>
   );
 }

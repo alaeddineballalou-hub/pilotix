@@ -12,6 +12,19 @@ import { loadShop, Shop } from '../platform/shops';
 const NO_SERVER = 'Le paiement en ligne de reçu fonctionne sur le serveur Pilotix (pas dans cet aperçu)';
 const WAITING = 'Un paiement attend déjà la vérification de Pilotix';
 
+/**
+ * The shop whose AI credits the person buys and spends (Espace créateur): the seller's first boutique, like the plan's,
+ * Pilotix's own main shop included (the owner, 24 Dec 2026: « Needs credits like others »); never the demo shop.
+ */
+export async function creditShop(ctx: Ctx): Promise<Shop> {
+  if (!ctx.t || !ctx.shop) throw bad(NO_SERVER);
+  const here = await loadShop(ctx.t, { id: ctx.shop.id });
+  if (!here) throw bad(NO_SERVER);
+  const s = here.mainShopId ? await loadShop(ctx.t, { id: here.mainShopId }) : here;
+  if (!s || s.demo || s.kind !== 'store') throw bad('Pas de crédits IA pour cette boutique');
+  return s;
+}
+
 /** The shop holding the plan the person pays (one plan per seller: their first boutique). */
 export async function payingShop(ctx: Ctx): Promise<Shop> {
   if (!ctx.t || !ctx.shop) throw bad(NO_SERVER);

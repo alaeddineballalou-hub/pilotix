@@ -26,7 +26,7 @@ import {
   wallet,
   Wallet,
 } from '../platform/credits';
-import { alertTeam, payingShop } from './billing';
+import { alertTeam, creditShop } from './billing';
 import { AiResponse, aiKeyed, PILOT_CHEAP_MODEL, pilotOn } from './dellal';
 import { productDescription } from './guide';
 import { getSetting } from '../settings';
@@ -47,7 +47,8 @@ function shopView(c: CreditsConfig) {
 /** The paying shop on the server; null in the preview (no platform: the tools are free there, with example answers). */
 export async function payer(ctx: Ctx) {
   if (!ctx.t || !ctx.shop) return null;
-  return payingShop(ctx);
+  // the main shop too (the owner, 24 Dec 2026: « Needs credits like others »)
+  return creditShop(ctx);
 }
 
 /** Takes the credits of `units` of a tool (null in the preview: nothing counted). */
@@ -145,7 +146,7 @@ export const createurProcs = {
     let claim: { id: number; credits: number; amount: number; status: string; reason: string | null; createdAt: string } | null = null;
     let canBuy = false;
     if (!preview) {
-      const s = await payingShop(ctx).catch(() => null);
+      const s = await creditShop(ctx).catch(() => null);
       if (s) {
         w = await wallet(ctx.t!, { id: s.id, planId: s.planId }, ctx.now(), cfg);
         canBuy = cfg.on;

@@ -1081,6 +1081,8 @@ export function demoAnswer(name: string, input: any): unknown {
     case 'p.ai.openaiKey':
     case 'p.ai.higgsfieldKey':
       return { hasKey: input?.key !== null };
+    case 'p.ai.atelierLimit':
+      return { usd: 0, dayUsd: Number(input?.dayUsd) || 0, rest: false };
     case 'p.ai.providers': {
       // 30 example days: Claude every day (the live answers), Gemini a little (voice notes, Studio photo), OpenAI none yet
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(new Date());
@@ -1102,6 +1104,7 @@ export function demoAnswer(name: string, input: any): unknown {
         today,
         days: 30,
         providers: { claude: make(1.8, 0.6), gemini: make(0.12, 0.08), openai: make(0, 0), higgsfield: make(0, 0) },
+        atelier: { usd: 0, dayUsd: 100, rest: false },
         rate: 250,
       };
     }

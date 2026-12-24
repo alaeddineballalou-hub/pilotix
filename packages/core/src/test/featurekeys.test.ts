@@ -49,7 +49,8 @@ const BEFORE_GATE = ['partitions', 'platform-reminders', 'fraud-reputation', 'co
 
 test('JOB_FEATURES: the same map as jobs.ts had, plus the key Pilot AI night read inline, and the jobs added since', () => {
   // callrec-purge (11 Dec 2026): the call recordings older than 30 days deleted, in every shop (modules/callrec.ts)
-  assert.deepEqual({ ...JOB_FEATURES }, { ...OLD_JOB_FEATURES, 'pilot-ai-night': 'pilotai/messages', 'callrec-purge': null });
+  // atelier-settle (24 Dec 2026): Studio photo › Atelier's videos nobody checked, settled (modules/atelier.ts)
+  assert.deepEqual({ ...JOB_FEATURES }, { ...OLD_JOB_FEATURES, 'pilot-ai-night': 'pilotai/messages', 'callrec-purge': null, 'atelier-settle': 'pilotai/social' });
 });
 
 test('jobFeature: the map, undefined for a job it does not list (it then runs for no shop)', () => {

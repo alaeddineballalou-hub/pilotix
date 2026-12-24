@@ -149,6 +149,9 @@ export const USER_REFS: readonly Ref[] = [
   ['svc_leads', 'closer_id', 'orders'],
   ['svc_leads', 'agent_id', 'orders'],
   ['svc_lead_events', 'by_id', 'orders'],
+  // Studio photo › Atelier (modules/atelier.ts): who made a picture or a video with the shop's credits
+  ['atelier_shots', 'made_by', 'marketing'],
+  ['atelier_videos', 'made_by', 'marketing'],
 ];
 
 /** Columns that point to a product (products.id). */
@@ -168,6 +171,8 @@ export const PRODUCT_REFS: readonly Ref[] = [
   ['depot_pick_pool', 'product_id', 'stock'],
   ['depot_restock', 'product_id', 'stock'],
   ['pos_lines', 'product_id', 'cash'],
+  // Studio photo › Atelier: pictures and videos paid with credits for this product (its use for marketing)
+  ['atelier_shots', 'product_id', 'marketing'],
 ];
 /** Columns that point to one of its variants (product_variants.id): the product is used. */
 export const VARIANT_REFS: readonly Ref[] = [

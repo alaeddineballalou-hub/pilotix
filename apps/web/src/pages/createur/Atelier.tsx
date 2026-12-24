@@ -57,11 +57,12 @@ const CTA = 'اطلب الآن';
 const COD = 'الدفع عند الاستلام';
 const DA = 'دج';
 const MAX_FEATS = 3;
+/** « un enfant par couleur »: 6 colours at most on one picture (the server's limit; the first 6) */
+const GROUP_MAX = 6;
 
-/** The 5 first ideas: the colours in turn (the last one all of them), the places for the child's age, the ages from the
- *  middle of the product's range. */
-function firstIdeas(vs: Variant[], whole: Age | null): Idea[] {
-  const many = vs.length > 1;
+/** The 5 first ideas: the colours in turn (the last one all of them, when they are colours and not sizes), the places
+ *  for the child's age, the ages from the middle of the product's range. */
+function firstIdeas(vs: Variant[], whole: Age | null, many: boolean): Idea[] {
   const young = (whole?.max ?? whole?.min ?? 36) <= 24;
   const places: Place[] = young ? ['living', 'bedroom', 'garden', 'park', 'patio'] : ['garden', 'bedroom', 'playroom', 'patio', 'school'];
   const kids: Kid[] = ['girl', 'girl', 'boy', 'boy', many ? 'group' : 'two'];
@@ -88,8 +89,9 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
     () => (at.variants.length ? at.variants : [{ id: 0, title: at.product.name, titleAr: '', price: at.product.price, photo: at.product.photo, age: null }]),
     [at],
   );
-  const many = vs.length > 1;
   const sized = vs.some((v) => v.age);
+  // « un enfant par couleur » for colours only: sizes have their own ages (the auditor, 24 Dec 2026)
+  const many = vs.length > 1 && !sized;
   const noAge = !at.age && !sized;
   const ageOf = (v: Choice): Age | null => (v === ALL ? at.age : (vs.find((x) => x.id === v)?.age ?? at.age));
   const priceOf = (v: Choice) => (v === ALL ? at.product.price : (vs.find((x) => x.id === v)?.price ?? at.product.price));
@@ -101,7 +103,7 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
   const [pack, setPack] = useState<{ done: number; total: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const cr = useRpc('createur.state', {});
-  const [ideas, setIdeas] = useState<Idea[]>(() => firstIdeas(vs, at.age));
+  const [ideas, setIdeas] = useState<Idea[]>(() => firstIdeas(vs, at.age, many));
   const [sel, setSel] = useState(0);
   const [tab, setTab] = useState<Tab>('ad');
   const [title, setTitle] = useState(at.title);
@@ -130,13 +132,17 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
   const [sound, setSound] = useState(false);
   const audio = useRef<AudioContext | null>(null);
   const urls = useRef(new Set<string>());
+  // false once the page is closed or another product opened: its video checks stop (the videos wait on the server)
+  const alive = useRef(true);
   const idea = ideas[sel] ?? ideas[0];
   const ikey = `i:${idea.key}`;
 
   // the videos' addresses are freed when the page closes
   useEffect(() => {
     const kept = urls.current;
+    alive.current = true;
     return () => {
+      alive.current = false;
       for (const u of kept) URL.revokeObjectURL(u);
       void audio.current?.close().catch(() => undefined);
     };
@@ -167,7 +173,8 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
     };
   }, [shop?.logo]);
 
-  const srcs = (v: Choice) => (v === ALL ? vs.map((x) => pics[x.id]?.show) : [pics[v]?.show]).filter((x): x is string => !!x);
+  const group = vs.slice(0, GROUP_MAX);
+  const srcs = (v: Choice) => (v === ALL ? group.map((x) => pics[x.id]?.show) : [pics[v]?.show]).filter((x): x is string => !!x);
   const base = (v: Choice) => {
     const key = v === ALL ? `all:${vs.map((x) => ver[x.id] ?? 0).join('.')}` : `${v}:${ver[v] ?? 0}`;
     let p = cache.current.get(key);
@@ -254,7 +261,8 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
 
   const ageText = (m: number | null) => (m == null ? '—' : m === 0 ? t(K + 'newborn') : m % 12 === 0 ? t(K + 'years', { count: m / 12 }) : t(K + 'months', { count: m }));
   const kidText = (kid: Kid, m: number | null) => (m != null && m < 12 && (kid === 'girl' || kid === 'boy') ? t(K + `kids.${kid === 'girl' ? 'babyGirl' : 'babyBoy'}`) : t(K + `kids.${kid}`));
-  const variantText = (v: Choice) => (v === ALL ? t(K + 'allColors') : (vs.find((x) => x.id === v)?.title ?? ''));
+  const allText = vs.length > GROUP_MAX ? t(K + 'firstColors', { n: GROUP_MAX }) : t(K + 'allColors');
+  const variantText = (v: Choice) => (v === ALL ? allText : (vs.find((x) => x.id === v)?.title ?? ''));
   const setIdea = (k: number, f: (i: Idea) => Idea) => setIdeas((old) => old.map((x, n) => (n === k ? f(x) : x)));
   const onFile = async (files: FileList | null) => {
     const f = files?.[0];
@@ -274,8 +282,8 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
   const real = (id: number) => id !== 0;
   /** What one picture asks: its colours (one, or all for « un enfant par couleur »), the place, the child, the age. */
   const ask = (variant: Choice, kind: 'site' | 'ad', place: Place, kid: Kid, age: number | null) => {
-    const ids = (variant === ALL ? vs.map((x) => x.id) : [variant]).filter(real);
-    const photos = (variant === ALL ? vs.map((x) => x.id) : [variant]).flatMap((id) => {
+    const ids = (variant === ALL ? group.map((x) => x.id) : [variant]).filter(real);
+    const photos = (variant === ALL ? group.map((x) => x.id) : [variant]).flatMap((id) => {
       const mine = pics[id]?.mine;
       return mine ? [{ variantId: real(id) ? id : null, ...mine }] : [];
     });
@@ -304,7 +312,7 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
     }
   };
   /** the website photo of a variant: the same place for every colour, a girl and a boy in turn, the middle age */
-  const siteAsk = (v: Variant, n: number) => ask(v.id, 'site', firstIdeas(vs, at.age)[0].place, n % 2 ? 'boy' : 'girl', (v.age ?? at.age)?.picks[0] ?? null);
+  const siteAsk = (v: Variant, n: number) => ask(v.id, 'site', firstIdeas(vs, at.age, many)[0].place, n % 2 ? 'boy' : 'girl', (v.age ?? at.age)?.picks[0] ?? null);
   const makeIdea = async () => {
     setBusy(`i:${idea.key}`);
     await makeOne(`i:${idea.key}`, idea.variant, ask(idea.variant, 'ad', idea.place, idea.kid, idea.age));
@@ -367,7 +375,7 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
       return null;
     }
     try {
-      const r = await rpc('createur.atelierVideo', { productId: at.product.id, shot: m.shot, image: m.src.slice(m.src.indexOf(',') + 1) });
+      const r = await rpc('createur.atelierVideo', { productId: at.product.id, shot: m.shot, image: m.src.slice(m.src.indexOf(',') + 1), idea: key.slice(2) });
       return r.demo ? null : r.video;
     } catch (e) {
       toast(errText(e), 'bad');
@@ -376,13 +384,18 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
       void cr.refetch();
     }
   };
-  /** its video, checked every 5 s until it is here (a cut connection is asked again) */
+  /**
+   * its video, checked every 5 s until it is here (a cut connection is asked again). Once it is in the page, the server is
+   * told (it deletes Higgsfield's copy); a page closed before stops asking, and the video waits for its next opening.
+   */
   const waitVideo = async (key: string, id: number): Promise<boolean> => {
     const until = Date.now() + VIDEO_MAX_MS;
-    while (Date.now() < until) {
+    while (alive.current && Date.now() < until) {
       await sleep(VIDEO_POLL_MS);
+      if (!alive.current) return false;
       try {
         const r = await rpc('createur.atelierVideoCheck', { video: id });
+        if (!alive.current) return false;
         if (r.status === 'making') continue;
         if (r.status === 'failed') {
           toast(r.error, 'bad');
@@ -390,14 +403,24 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
           return false;
         }
         keepVideo(key, { src: videoUrl(r.video, r.mime), still: false });
+        void rpc('createur.atelierVideoGot', { video: id }).catch(() => undefined);
         return true;
       } catch {
         /* asked again */
       }
     }
-    toast(t(K + 'videoLong'), 'bad');
+    if (alive.current) toast(t(K + 'videoLong'), 'bad');
     return false;
   };
+  // the videos asked before (the page closed, another product opened): asked for again, each on its idea
+  useEffect(() => {
+    if (!at.server) return;
+    const todo = at.videos.filter((v) => v.idea && ideas.some((i) => i.key === v.idea));
+    if (!todo.length) return;
+    setVwork((w) => ({ ...w, ...Object.fromEntries(todo.map((v) => [`i:${v.idea}`, new Date(v.madeAt).getTime() || Date.now()])) }));
+    for (const v of todo) void waitVideo(`i:${v.idea}`, v.id).finally(() => working0(`i:${v.idea}`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const makeVideo = async (i: Idea) => {
     const key = `i:${i.key}`;
     if (!at.server) {
@@ -587,7 +610,7 @@ function Workshop({ at, shop }: { at: At; shop: AtelierShop }) {
                             {v.title}
                           </option>
                         ))}
-                        {many && <option value={ALL}>{t(K + 'allColors')}</option>}
+                        {many && <option value={ALL}>{allText}</option>}
                       </select>
                     </Field>
                   </div>

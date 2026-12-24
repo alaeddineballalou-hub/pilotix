@@ -11,6 +11,8 @@ import { num } from '../db';
 import { bad, Ctx, notFound, proc } from '../rpc';
 import { creditsConfig, DEFAULT_CREDITS, refundCredits, Spent, TOOL_ATELIER, TOOL_ATELIER_VIDEO } from '../platform/credits';
 import { sha256Hex } from '../platform/accounts';
+import { recordAiUsage } from '../platform/aiusage';
+import { atelierToday } from '../platform/pilotai';
 import { giveBack, take } from './createur';
 import { GuideSize, GuideTr, ProductGuide, readGuide } from './guide';
 import { picSrc } from './hdphotos';
@@ -30,14 +32,19 @@ const toLatin = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(
 // a unit's words, longest first (Arabic letters have no \b: the alternatives are tried in this order)
 const MONTH = 'mois|months?|mos?(?![a-zà-ÿ])|m(?![a-zà-ÿ])|أشهر|اشهر|شهور|شهرًا|شهرا|شهر';
 const YEAR = 'années?|annees?|ans?(?![a-zà-ÿ])|years?|yrs?(?![a-zà-ÿ])|y(?![a-zà-ÿ])|سنوات|سنين|سنة|سنه|سنًا|سنا|أعوام|اعوام|عامًا|عاما|عام';
+// another unit after a number (a weight, a size, a count): that number is never an age, and a number just before it
+// takes it (« 3-6 kg »). The auditor, 24 Dec 2026: « 1 à 3 ans, jusqu'à 15 kg » gave children of 8 years; « 12P » is a
+// bike's wheel size, never 12 years.
+const OTHER =
+  'kilogrammes?|kilos?|kgs?|grammes?|gr(?![a-zà-ÿ])|g(?![a-zà-ÿ])|cm|mm|km|mètres?|metres?|meters?|litres?|liters?|ml|l(?![a-zà-ÿ])|watts?|w(?![a-zà-ÿ])|volts?|v(?![a-zà-ÿ])|mah|%|enfants?|kids?|children|personnes?|places?|roues?|wheels?|pièces?|pieces?|pcs|pc(?![a-zà-ÿ])|pouces?|inch(?:es)?|p(?![a-zà-ÿ])|x(?![a-zà-ÿ])|كيلوغرام|كيلو|كلغ|كغ|غرام|سم|ملم|مم|متر|لتر|واط|فولت|أطفال|اطفال|طفل|أشخاص|عجلات|قطعة|قطع|بوصة|إنش|انش';
 const TOKEN = new RegExp(
   [
-    `(\\d+(?:[.,]\\d+)?)\\s*\\+?\\s*(?:(${MONTH})|(${YEAR}))?`, // 1-3: a number (« 3+ ans » too), and its unit when written
-    '(سنتين|سنتان|عامين|عامان)', // 4: two years
-    '(شهرين|شهران)', // 5: two months
-    '(naissance|birth|newborn|nouveau-n[ée]e?s?|حديثي الولادة|حديث الولادة|الولادة|الميلاد)', // 6: birth
-    '(?<!\\p{L})(سنة|عام)(?!\\p{L})', // 7: the word alone: one year
-    '(?<!\\p{L})(شهر)(?!\\p{L})', // 8: one month
+    `(\\d+(?:[.,]\\d+)?)\\s*\\+?\\s*(?:(${MONTH})|(${YEAR})|(${OTHER}))?`, // 1-4: a number (« 3+ ans » too), and its unit when written
+    '(سنتين|سنتان|عامين|عامان)', // 5: two years
+    '(شهرين|شهران)', // 6: two months
+    '(naissance|birth|newborn|nouveau-n[ée]e?s?|حديثي الولادة|حديث الولادة|الولادة|الميلاد)', // 7: birth
+    '(?<!\\p{L})(سنة|عام)(?!\\p{L})', // 8: the word alone: one year
+    '(?<!\\p{L})(شهر)(?!\\p{L})', // 9: one month
   ].join('|'),
   'giu',
 );
@@ -56,21 +63,22 @@ const lastAt = (re: RegExp, s: string) => {
 export function readAge(text: string | null | undefined): AgeRange | null {
   const s = toLatin(String(text ?? '')).toLowerCase();
   if (!s.trim()) return null;
-  const found: { at: number; n: number | null; unit: 'm' | 'y' | null }[] = [];
+  // 'x': another unit (kg, cm, enfants…): not an age
+  const found: { at: number; n: number | null; unit: 'm' | 'y' | 'x' | null }[] = [];
   for (const m of s.matchAll(TOKEN)) {
     const at = m.index ?? 0;
-    if (m[1]) found.push({ at, n: Number(m[1].replace(',', '.')), unit: m[2] ? 'm' : m[3] ? 'y' : null });
-    else if (m[4]) found.push({ at, n: 2, unit: 'y' });
-    else if (m[5]) found.push({ at, n: 2, unit: 'm' });
-    else if (m[6]) found.push({ at, n: 0, unit: 'm' });
-    else if (m[7]) found.push({ at, n: 1, unit: 'y' });
-    else if (m[8]) found.push({ at, n: 1, unit: 'm' });
+    if (m[1]) found.push({ at, n: Number(m[1].replace(',', '.')), unit: m[2] ? 'm' : m[3] ? 'y' : m[4] ? 'x' : null });
+    else if (m[5]) found.push({ at, n: 2, unit: 'y' });
+    else if (m[6]) found.push({ at, n: 2, unit: 'm' });
+    else if (m[7]) found.push({ at, n: 0, unit: 'm' });
+    else if (m[8]) found.push({ at, n: 1, unit: 'y' });
+    else if (m[9]) found.push({ at, n: 1, unit: 'm' });
   }
-  // a number without its word takes the next one's (« 1 à 5 ans »), else the one before
+  // a number without its word takes the next one's (« 1 à 5 ans », « 3-6 kg »), else the one before
   const months: { at: number; v: number }[] = [];
   found.forEach((x, k) => {
     const unit = x.unit ?? found.slice(k + 1).find((y) => y.unit)?.unit ?? [...found.slice(0, k)].reverse().find((y) => y.unit)?.unit ?? null;
-    if (x.n == null || !unit) return;
+    if (x.n == null || !unit || unit === 'x') return;
     const v = Math.round(unit === 'y' ? x.n * 12 : x.n);
     if (v >= 0 && v <= AGE_MAX) months.push({ at: x.at, v });
   });
@@ -312,6 +320,50 @@ export function atelierVideoPrompt(a: { product: string; audio: boolean; extra?:
 /** A video starts from a picture made in the last 7 days (the page keeps its pictures while it is open). */
 const VIDEO_FROM_MS = 7 * 24 * 3600_000;
 const VIDEO_SECONDS = 4;
+/** a made video waits a day on Higgsfield for its page, then it is deleted there (the shop paid: no refund) */
+const VIDEO_KEEP_MS = 24 * 3600_000;
+/** a video nobody checked for 20 minutes is checked by the server; one not made in 2 hours is given up (refunded) */
+const VIDEO_SETTLE_MS = 20 * 60_000;
+const VIDEO_GIVE_UP_MS = 2 * 3600_000;
+
+/** Higgsfield's price of one second of video, by model (higgsfield.ai › API, Dec 2026); another model: the dearest one. */
+export const HIGGS_VIDEO_USD_S: Record<string, number> = {
+  'bytedance/seedance-2.5/image-to-video': 0.0738,
+  'kling-video/v3.0/std/image-to-video': 0.112,
+  'kling-video/v3.0/pro/image-to-video': 0.112,
+};
+export const higgsVideoUsd = (model: string, seconds: number) => (HIGGS_VIDEO_USD_S[model] ?? 0.25) * Math.min(15, Math.max(1, Math.round(seconds) || VIDEO_SECONDS));
+
+type VideoRow = { id: unknown; request_id: unknown; model: unknown; seconds: unknown; status: unknown; error: unknown; made_at: unknown; ready_at: unknown };
+const VIDEO_COLS = 'id, request_id, model, seconds, status, error, made_at, ready_at';
+type VideoAnswer = { ok: true; status: 'making' } | { ok: true; status: 'done'; video: string; mime: string } | { ok: false; error: string; final?: boolean };
+
+/** Higgsfield asked about one video (a lost connection, no key for a moment, its 5xx: not final). */
+async function askVideo(ctx: Ctx, v: VideoRow): Promise<VideoAnswer> {
+  return (await ctx.server!.dellal!('atelierVideoCheck', { model: String(v.model), requestId: String(v.request_id), seconds: num(v.seconds) }, ctx).catch(
+    (e: any) => ({ ok: false, error: String(e?.message ?? e), final: false }),
+  )) as VideoAnswer;
+}
+
+/** A video Higgsfield refused or will never make: failed once, its credits back once, its request deleted there. */
+async function failVideo(ctx: Ctx, v: VideoRow, error: string): Promise<boolean> {
+  const back = await ctx.db.query(`UPDATE atelier_videos SET status = 'failed', error = $2, done_at = now() WHERE id = $1 AND status = 'making' RETURNING spent, payer_shop`, [
+    v.id,
+    error.slice(0, 300),
+  ]);
+  if (!back.length) return false;
+  const spent = back[0].spent ? ((typeof back[0].spent === 'string' ? JSON.parse(back[0].spent) : back[0].spent) as Spent) : null;
+  if (spent && back[0].payer_shop && ctx.t) await refundCredits(ctx.t, num(back[0].payer_shop), spent, TOOL_ATELIER_VIDEO, ctx.now()).catch(() => undefined);
+  if (ctx.server?.dellal) await ctx.server.dellal('atelierVideoForget', { requestId: String(v.request_id) }, ctx).catch(() => undefined);
+  return true;
+}
+
+/** A video Higgsfield made: 'ready' (kept there until the page has it), its cost to Pilotix counted once. */
+async function readyOnce(ctx: Ctx, v: VideoRow): Promise<void> {
+  const r = await ctx.db.query(`UPDATE atelier_videos SET status = 'ready', ready_at = now() WHERE id = $1 AND status = 'making' AND ready_at IS NULL RETURNING id`, [v.id]);
+  if (r.length && ctx.t && ctx.shop)
+    await recordAiUsage(ctx.t, { shopId: ctx.shop.id, feature: 'cm', model: `higgsfield:${String(v.model)}`.slice(0, 60), payer: 'pilotix', usage: null, usd: higgsVideoUsd(String(v.model), num(v.seconds)) });
+}
 
 // ---------------------------------------------------------------- one product, read once
 async function loadProduct(ctx: Ctx, productId: number) {
@@ -356,6 +408,16 @@ async function storedRef(ctx: Ctx, productId: number, variantId: number | null):
   return m && m[2].length > 100 ? { mime: m[1] as 'image/jpeg', data: m[2] } : null;
 }
 
+/**
+ * The Atelier's own daily limit on Pilotix's Higgsfield key, every shop together (the owner, 24 Dec 2026: 100 $ a day,
+ * apart from Pilot AI's): a new picture or video is refused before its credits are taken; the checks of videos already
+ * asked always go on.
+ */
+async function dayOpen(ctx: Ctx) {
+  if (!ctx.t) return;
+  if ((await atelierToday(ctx.t)).rest) throw bad('L’Atelier a atteint la limite du jour de Pilotix pour Higgsfield : réessayez demain.');
+}
+
 /** A picture made with credits can be made again once for free, the same day (the owner, 22 Dec 2026: Pilotix pays). */
 const FREE_REMAKE_MS = 24 * 3600_000;
 
@@ -373,7 +435,15 @@ export const atelierProcs = {
     const cfg = ctx.t && ctx.shop ? await creditsConfig(ctx.t) : DEFAULT_CREDITS;
     const tool = cfg.tools.find((x) => x.key === TOOL_ATELIER);
     const video = cfg.tools.find((x) => x.key === TOOL_ATELIER_VIDEO);
+    // the product's videos still on their way or not yet taken (a page closed, another product opened): the page asks
+    // for them again, so a paid video is never lost
+    const open = await ctx.db.query(
+      `SELECT v.id, v.idea, v.status, v.made_at FROM atelier_videos v JOIN atelier_shots s ON s.id = v.shot_id
+        WHERE s.product_id = $1 AND v.status IN ('making', 'ready') AND v.made_at > $2 ORDER BY v.id LIMIT 20`,
+      [i.productId, new Date(ctx.now() - VIDEO_KEEP_MS).toISOString()],
+    );
     return {
+      videos: open.map((v: any) => ({ id: num(v.id), idea: v.idea ? String(v.idea) : null, status: String(v.status), madeAt: new Date(v.made_at).toISOString() })),
       product: { id: num(p.id), name: String(p.name), price: p.price == null ? null : num(p.price), photo: p.photo ? String(p.photo) : null },
       variants,
       age,
@@ -432,6 +502,7 @@ export const atelierProcs = {
         refs.push(ref);
       }
       if (!ctx.server?.dellal) return { demo: true as const };
+      await dayOpen(ctx);
       const cfg = ctx.t && ctx.shop ? await creditsConfig(ctx.t) : DEFAULT_CREDITS;
       // a remake of a picture made with credits: once, for free (claimed here, so two clicks cannot both be free)
       const claimed = i.remakeOf
@@ -472,16 +543,24 @@ export const atelierProcs = {
         throw bad(r?.error || 'Higgsfield n’a pas pu faire l’image.');
       }
       // its fingerprint: a video starts only from this very picture (createur.atelierVideo)
-      const shot = num(
-        (
-          await ctx.db.query(`INSERT INTO atelier_shots (product_id, made_by, remake, image_sha) VALUES ($1, $2, $3, $4) RETURNING id`, [
-            i.productId,
-            ctx.session.profile.id || null,
-            !!i.remakeOf,
-            await sha256Hex(r.image),
-          ])
-        )[0].id,
-      );
+      let shot: number;
+      try {
+        shot = num(
+          (
+            await ctx.db.query(`INSERT INTO atelier_shots (product_id, made_by, remake, image_sha) VALUES ($1, $2, $3, $4) RETURNING id`, [
+              i.productId,
+              ctx.session.profile.id || null,
+              !!i.remakeOf,
+              await sha256Hex(r.image),
+            ])
+          )[0].id,
+        );
+      } catch (e) {
+        // made but not kept (the database said no): the credits come back, and a free remake stays free
+        if (got) await giveBack(ctx, got);
+        await unclaim();
+        throw e;
+      }
       // `free`: this one cost nothing; `freeRemake`: it may be made again once for free (a picture made with credits)
       return { demo: false as const, image: r.image, w: r.w, h: r.h, shot, free: claimed, freeRemake: !i.remakeOf };
     },
@@ -495,7 +574,13 @@ export const atelierProcs = {
    */
   'createur.atelierVideo': proc(
     ['marketer'],
-    z.object({ productId: Id, shot: Id, image: z.string().min(100).max(Math.ceil((2_000_000 * 4) / 3) + 4) }),
+    z.object({
+      productId: Id,
+      shot: Id,
+      image: z.string().min(100).max(Math.ceil((2_000_000 * 4) / 3) + 4),
+      /** the page's idea (« i0 »…«i9 »): where it shows the video again after a reload */
+      idea: z.string().regex(/^i\d{1,2}$/).optional(),
+    }),
     async (ctx, i) => {
       const { p } = await loadProduct(ctx, i.productId);
       const row = (
@@ -504,6 +589,7 @@ export const atelierProcs = {
       if (!row) throw bad('Faites d’abord l’image avec Higgsfield : la vidéo part de cette image.');
       if (!row.image_sha || String(row.image_sha) !== (await sha256Hex(i.image))) throw bad('Cette image n’est pas celle que Higgsfield a faite : refaites l’image.');
       if (!ctx.server?.dellal) return { demo: true as const };
+      await dayOpen(ctx);
       const cfg = ctx.t && ctx.shop ? await creditsConfig(ctx.t) : DEFAULT_CREDITS;
       const got = await take(ctx, cfg, TOOL_ATELIER_VIDEO, 1);
       const prompt = atelierVideoPrompt({ product: String(p.name), audio: true, extra: got.tool.prompt });
@@ -514,48 +600,85 @@ export const atelierProcs = {
         await giveBack(ctx, got);
         throw bad(r?.error || 'Higgsfield n’a pas pu commencer la vidéo.');
       }
-      const id = num(
-        (
-          await ctx.db.query(
-            `INSERT INTO atelier_videos (shot_id, request_id, model, seconds, spent, payer_shop, made_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-            [i.shot, r.requestId, got.tool.model, VIDEO_SECONDS, got.spent ? JSON.stringify(got.spent) : null, got.shopId, ctx.session.profile.id || null],
-          )
-        )[0].id,
-      );
+      let id: number;
+      try {
+        id = num(
+          (
+            await ctx.db.query(
+              `INSERT INTO atelier_videos (shot_id, request_id, model, seconds, spent, payer_shop, made_by, idea) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+              [i.shot, r.requestId, got.tool.model, VIDEO_SECONDS, got.spent ? JSON.stringify(got.spent) : null, got.shopId, ctx.session.profile.id || null, i.idea ?? null],
+            )
+          )[0].id,
+        );
+      } catch (e) {
+        // asked but not followed (the database said no): the credits come back and Higgsfield's request is deleted
+        await giveBack(ctx, got);
+        await ctx.server.dellal('atelierVideoForget', { requestId: r.requestId }, ctx).catch(() => undefined);
+        throw e;
+      }
       return { demo: false as const, video: id, seconds: VIDEO_SECONDS };
     },
   ),
 
   /**
-   * Where a video stands: 'making' (ask again in a few seconds), 'done' with the MP4 (base64; Higgsfield's copy is deleted
-   * once it is here), or 'failed' with why (its credits given back, once). A lost connection to Higgsfield is not a
-   * failure: the video is still being made there, the page asks again.
+   * Where a video stands: 'making' (ask again in a few seconds), 'done' with the MP4 (base64), or 'failed' with why (its
+   * credits given back, once). A made video stays on Higgsfield until the page says it has it (createur.atelierVideoGot):
+   * a lost answer is downloaded again, never paid twice. A lost connection, no key for a moment or Higgsfield's own error
+   * page is not a failure: the video is still being made there, the page asks again (the server gives up after 2 hours).
    */
   'createur.atelierVideoCheck': proc(['marketer'], z.object({ video: Id }), async (ctx, i) => {
-    const v = (await ctx.db.query(`SELECT id, request_id, model, seconds, status, error FROM atelier_videos WHERE id = $1`, [i.video]))[0];
+    const v = (await ctx.db.query(`SELECT ${VIDEO_COLS} FROM atelier_videos WHERE id = $1`, [i.video]))[0] as VideoRow | undefined;
     if (!v) throw notFound('Vidéo introuvable');
     if (v.status === 'failed') return { status: 'failed' as const, error: String(v.error ?? 'Higgsfield n’a pas pu faire la vidéo.') };
     if (v.status === 'done') return { status: 'failed' as const, error: 'Cette vidéo est déjà venue sur la page : refaites-la si vous ne la voyez plus.' };
+    if (v.status === 'expired') return { status: 'failed' as const, error: 'Cette vidéo n’a pas été prise dans la journée : refaites-la.' };
     if (!ctx.server?.dellal) return { status: 'failed' as const, error: 'Pas de Higgsfield dans l’aperçu.' };
-    const r = (await ctx.server
-      .dellal('atelierVideoCheck', { model: String(v.model), requestId: String(v.request_id), seconds: num(v.seconds) }, ctx)
-      .catch((e: any) => ({ ok: false, error: String(e?.message ?? e), final: false }))) as
-      | { ok: true; status: 'making' }
-      | { ok: true; status: 'done'; video: string; mime: string }
-      | { ok: false; error: string; final?: boolean };
+    const r = await askVideo(ctx, v);
     if (!r.ok) {
       if (!r.final) return { status: 'making' as const, note: r.error };
-      // Higgsfield said no (refused, failed, no key): the credits come back, once
-      const back = await ctx.db.query(`UPDATE atelier_videos SET status = 'failed', error = $2, done_at = now() WHERE id = $1 AND status = 'making' RETURNING spent, payer_shop`, [
-        v.id,
-        r.error.slice(0, 300),
-      ]);
-      const spent = back[0]?.spent ? ((typeof back[0].spent === 'string' ? JSON.parse(back[0].spent) : back[0].spent) as Spent) : null;
-      if (spent && back[0].payer_shop && ctx.t) await refundCredits(ctx.t, num(back[0].payer_shop), spent, TOOL_ATELIER_VIDEO, ctx.now()).catch(() => undefined);
+      // Higgsfield said no (refused, failed, no longer known): the credits come back, once
+      await failVideo(ctx, v, r.error);
       return { status: 'failed' as const, error: r.error };
     }
     if (r.status === 'making') return { status: 'making' as const };
-    await ctx.db.query(`UPDATE atelier_videos SET status = 'done', done_at = now() WHERE id = $1 AND status = 'making'`, [v.id]);
+    await readyOnce(ctx, v);
     return { status: 'done' as const, video: r.video, mime: r.mime };
+  }),
+
+  /** The page has the video: deleted on Higgsfield now (it shows the product and a child), and never downloaded again. */
+  'createur.atelierVideoGot': proc(['marketer'], z.object({ video: Id }), async (ctx, i) => {
+    const r = await ctx.db.query(`UPDATE atelier_videos SET status = 'done', done_at = now() WHERE id = $1 AND status = 'ready' RETURNING request_id`, [i.video]);
+    if (r.length && ctx.server?.dellal) await ctx.server.dellal('atelierVideoForget', { requestId: String(r[0].request_id) }, ctx).catch(() => undefined);
+    return { ok: r.length > 0 };
+  }),
+
+  /**
+   * The server's job, every 15 minutes (and the administrator): videos nobody checked for 20 minutes are checked here —
+   * made: kept for the page (their cost counted); refused: refunded; still not made after 2 hours: given up and
+   * refunded. Made videos nobody took within a day are deleted on Higgsfield (no refund: they were made).
+   */
+  'createur.atelierSettle': proc([], z.object({}), async (ctx) => {
+    if (!ctx.server?.dellal) return { checked: 0, ready: 0, failed: 0, expired: 0 };
+    const now = ctx.now();
+    const old = (await ctx.db.query(`SELECT ${VIDEO_COLS} FROM atelier_videos WHERE status = 'making' AND made_at < $1 ORDER BY id LIMIT 20`, [
+      new Date(now - VIDEO_SETTLE_MS).toISOString(),
+    ])) as VideoRow[];
+    let ready = 0;
+    let failed = 0;
+    for (const v of old) {
+      const r = await askVideo(ctx, v);
+      const late = new Date(String(v.made_at)).getTime() < now - VIDEO_GIVE_UP_MS;
+      if (r.ok && r.status === 'done') {
+        await readyOnce(ctx, v);
+        ready++;
+      } else if (!r.ok && r.final) {
+        if (await failVideo(ctx, v, r.error)) failed++;
+      } else if (late && (await failVideo(ctx, v, 'Higgsfield n’a pas fini la vidéo en 2 heures : vos crédits sont rendus.'))) failed++;
+    }
+    const stale = await ctx.db.query(`UPDATE atelier_videos SET status = 'expired', done_at = now() WHERE status = 'ready' AND ready_at < $1 RETURNING request_id`, [
+      new Date(now - VIDEO_KEEP_MS).toISOString(),
+    ]);
+    for (const x of stale) await ctx.server.dellal('atelierVideoForget', { requestId: String(x.request_id) }, ctx).catch(() => undefined);
+    return { checked: old.length, ready, failed, expired: stale.length };
   }),
 };

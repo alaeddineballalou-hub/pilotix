@@ -53,6 +53,7 @@ import { runWatch } from './watchers';
  *  - the bell: a callback whose time came is told to its agent, the depot its new orders to prepare, every minute
  *  - Couverture: the tariffs and bureaus of the companies with an API imported again, every night
  *  - Pilot AI: every night, the chats of the shops that share them (personal data removed) teach Dellal (one Message Batch)
+ *  - Studio photo › Atelier: the videos nobody checked are checked, refunded or deleted on Higgsfield, every 15 minutes
  * A job whose feature is not in a shop's plan is skipped for that shop (`JOB_FEATURES`, @pilotix/shared features.ts).
  */
 
@@ -149,6 +150,12 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       const r: any = await call('callrec.purge');
       if (r?.removed) new Logger('Call recordings').log(`${tag} ${r.removed} recording(s) older than 30 days deleted`);
       if (r?.left) new Logger('Call recordings').warn(`${tag} ${r.left} old recording(s) the bucket did not delete: tried again next hour`);
+      return r;
+    }
+    // Studio photo › Atelier: a paid video is never lost (the auditor, 24 Dec 2026)
+    if (name === 'atelier-settle') {
+      const r: any = await call('createur.atelierSettle');
+      if (r?.failed || r?.expired) new Logger('Atelier').log(`${tag} videos: ${r.ready} made, ${r.failed} refunded, ${r.expired} never taken (deleted on Higgsfield)`);
       return r;
     }
     if (name === 'coverage-refresh') return call('coverage.refresh');
@@ -367,6 +374,8 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     await this.queue.add('inbox-run', {}, { repeat: { every: 60_000 }, jobId: 'inbox-run', removeOnComplete: 20, removeOnFail: 50 });
     // call recording: every hour, the recordings older than 30 days are deleted (modules/callrec.ts › purge)
     await this.queue.add('callrec-purge', {}, { repeat: { pattern: '7 * * * *' }, jobId: 'callrec-purge', removeOnComplete: 20, removeOnFail: 50 });
+    // Studio photo › Atelier: the videos nobody checked, every 15 minutes (atelier.ts › createur.atelierSettle)
+    await this.queue.add('atelier-settle', {}, { repeat: { every: 15 * 60_000 }, jobId: 'atelier-settle', removeOnComplete: 20, removeOnFail: 50 });
     await this.queue.add('landing-run', {}, { repeat: { every: 60_000 }, jobId: 'landing-run', removeOnComplete: 20, removeOnFail: 50 });
     // Google Sheets every 2 minutes. Redis keeps repeat timers: one left from another interval (it was 10 minutes) is removed
     const SHEETS_EVERY = 2 * 60_000;

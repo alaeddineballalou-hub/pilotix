@@ -14,7 +14,7 @@ import { linkedPage, socialApps } from './modules/social';
 import { getRaw, META_TOKEN_KEY } from './modules/admin';
 
 import { googleKey, higgsfieldKey, openaiKey, pilotKey, pilotLiveKey, voiceKey } from './platform/pilotai';
-import { higgsfieldImage, higgsfieldVideoCheck, higgsfieldVideoStart, HiggsRef } from './higgsfield';
+import { higgsfieldForget, higgsfieldImage, higgsfieldVideoCheck, higgsfieldVideoStart, HiggsRef } from './higgsfield';
 import { recordAiUsage } from './platform/aiusage';
 import type { PilotAiReq } from './modules/pilotlearn';
 import type { Tenancy } from './platform/tenancy';
@@ -1032,6 +1032,7 @@ export async function runDellal(action: string, args: unknown, ctx: Ctx): Promis
   if (action === 'atelierImage') return atelierImage(ctx, args as AtelierImageArgs);
   if (action === 'atelierVideoStart') return atelierVideoStart(ctx, args as AtelierVideoStartArgs);
   if (action === 'atelierVideoCheck') return atelierVideoCheck(ctx, args as AtelierVideoCheckArgs);
+  if (action === 'atelierVideoForget') return atelierVideoForget(ctx, args as { requestId: string });
   if (action === 'media') return readMedia(ctx, args as MediaArgs);
   if (action === 'photos') return sendPhotos(ctx, args as PhotosArgs);
   if (action === 'photoLinks') return photoLinks(ctx, args as { photos: PhotosArgs['photos']; side?: number });
@@ -2358,12 +2359,6 @@ export type AtelierVideoStartArgs = { model: string; prompt: string; image: { mi
 export type AtelierVideoStartResult = { ok: true; requestId: string } | { ok: false; error: string };
 export type AtelierVideoCheckArgs = { model: string; requestId: string; seconds: number };
 export type AtelierVideoCheckResult = { ok: true; status: 'making' } | { ok: true; status: 'done'; video: string; mime: string; bytes: number } | { ok: false; error: string; final?: boolean };
-/** Higgsfield's price of one second of video, by model (higgsfield.ai › API, Dec 2026); another model: the dearest one. */
-const HIGGS_VIDEO_USD_S: Record<string, number> = {
-  'bytedance/seedance-2.5/image-to-video': 0.0738,
-  'kling-video/v3.0/std/image-to-video': 0.112,
-  'kling-video/v3.0/pro/image-to-video': 0.112,
-};
 
 /**
  * Studio photo › Atelier: a 4-second video of a picture the Atelier made, by Higgsfield with Pilotix's key (the shop paid
@@ -2379,17 +2374,32 @@ async function atelierVideoStart(ctx: Ctx, a: AtelierVideoStartArgs): Promise<At
   return r.ok ? { ok: true, requestId: r.requestId } : { ok: false, error: r.error };
 }
 
-/** Where the video stands; made: its bytes (MP4), and its cost counted once, as it comes home. */
+/**
+ * Where the video stands; made: its bytes (MP4), still kept on Higgsfield until the page has it (atelierVideoForget).
+ * Its cost is counted by the shop's side, once, as it is first seen made (atelier.ts › readyOnce).
+ */
 async function atelierVideoCheck(ctx: Ctx, a: AtelierVideoCheckArgs): Promise<AtelierVideoCheckResult> {
-  if (!ctx.t || !ctx.shop) return { ok: false, error: 'no_platform' };
-  const key = await higgsfieldKey(ctx.t).catch(() => null);
+  if (!ctx.t || !ctx.shop) return { ok: false, error: 'no_platform', final: false };
+  // the key unreadable for a moment, or taken away while videos are being made: they go on there, asked again later
+  let key: { id: string; secret: string } | null;
+  try {
+    key = await higgsfieldKey(ctx.t);
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e).slice(0, 200), final: false };
+  }
+  if (!key) return { ok: false, error: 'Pas de clé Higgsfield pour le moment : la vidéo est demandée de nouveau plus tard.', final: false };
   const r = await higgsfieldVideoCheck(key, String(a.requestId ?? ''));
-  // final: Higgsfield's own no (refused, failed, no key), the credits come back; else the page asks again
-  if (!r.ok) return { ok: false, error: r.error, final: r.code === 'refused' || r.code === 'failed' || r.code === 'off' };
+  // final: Higgsfield's own no (refused, failed, unknown request), the credits come back; else the page asks again
+  if (!r.ok) return { ok: false, error: r.error, final: r.code === 'refused' || r.code === 'failed' };
   if (r.status === 'making') return { ok: true, status: 'making' };
-  const seconds = Math.min(15, Math.max(1, Math.round(Number(a.seconds) || 4)));
-  await recordAiUsage(ctx.t, { shopId: ctx.shop.id, feature: 'cm', model: `higgsfield:${a.model}`.slice(0, 60), payer: 'pilotix', usage: null, usd: (HIGGS_VIDEO_USD_S[a.model] ?? 0.25) * seconds });
   return { ok: true, status: 'done', video: Buffer.from(r.bytes).toString('base64'), mime: /^video\/(mp4|quicktime|webm)/.test(r.mime) ? r.mime.split(';')[0] : 'video/mp4', bytes: r.bytes.length };
+}
+
+/** A video's request deleted on Higgsfield: the page has it, it was given up, or nobody took it within a day. */
+async function atelierVideoForget(ctx: Ctx, a: { requestId: string }): Promise<{ ok: boolean }> {
+  if (!ctx.t) return { ok: false };
+  const key = await higgsfieldKey(ctx.t).catch(() => null);
+  return { ok: await higgsfieldForget(key, String(a?.requestId ?? '')) };
 }
 
 /** Gemini looks at a made photo next to the product's own photos and says what is wrong (JSON, read by the module). */

@@ -189,7 +189,7 @@ const DONE: [string, string][] = [
   ['171_svc_leads', '4e040a113663'],
   ['172_upsell_no_swap', '266e7048bd25'],
   ['173_phone2_index', 'fa4f33c48fe5'],
-  ['174_atelier_shots', '4d9530ddcbff'],
+  ['174_atelier_shots', '490db55cbfca'],
 ];
 
 test('the old shop steps never change: a change to the shops’ tables is a new step at the end', () => {

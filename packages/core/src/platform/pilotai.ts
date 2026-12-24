@@ -44,10 +44,13 @@ export async function pilotConfig(t: Tenancy): Promise<PilotConfig & { hasKey: b
   };
 }
 
-/** What Pilotix's key spent on live answers today (Algeria's day), every shop together, in USD. */
+/** What Pilotix's key spent on live answers today (Algeria's day), every shop together, in USD. Studio photo ›
+ *  Atelier's Higgsfield pictures and videos are not in it: they have their own limit (atelierToday). */
 export async function pilotSpentToday(t: Tenancy): Promise<number> {
   const r = await t.platform
-    .query<{ usd: unknown }>(`SELECT coalesce(sum(usd), 0) AS usd FROM platform.ai_usage WHERE payer = 'pilotix' AND day = (now() AT TIME ZONE 'Africa/Algiers')::date`)
+    .query<{ usd: unknown }>(
+      `SELECT coalesce(sum(usd), 0) AS usd FROM platform.ai_usage WHERE payer = 'pilotix' AND day = (now() AT TIME ZONE 'Africa/Algiers')::date AND model NOT LIKE 'higgsfield:%'`,
+    )
     .catch(() => [{ usd: 0 }]);
   return Number(r[0]?.usd) || 0;
 }
@@ -233,14 +236,56 @@ export async function saveHiggsfieldKey(t: Tenancy, key: { id: string; secret: s
   );
 }
 
-/** Server only: Pilotix's Higgsfield key. null: none, or Pilot AI is resting (the daily limit). */
+/**
+ * Server only: Pilotix's Higgsfield key (null: none). Never stopped by a daily limit here: a new picture or video is
+ * refused before its credits are taken when the Atelier's day is full (atelierToday), while the checks of videos
+ * already asked always go on (the auditor, 24 Dec 2026: a resting key had made a video being made look « failed »).
+ */
 export async function higgsfieldKey(t: Tenancy): Promise<{ id: string; secret: string } | null> {
-  if ((await pilotToday(t)).rest) return null;
   const r = (await t.platform.query<{ value: unknown }>('SELECT value FROM platform.settings WHERE key = $1', [HIGGSFIELD_KEY_ROW]))[0];
   const v = r ? json(r.value) : null;
   const id = String(v?.id || '').trim();
   const secret = String(v?.secret || '').trim();
   return id && secret ? { id, secret } : null;
+}
+
+// ---------------------------------------------------------------- the Atelier's own daily limit
+/**
+ * The most Pilotix's Higgsfield key may spend in one day for Studio photo › Atelier, every shop together (US dollars,
+ * Algeria's day; 0 = no limit): its own limit, apart from Pilot AI's (the owner, 24 Dec 2026: « Separate limit for the
+ * Atelier », 100 $ a day). Pictures and videos never stop Dellal, and Dellal never stops them.
+ */
+export const ATELIER_DAY_DEFAULT = 100;
+const ATELIER_DAY_MAX = 1000;
+const ATELIER_ROW = 'higgsfield';
+
+export async function atelierConfig(t: Tenancy): Promise<{ dayUsd: number }> {
+  const r = (await t.platform.query<{ value: unknown }>('SELECT value FROM platform.settings WHERE key = $1', [ATELIER_ROW]))[0];
+  const day = Number(r ? json(r.value)?.dayUsd : ATELIER_DAY_DEFAULT);
+  return { dayUsd: Number.isFinite(day) ? Math.min(Math.max(day, 0), ATELIER_DAY_MAX) : ATELIER_DAY_DEFAULT };
+}
+
+export async function saveAtelierConfig(t: Tenancy, c: { dayUsd: number }): Promise<{ dayUsd: number }> {
+  const dayUsd = Math.min(Math.max(Number(c.dayUsd) || 0, 0), ATELIER_DAY_MAX);
+  await t.platform.query(
+    `INSERT INTO platform.settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [ATELIER_ROW, JSON.stringify({ dayUsd })],
+  );
+  return { dayUsd };
+}
+
+/** What Pilotix's Higgsfield key spent today (Algeria's day) for the Atelier, every shop together, in USD. */
+export async function atelierSpentToday(t: Tenancy): Promise<number> {
+  const r = await t.platform.query<{ usd: unknown }>(
+    `SELECT coalesce(sum(usd), 0) AS usd FROM platform.ai_usage WHERE payer = 'pilotix' AND day = (now() AT TIME ZONE 'Africa/Algiers')::date AND model LIKE 'higgsfield:%'`,
+  );
+  return Number(r[0]?.usd) || 0;
+}
+
+/** Today's Atelier spend against its limit: rest = no new picture or video until midnight (their checks go on). */
+export async function atelierToday(t: Tenancy): Promise<{ usd: number; dayUsd: number; rest: boolean }> {
+  const [c, usd] = await Promise.all([atelierConfig(t), atelierSpentToday(t)]);
+  return { usd, dayUsd: c.dayUsd, rest: c.dayUsd > 0 && usd >= c.dayUsd };
 }
 
 /** Server only: Pilotix's OpenAI key. null: none, or Pilot AI is resting (the daily limit). */

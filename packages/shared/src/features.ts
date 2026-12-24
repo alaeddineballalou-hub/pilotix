@@ -223,6 +223,9 @@ export const JOB_FEATURES = {
   'pilot-ai-night': 'pilotai/messages',
   // call recording: the recordings older than 30 days deleted, every hour, in every shop and agency (callrec.ts)
   'callrec-purge': null,
+  // Studio photo › Atelier: the videos nobody checked (a page closed) checked by the server, refunded when Higgsfield said
+  // no or never made them, deleted there when nobody took them within a day (atelier.ts › createur.atelierSettle)
+  'atelier-settle': 'pilotai/social',
 } as const satisfies Readonly<Record<string, string | null>>;
 
 /** The feature a job needs (null = none; undefined = a job that runs for no shop). */

@@ -207,6 +207,7 @@
     "age": "العمر",
     "variant": "اللون",
     "allColors": "كل الألوان",
+    "firstColors": "أول {{n}} ألوان",
     "places": {
       "garden": "حديقة",
       "bedroom": "غرفة نوم",

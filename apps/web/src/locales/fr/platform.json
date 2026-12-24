@@ -2035,7 +2035,12 @@
       "billing": "Factures",
       "note": "Les montants sont ceux que Pilotix calcule pour chaque appel (estimation pour les images) : la vraie facture est sur la page de chaque entreprise.",
       "keyId": "ID de la clé",
-      "keySecret": "Secret de la clé"
+      "keySecret": "Secret de la clé",
+      "atelierToday": "Atelier aujourd'hui : {{usd}} sur {{max}} par jour (toutes les boutiques).",
+      "atelierNoLimit": "Atelier aujourd'hui : {{usd}} (pas de limite par jour).",
+      "atelierRest": "L'Atelier a atteint sa limite du jour : plus de nouvelles images ni vidéos jusqu'à minuit (les vidéos en cours continuent). Dellal n'est pas touché.",
+      "atelierDay": "Limite par jour de l'Atelier ($)",
+      "atelierDayHint": "Ce que Pilotix peut dépenser chez Higgsfield en un jour, toutes les boutiques ensemble (0 = pas de limite). À part de la limite de Dellal."
     }
   },
   "seller": {

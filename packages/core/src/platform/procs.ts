@@ -59,7 +59,7 @@ import * as pilot from '../modules/pilotlearn';
 import * as exam from '../modules/pilotexam';
 import * as cases from '../modules/pilotcases';
 import { pilotixLessons } from '../modules/pilotexamdata';
-import { GOOGLE_KEY_RE, HIGGSFIELD_PART_RE, higgsfieldState, OPENAI_KEY_RE, openaiState, pilotConfig, pilotToday, saveHiggsfieldKey, saveOpenaiKey, savePilotConfig, saveVoiceConfig, voiceConfig, voiceToday, VOICE_MODEL } from './pilotai';
+import { atelierToday, GOOGLE_KEY_RE, HIGGSFIELD_PART_RE, higgsfieldState, saveAtelierConfig, OPENAI_KEY_RE, openaiState, pilotConfig, pilotToday, saveHiggsfieldKey, saveOpenaiKey, savePilotConfig, saveVoiceConfig, voiceConfig, voiceToday, VOICE_MODEL } from './pilotai';
 import { saveStore, storeStatus, testStore } from '../photostore';
 import { AI_FEATURES, aiBill, aiLabOfMonth, aiProviderSpend, aiUsageOfMonth, aiUsageSince, monthOf, saveAiBill } from './aiusage';
 import { readBill, setBillCost, setBillLimit } from './bill';
@@ -1904,9 +1904,19 @@ export const PLATFORM_REGISTRY = {
    * when its model is an OpenAI one; Higgsfield: Studio photo › Atelier (22 Dec 2026). The keys never come back.
    */
   'p.ai.providers': pproc(MANAGERS, z.object({}), async (ctx) => {
-    const [claude, gemini, openai, higgsfield, spend, bill] = await Promise.all([pilotConfig(ctx.t), voiceConfig(ctx.t), openaiState(ctx.t), higgsfieldState(ctx.t), aiProviderSpend(ctx.t, 30), aiBill(ctx.t)]);
+    const [claude, gemini, openai, higgsfield, atelier, spend, bill] = await Promise.all([
+      pilotConfig(ctx.t),
+      voiceConfig(ctx.t),
+      openaiState(ctx.t),
+      higgsfieldState(ctx.t),
+      atelierToday(ctx.t),
+      aiProviderSpend(ctx.t, 30),
+      aiBill(ctx.t),
+    ]);
     return {
       keys: { claude: { hasKey: claude.hasKey, on: claude.enabled }, gemini: { hasKey: gemini.hasKey, on: true }, openai: { hasKey: openai.hasKey, on: true }, higgsfield: { hasKey: higgsfield.hasKey, on: true } },
+      // the Atelier's own daily limit on Pilotix's Higgsfield key (the owner, 24 Dec 2026: 100 $ a day, apart from Pilot AI's)
+      atelier,
       ...spend,
       rate: bill.rate,
     };
@@ -1918,6 +1928,12 @@ export const PLATFORM_REGISTRY = {
     await saveHiggsfieldKey(ctx.t, key);
     await audit(ctx, 'ai.higgsfield', null, { key: key === null ? 'removed' : 'new' });
     return higgsfieldState(ctx.t);
+  }),
+  /** Studio photo › Atelier: the most Pilotix's Higgsfield key may spend in a day, every shop together (0 = no limit). */
+  'p.ai.atelierLimit': pproc(MANAGERS, z.object({ dayUsd: z.number().min(0).max(1000) }), async (ctx, i) => {
+    const c = await saveAtelierConfig(ctx.t, { dayUsd: i.dayUsd });
+    await audit(ctx, 'ai.atelierLimit', null, { dayUsd: c.dayUsd });
+    return atelierToday(ctx.t);
   }),
   'p.ai.openaiKey': pproc(MANAGERS, z.object({ key: z.string().max(300).nullable() }), async (ctx, i) => {
     const key = i.key === null ? null : i.key.trim();

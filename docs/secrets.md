@@ -282,7 +282,8 @@ delete the old one.
 
 | Setting | Where | Provider; if it leaks |
 |---|---|---|
-| `pilot_key`, `pilot_voice_key`, `openai_key` | Pilot AI › Les 3 IA | The three AI companies: someone spends on Pilotix's account |
+| `pilot_key`, `pilot_voice_key`, `openai_key` | Pilot AI › Les 4 IA | The three AI companies: someone spends on Pilotix's account |
+| `higgsfield_key` | Pilot AI › Les 4 IA (Higgsfield) | Higgsfield's API (console.higgsfield.ai › API keys: an ID and a secret): someone makes pictures and videos on Pilotix's API balance. Make the new key, save it, then delete the old one |
 | `spy_key_scrapecreators`, `spy_key_searchapi` | Pilot AI › « La clé de recherche de Pilotix » | The two search services: credits used up |
 | `social_secrets` | Pilot AI › « Comptes Meta et TikTok des boutiques » | The **app secrets** of Pilotix's Meta and TikTok apps: false Meta messages accepted as true. Whether Meta keeps the old secret alive for a while after « Reset » was not checked: do it at night, the page open, and paste the new one at once |
 | `social_apps` (its `verifyToken`) | same page | Made by Pilotix, only checked when the webhook's address is saved at Meta. « Changer le jeton » on that page makes a new one (owner, managers): Meta's messages go on, nothing to do at Meta until the address is saved there again, then with the new one. Alone it lets nobody send a message: those are signed with the app secret |

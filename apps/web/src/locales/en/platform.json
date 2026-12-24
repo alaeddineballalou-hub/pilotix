@@ -2035,7 +2035,12 @@
       "billing": "Billing",
       "note": "The amounts are what Pilotix counts for each call (an estimate for pictures): the real bill is on each company's page.",
       "keyId": "Key ID",
-      "keySecret": "Key secret"
+      "keySecret": "Key secret",
+      "atelierToday": "Atelier today: {{usd}} of {{max}} a day (every shop together).",
+      "atelierNoLimit": "Atelier today: {{usd}} (no daily limit).",
+      "atelierRest": "The Atelier reached its daily limit: no new pictures or videos until midnight (videos being made go on). Dellal is not affected.",
+      "atelierDay": "The Atelier's daily limit ($)",
+      "atelierDayHint": "What Pilotix may spend at Higgsfield in one day, every shop together (0 = no limit). Apart from Dellal's limit."
     }
   },
   "seller": {
