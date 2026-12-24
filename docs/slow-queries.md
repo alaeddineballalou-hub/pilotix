@@ -113,6 +113,11 @@ would pay for it; asking for two days costs nothing. No other missing index show
 - `orders.ts › deliveredReport` and `cancelReport` write the cancel day the old way (twice, beside the hint). They are not
   among the screens measured here and carry money: left as they are, a next measure can move them to `cancelledInSql`.
 
+- Résolu's gain depends on how many delivered parcels have a line the rule needs: on made-up lines the review saw 117 ms for
+  539 when few have one, but 1,036 ms for 379 when 70 % do. The live share is not known: look at `suivi.counts` in the
+  Doctor after it is live.
+- A `DATABASE_URL` that carries its own `options=` replaces `DB_SESSION_OPTIONS` (JIT on again). The live one has none.
+
 ## Indexes never read by these 32 screens
 
 Listed, **none removed**: other screens, imports, couriers' answers and searches use some of them, and only the live
