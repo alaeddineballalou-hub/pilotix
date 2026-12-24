@@ -86,6 +86,16 @@ test('the age in the guide’s words, in months, and how the ad writes it in Ara
     ['3 ans+ , 2 piles AA', { kind: 'from', min: 36, max: null }, 'ابتداءً من 3 سنوات'],
     ['3 en 1 : de 6 mois à 3 ans', { kind: 'range', min: 6, max: 36 }, 'من 6 أشهر إلى 3 سنوات'],
     ['6 mois à 3 ans, poids max : 15', { kind: 'range', min: 6, max: 36 }, 'من 6 أشهر إلى 3 سنوات'],
+    // every range word keeps the smallest age (the auditor's third look, 24 Dec 2026)
+    ['من 3 حتى 8 سنوات', { kind: 'range', min: 36, max: 96 }, 'من 3 إلى 8 سنوات'],
+    ['من 1 حتى 5 سنوات', { kind: 'range', min: 12, max: 60 }, 'من 1 إلى 5 سنوات'],
+    ["de 3 jusqu'à 8 ans", { kind: 'range', min: 36, max: 96 }, 'من 3 إلى 8 سنوات'],
+    ['de 3 jusqu’à 8 ans', { kind: 'range', min: 36, max: 96 }, 'من 3 إلى 8 سنوات'],
+    ['من 3 ل 8 سنوات', { kind: 'range', min: 36, max: 96 }, 'من 3 إلى 8 سنوات'],
+    ['من 3 لـ 8 سنوات', { kind: 'range', min: 36, max: 96 }, 'من 3 إلى 8 سنوات'],
+    ['من 3 إلى غاية 8 سنوات', { kind: 'range', min: 36, max: 96 }, 'من 3 إلى 8 سنوات'],
+    ['3/6/9 mois', { kind: 'range', min: 3, max: 9 }, 'من 3 إلى 9 أشهر'],
+    ['de 6 mois jusqu’à 3 ans', { kind: 'range', min: 6, max: 36 }, 'من 6 أشهر إلى 3 سنوات'],
   ];
   for (const [text, range, ar] of cases) {
     assert.deepEqual(readAge(text), range, text);

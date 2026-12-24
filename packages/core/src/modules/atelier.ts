@@ -49,8 +49,10 @@ const TOKEN = new RegExp(
   'giu',
 );
 const FROM = /dès|des\s|à partir|a partir|from|starting|ابتداء|إبتداء|بداية من|منذ|من/gi;
-/** the words that join two numbers of one range (« 1 à 5 », « 0-6 », « 2 ou 3 », « من 3 إلى 8 »), and nothing else */
-const RANGE_WORD = /^\s*(?:-|–|—|\/|~|à|a|au|et|ou|to|or|and|till|through|إلى|الى|و|أو|او)\s*$/i;
+/** the words that join two numbers of one range (« 1 à 5 », « 0-6 », « 2 ou 3 », « de 3 jusqu’à 8 », « من 3 إلى 8 »,
+ *  « من 3 حتى 8 », « من 3 لـ 8 »), and nothing else */
+const RANGE_WORD =
+  /^\s*(?:-|–|—|\/|~|à|a|au|et|ou|to|or|and|till|until|through|jusqu['’]?\s*à|jusqu['’]?\s*a|jusqu['’]?\s*au|إلى غاية|الى غاية|إلى|الى|حتى|لغاية|لـ|ل|و|أو|او)\s*$/i;
 const UPTO = /jusqu|up to|until|max|moins de|less than|حتى|غاية|لغاية|إلى|الى|أقل من/gi;
 /** the most an age can say here: 18 years */
 const AGE_MAX = 216;
@@ -81,11 +83,13 @@ export function readAge(text: string | null | undefined): AgeRange | null {
   // « من 3 إلى 8 سنوات »); any other lone number is no age (« vélo 14" », « 2 ألوان », « 3 positions », « 3 en 1 »:
   // the auditor, 24 Dec 2026)
   const joined = (a: number, b: number) => RANGE_WORD.test(s.slice(a, b));
+  // from the end, so a chain takes its unit too (« 3/6/9 mois »), then a number joined to the one before it
+  const units = found.map((x) => x.unit);
+  for (let k = found.length - 2; k >= 0; k--) if (!units[k] && units[k + 1] && joined(found[k].end, found[k + 1].at)) units[k] = units[k + 1];
+  for (let k = 1; k < found.length; k++) if (!units[k] && units[k - 1] && joined(found[k - 1].end, found[k].at)) units[k] = units[k - 1];
   const months: { at: number; v: number }[] = [];
   found.forEach((x, k) => {
-    const next = found[k + 1];
-    const prev = found[k - 1];
-    const unit = x.unit ?? (next?.unit && joined(x.end, next.at) ? next.unit : prev?.unit && joined(prev.end, x.at) ? prev.unit : null);
+    const unit = units[k];
     if (x.n == null || !unit || unit === 'x') return;
     const v = Math.round(unit === 'y' ? x.n * 12 : x.n);
     if (v >= 0 && v <= AGE_MAX) months.push({ at: x.at, v });

@@ -83,7 +83,8 @@ export function Atelier({ product, shop }: { product: Product; shop: AtelierShop
   // only the first answer of this opening is waited for: a later refetch (the window focused again) never closes the
   // page, whose pictures live in it
   if (q.isLoading || (q.data && q.data.product.id !== product.id)) return <Loading />;
-  if (q.error || !q.data) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
+  // a refetch that failed keeps the answer before it: the page and its paid pictures stay (the auditor, 24 Dec 2026)
+  if (!q.data) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   return <Workshop at={q.data} shop={shop} />;
 }
 
