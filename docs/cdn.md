@@ -48,5 +48,22 @@ answer may be kept → `no-store`. The routes' own rules are not touched.
 
 ## Not measured yet
 
-- **S-02b**: how much Cloudflare really answers by itself on the live site (its `cf-cache-status` header).
+- **S-02b**: how much Cloudflare really answers by itself on the live site. The measure is ready (below), no number yet.
 - **S-02c**: how long a landing page takes on a small phone (LCP, target < 2.5 s), on local staging.
+
+## S-02b1 — the measure (24 Dec 2026)
+
+`.github/workflows/cdn-check.yml` runs `scripts/cdn-check.mjs` once a night (04:10 Algiers): one of the app's files, an
+icon, a courier's picture, the app's video, a wilaya's communes and the tab icon, each read twice with a plain GET, and
+Cloudflare's own word for each answer (`cf-cache-status`): `HIT` = its copy, `MISS` = fetched from us and may be kept,
+`DYNAMIC` / `BYPASS` = not kept. The result is the run's notice « Cloudflare cache (S-02b) » and its report `cdn-check`.
+
+- **It never works around the robot check.** Cloudflare has asked GitHub's machine for it on every night of the security
+  exam's real-site checks so far (14–24 Dec 2026: all « unknown »). If it does the same here, the notice says « nothing
+  measured ». The same script can be run by the owner from his own computer.
+- **It opens no landing page** (a visit would be counted). A shop's photo or video is read only when its public address
+  is given by hand (`--file`); the report says its kind, never its address.
+- **It is not the share of all visitors' requests**: that number is on Cloudflare's own page, Caching › Overview. Two
+  reads from one place say whether a file can be kept near that place, nothing more.
+
+**Check.** `scripts/cdn-check-test.mjs` (in CI, made-up sites only). **Rollback.** Delete the workflow.

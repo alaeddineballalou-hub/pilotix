@@ -1,0 +1,41 @@
+# How much Cloudflare answers by itself on the live site (ledger S-02b; docs/cdn.md). Once a night, 5 or 6 public files
+# read twice with plain GET (never a login, a form, a landing page, a cookie or a key: scripts/cdn-check.mjs, its own
+# test in Pilotix CI proves it on a made-up site). No install, no secret. It measures and never turns red: the result
+# is the run's notice « Cloudflare cache (S-02b) » and its report (artifact « cdn-check »). When Cloudflare asks
+# GitHub's machine for its robot check, the notice says « nothing measured ».
+# Rollback: delete this file.
+name: Cloudflare cache (real site)
+
+on:
+  schedule:
+    - cron: '10 3 * * *' # 04:10 Algiers, after the night's deploy window and the exams
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cdn-check
+  cancel-in-progress: false
+
+jobs:
+  cdn:
+    name: Cloudflare cache (real site, GET only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: What Cloudflare keeps (GET only, marked)
+        run: node --experimental-strip-types scripts/cdn-check.mjs --out cdn-check.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cdn-check
+          path: cdn-check.json
+          if-no-files-found: ignore
+          retention-days: 30

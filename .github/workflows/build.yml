@@ -385,6 +385,11 @@ jobs:
       - name: The real site's checks' own test (GET only; each thing they guard, answered badly by a made-up site, is red)
         if: steps.scope.outputs.run == 'true'
         run: node --experimental-strip-types scripts/security-real-test.mjs
+      # what Cloudflare keeps on the live site (ledger S-02b1): its own test, made-up sites only; the measure itself runs
+      # once a night (.github/workflows/cdn-check.yml)
+      - name: The Cloudflare cache measure's own test (GET only; a robot check is « not measured »)
+        if: steps.scope.outputs.run == 'true'
+        run: node --experimental-strip-types scripts/cdn-check-test.mjs
       # the night reports kept for Doctor (ledger P1-03f): known points only, the last 14 nights; only the « keep » jobs write,
       # to the branch security-exam only, installing nothing
       - name: The kept reports' own test (known points only; keep writes the branch security-exam only, installs nothing)
