@@ -738,7 +738,7 @@ The next run applies it.
 - Answer:
 
 ### D51 — May the next tasks start before Node 22 is on your PC?
-- Status: open
+- Status: closed
 - Holds: S-06, S-03, S-02, R-03, R-04, R-05 (and every task after them)
 - Why it needs you: the next tasks start only when Phase 3 is finished. One piece of it is left, P3-04b (Node 22 on this
   PC, your D40 answer), and only you can install it. Changing the plan's order is your choice (as for D42 and D49).
@@ -749,4 +749,4 @@ The next run applies it.
   it is installed, and does nothing else until then.
 - Options: A) start now: « P3 done » means every P3 row done except P3-04 and P3-04b (recommended)  B) wait until Node 22 is
   on the PC
-- Answer:
+- Answer: A — start now: « P3 done » means every P3 row done except P3-04 and P3-04b. « Start now », 24 Dec 2026 (the owner, in the autopilot’s chat)
