@@ -49,13 +49,22 @@ async function ownKey(ctx: Ctx): Promise<{ mode: Mode; key: string; model: strin
 const pct = (n: number) => Math.round(n * 100);
 
 /** What the shop can make (step 0 of the page), in the page's order; each has its own words for the AI. */
-export const STUDIO_KINDS = ['photo', 'copy', 'landing', 'background'] as const;
+export const STUDIO_KINDS = ['atelier', 'photo', 'copy', 'landing', 'background'] as const;
 export type StudioKind = (typeof STUDIO_KINDS)[number];
 const PROMPTS_ROW = 'studio_prompts';
 const RULES_MAX = CREATEUR_LIMITS.promptMax;
 
 /** Pilotix's words for each kind (a shop may change its own; « Revenir au prompt Pilotix » puts these back). */
 export const DEFAULT_RULES: Record<StudioKind, string> = {
+  // the Atelier (modules/atelier.ts): the owner's three rules (the product's age, Algerian children, one photo per
+  // variant) are added by Pilotix to every picture on top of these words, so a shop cannot remove them
+  atelier: [
+    'A real lifestyle photo for an Algerian online baby & kids shop (cash on delivery), 4:5 portrait, like a photo taken by a professional photographer.',
+    '- The product is EXACTLY the one in the product photo: same shape, colours, parts, logos and printed text. Do not add, remove or change any part. Real-life size next to the child.',
+    '- The child is happy and natural, really using the product the way it is meant to be used, in the place given for this picture.',
+    '- Soft natural light, the product sharp and well lit, a little depth of field behind, clean and premium.',
+    '- No text, no price, no logo, no watermark, no added graphics: Pilotix writes the words itself.',
+  ].join('\n'),
   photo: [
     'PRODUCT (most important):',
     '- Keep the exact same product: shape, proportions, colors, fabric, materials, logos, printed text, every part. Do not add, remove, merge or duplicate parts. Do not invent text or logos.',
@@ -96,6 +105,11 @@ async function rules(ctx: Ctx): Promise<Record<StudioKind, { text: string; custo
     out[k] = { text: mine || DEFAULT_RULES[k], custom: !!mine };
   }
   return out;
+}
+
+/** A kind's words for the AI as the shop keeps them (its own, else Pilotix's). */
+export async function kindRules(ctx: Ctx, kind: StudioKind): Promise<string> {
+  return (await rules(ctx))[kind].text;
 }
 
 /** What the image AI is told (the shop's « website-image » rules, made short and exact). */

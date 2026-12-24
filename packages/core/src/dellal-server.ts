@@ -13,7 +13,8 @@ import type { MetaForm, MetaLead } from './modules/leads';
 import { linkedPage, socialApps } from './modules/social';
 import { getRaw, META_TOKEN_KEY } from './modules/admin';
 
-import { googleKey, openaiKey, pilotKey, pilotLiveKey, voiceKey } from './platform/pilotai';
+import { googleKey, higgsfieldKey, openaiKey, pilotKey, pilotLiveKey, voiceKey } from './platform/pilotai';
+import { higgsfieldImage, higgsfieldVideoCheck, higgsfieldVideoStart, HiggsRef } from './higgsfield';
 import { recordAiUsage } from './platform/aiusage';
 import type { PilotAiReq } from './modules/pilotlearn';
 import type { Tenancy } from './platform/tenancy';
@@ -1028,6 +1029,9 @@ export async function runDellal(action: string, args: unknown, ctx: Ctx): Promis
   if (action === 'clipWords') return clipWords(ctx, args as ClipWordsArgs);
   if (action === 'studioImage') return studioImage(ctx, args as StudioImageArgs);
   if (action === 'studioCheck') return studioCheck(ctx, args as StudioCheckArgs);
+  if (action === 'atelierImage') return atelierImage(ctx, args as AtelierImageArgs);
+  if (action === 'atelierVideoStart') return atelierVideoStart(ctx, args as AtelierVideoStartArgs);
+  if (action === 'atelierVideoCheck') return atelierVideoCheck(ctx, args as AtelierVideoCheckArgs);
   if (action === 'media') return readMedia(ctx, args as MediaArgs);
   if (action === 'photos') return sendPhotos(ctx, args as PhotosArgs);
   if (action === 'photoLinks') return photoLinks(ctx, args as { photos: PhotosArgs['photos']; side?: number });
@@ -2321,6 +2325,71 @@ async function studioImage(ctx: Ctx, a: StudioImageArgs): Promise<StudioImageRes
   await recordAiUsage(ctx.t, { shopId: ctx.shop.id, feature: 'cm', model: `${a.provider}:${a.model}`.slice(0, 60), payer: own ? 'shop' : 'pilotix', usage: null, usd: studioUsd(a.provider, a.model) });
   const jpg = await studioJpeg(out);
   return jpg ? { ok: true, image: jpg.data, w: jpg.w, h: jpg.h, model: a.model } : { ok: true, image: out, w: 0, h: 0, model: a.model };
+}
+
+export type AtelierImageArgs = { model: string; prompt: string; refs: HiggsRef[] };
+export type AtelierImageResult = { ok: true; image: string; w: number; h: number; model: string } | { ok: false; error: string };
+/** What one Higgsfield picture costs Pilotix (USD, at 1k: the list price on 22 Dec 2026; check with POST /estimate/<model>). */
+const HIGGS_USD: Record<string, number> = { 'xai/grok-imagine-image-2.0': 0.04 };
+
+/**
+ * Studio photo › Atelier: one picture by Higgsfield with Pilotix's key (the shop paid its credits), made 3:4 (Grok has no
+ * 4:5) and cut to 1080×1350 JPEG here. Its request is deleted on Higgsfield once the picture is home (higgsfield.ts).
+ */
+async function atelierImage(ctx: Ctx, a: AtelierImageArgs): Promise<AtelierImageResult> {
+  if (!ctx.t || !ctx.shop) return { ok: false, error: 'no_platform' };
+  const refs = (a.refs ?? []).filter((r) => ('url' in r ? /^https:\/\//.test(r.url) : STUDIO_MIME.test(r?.mime) && typeof r?.data === 'string' && r.data.length > 100)).slice(0, 10);
+  if (!refs.length) return { ok: false, error: 'Pas de photo du produit.' };
+  const key = await higgsfieldKey(ctx.t).catch(() => null);
+  const r = await higgsfieldImage(key, { model: a.model, prompt: a.prompt, refs, aspect: '3:4', resolution: '1k' });
+  if (!r.ok) return { ok: false, error: r.error };
+  await recordAiUsage(ctx.t, { shopId: ctx.shop.id, feature: 'cm', model: `higgsfield:${a.model}`.slice(0, 60), payer: 'pilotix', usage: null, usd: HIGGS_USD[a.model] ?? 0.04 });
+  const s = sharp();
+  if (!s) return { ok: true, image: Buffer.from(r.bytes).toString('base64'), w: 0, h: 0, model: a.model };
+  try {
+    const { data, info } = await s(Buffer.from(r.bytes)).rotate().resize(1080, 1350, { fit: 'cover', position: 'centre' }).jpeg({ quality: 90 }).toBuffer({ resolveWithObject: true });
+    return { ok: true, image: data.toString('base64'), w: info.width, h: info.height, model: a.model };
+  } catch {
+    return { ok: false, error: 'Higgsfield a rendu une image illisible.' };
+  }
+}
+
+export type AtelierVideoStartArgs = { model: string; prompt: string; image: { mime: 'image/jpeg' | 'image/png' | 'image/webp'; data: string }; seconds: number; audio: boolean };
+export type AtelierVideoStartResult = { ok: true; requestId: string } | { ok: false; error: string };
+export type AtelierVideoCheckArgs = { model: string; requestId: string; seconds: number };
+export type AtelierVideoCheckResult = { ok: true; status: 'making' } | { ok: true; status: 'done'; video: string; mime: string; bytes: number } | { ok: false; error: string; final?: boolean };
+/** Higgsfield's price of one second of video, by model (higgsfield.ai › API, Dec 2026); another model: the dearest one. */
+const HIGGS_VIDEO_USD_S: Record<string, number> = {
+  'bytedance/seedance-2.5/image-to-video': 0.0738,
+  'kling-video/v3.0/std/image-to-video': 0.112,
+  'kling-video/v3.0/pro/image-to-video': 0.112,
+};
+
+/**
+ * Studio photo › Atelier: a 4-second video of a picture the Atelier made, by Higgsfield with Pilotix's key (the shop paid
+ * its credits). Only asked here: Higgsfield takes a minute or two, so the shop keeps the request's id and the page checks
+ * it (atelierVideoCheck), each check a short call.
+ */
+async function atelierVideoStart(ctx: Ctx, a: AtelierVideoStartArgs): Promise<AtelierVideoStartResult> {
+  if (!ctx.t || !ctx.shop) return { ok: false, error: 'no_platform' };
+  if (!STUDIO_MIME.test(a.image?.mime) || typeof a.image?.data !== 'string' || a.image.data.length < 100) return { ok: false, error: 'Pas d’image de départ.' };
+  const key = await higgsfieldKey(ctx.t).catch(() => null);
+  const seconds = Math.min(15, Math.max(4, Math.round(Number(a.seconds) || 4)));
+  const r = await higgsfieldVideoStart(key, { model: a.model, prompt: a.prompt, image: { mime: a.image.mime, data: a.image.data }, seconds, audio: !!a.audio });
+  return r.ok ? { ok: true, requestId: r.requestId } : { ok: false, error: r.error };
+}
+
+/** Where the video stands; made: its bytes (MP4), and its cost counted once, as it comes home. */
+async function atelierVideoCheck(ctx: Ctx, a: AtelierVideoCheckArgs): Promise<AtelierVideoCheckResult> {
+  if (!ctx.t || !ctx.shop) return { ok: false, error: 'no_platform' };
+  const key = await higgsfieldKey(ctx.t).catch(() => null);
+  const r = await higgsfieldVideoCheck(key, String(a.requestId ?? ''));
+  // final: Higgsfield's own no (refused, failed, no key), the credits come back; else the page asks again
+  if (!r.ok) return { ok: false, error: r.error, final: r.code === 'refused' || r.code === 'failed' || r.code === 'off' };
+  if (r.status === 'making') return { ok: true, status: 'making' };
+  const seconds = Math.min(15, Math.max(1, Math.round(Number(a.seconds) || 4)));
+  await recordAiUsage(ctx.t, { shopId: ctx.shop.id, feature: 'cm', model: `higgsfield:${a.model}`.slice(0, 60), payer: 'pilotix', usage: null, usd: (HIGGS_VIDEO_USD_S[a.model] ?? 0.25) * seconds });
+  return { ok: true, status: 'done', video: Buffer.from(r.bytes).toString('base64'), mime: /^video\/(mp4|quicktime|webm)/.test(r.mime) ? r.mime.split(';')[0] : 'video/mp4', bytes: r.bytes.length };
 }
 
 /** Gemini looks at a made photo next to the product's own photos and says what is wrong (JSON, read by the module). */

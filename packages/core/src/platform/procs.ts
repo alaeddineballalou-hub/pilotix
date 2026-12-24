@@ -59,7 +59,7 @@ import * as pilot from '../modules/pilotlearn';
 import * as exam from '../modules/pilotexam';
 import * as cases from '../modules/pilotcases';
 import { pilotixLessons } from '../modules/pilotexamdata';
-import { GOOGLE_KEY_RE, OPENAI_KEY_RE, openaiState, pilotConfig, pilotToday, saveOpenaiKey, savePilotConfig, saveVoiceConfig, voiceConfig, voiceToday, VOICE_MODEL } from './pilotai';
+import { GOOGLE_KEY_RE, HIGGSFIELD_PART_RE, higgsfieldState, OPENAI_KEY_RE, openaiState, pilotConfig, pilotToday, saveHiggsfieldKey, saveOpenaiKey, savePilotConfig, saveVoiceConfig, voiceConfig, voiceToday, VOICE_MODEL } from './pilotai';
 import { saveStore, storeStatus, testStore } from '../photostore';
 import { AI_FEATURES, aiBill, aiLabOfMonth, aiProviderSpend, aiUsageOfMonth, aiUsageSince, monthOf, saveAiBill } from './aiusage';
 import { readBill, setBillCost, setBillLimit } from './bill';
@@ -1901,11 +1901,23 @@ export const PLATFORM_REGISTRY = {
   /**
    * The 3 AI companies in one place: whether Pilotix has each one's key, and what each cost (today, this month, the last
    * 30 days day by day). Claude: the live answers and the texts; Gemini: voice notes and Studio photo; OpenAI: Studio photo
-   * when its model is an OpenAI one. The keys never come back.
+   * when its model is an OpenAI one; Higgsfield: Studio photo › Atelier (22 Dec 2026). The keys never come back.
    */
   'p.ai.providers': pproc(MANAGERS, z.object({}), async (ctx) => {
-    const [claude, gemini, openai, spend, bill] = await Promise.all([pilotConfig(ctx.t), voiceConfig(ctx.t), openaiState(ctx.t), aiProviderSpend(ctx.t, 30), aiBill(ctx.t)]);
-    return { keys: { claude: { hasKey: claude.hasKey, on: claude.enabled }, gemini: { hasKey: gemini.hasKey, on: true }, openai: { hasKey: openai.hasKey, on: true } }, ...spend, rate: bill.rate };
+    const [claude, gemini, openai, higgsfield, spend, bill] = await Promise.all([pilotConfig(ctx.t), voiceConfig(ctx.t), openaiState(ctx.t), higgsfieldState(ctx.t), aiProviderSpend(ctx.t, 30), aiBill(ctx.t)]);
+    return {
+      keys: { claude: { hasKey: claude.hasKey, on: claude.enabled }, gemini: { hasKey: gemini.hasKey, on: true }, openai: { hasKey: openai.hasKey, on: true }, higgsfield: { hasKey: higgsfield.hasKey, on: true } },
+      ...spend,
+      rate: bill.rate,
+    };
+  }),
+  /** Pilotix's Higgsfield key: its ID and its secret (console.higgsfield.ai › API keys), or null to remove it. */
+  'p.ai.higgsfieldKey': pproc(MANAGERS, z.object({ key: z.object({ id: z.string().max(300), secret: z.string().max(300) }).nullable() }), async (ctx, i) => {
+    const key = i.key === null ? null : { id: i.key.id.trim(), secret: i.key.secret.trim() };
+    if (key !== null && (!HIGGSFIELD_PART_RE.test(key.id) || !HIGGSFIELD_PART_RE.test(key.secret))) throw bad('Clé Higgsfield invalide : collez son ID et son secret (console.higgsfield.ai › API keys)');
+    await saveHiggsfieldKey(ctx.t, key);
+    await audit(ctx, 'ai.higgsfield', null, { key: key === null ? 'removed' : 'new' });
+    return higgsfieldState(ctx.t);
   }),
   'p.ai.openaiKey': pproc(MANAGERS, z.object({ key: z.string().max(300).nullable() }), async (ctx, i) => {
     const key = i.key === null ? null : i.key.trim();

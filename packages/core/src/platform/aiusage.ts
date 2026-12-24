@@ -174,9 +174,9 @@ export async function saveAiBill(t: Tenancy, b: AiBill): Promise<AiBill> {
 }
 
 /** Which company an AI line was paid to, from its model's name (« gemini:… », « openai:… », the rest is Claude). */
-export const AI_PROVIDERS = ['claude', 'openai', 'gemini'] as const;
+export const AI_PROVIDERS = ['claude', 'openai', 'gemini', 'higgsfield'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
-const PROVIDER_SQL = `CASE WHEN model LIKE 'gemini:%' THEN 'gemini' WHEN model LIKE 'openai:%' THEN 'openai' ELSE 'claude' END`;
+const PROVIDER_SQL = `CASE WHEN model LIKE 'gemini:%' THEN 'gemini' WHEN model LIKE 'openai:%' THEN 'openai' WHEN model LIKE 'higgsfield:%' THEN 'higgsfield' ELSE 'claude' END`;
 
 /**
  * What each AI company cost, day by day for the last `days` days (Algeria's days), Pilotix's part and the part paid by

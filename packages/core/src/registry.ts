@@ -100,6 +100,7 @@ import { usersProcs } from './modules/users';
 import { photoShareProcs } from './modules/photoshare';
 import { createurProcs } from './modules/createur';
 import { studioProcs } from './modules/studio';
+import { atelierProcs } from './modules/atelier';
 import { montageProcs } from './modules/montage';
 import { strategiesProcs } from './modules/strategies';
 import { callrecProcs } from './modules/callrec';
@@ -108,6 +109,7 @@ export const REGISTRY = {
   // Espace créateur: the AI credits and the AI tools that use them (subtitles, post texts, hook ideas)
   ...createurProcs,
   ...studioProcs,
+  ...atelierProcs,
   ...montageProcs,
   // Marketing › Stratégies: the products' type for the ads and the formats recommended for it
   ...strategiesProcs,

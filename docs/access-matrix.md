@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-985 actions: 117 for every logged-in person, 295 for the administrator only, 573 for some roles; 451 ask a right.
+989 actions: 117 for every logged-in person, 295 for the administrator only, 577 for some roles; 455 ask a right.
 
 ## Actions
 
@@ -369,6 +369,10 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `coverage.refresh` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `coverage.refreshDesks` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | `coverage.toFix` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `createur.atelier` | ✓ |  |  |  |  |  | ✓ |  |  | `page:createur` |
+| `createur.atelierMake` | ✓ |  |  |  |  |  | ✓ |  |  | `page:createur` |
+| `createur.atelierVideo` | ✓ |  |  |  |  |  | ✓ |  |  | `page:createur` |
+| `createur.atelierVideoCheck` | ✓ |  |  |  |  |  | ✓ |  |  | `page:createur` |
 | `createur.buy` |  |  |  |  |  |  |  |  |  | `page:createur` |
 | `createur.hooks` | ✓ |  |  |  |  |  | ✓ |  |  | `page:createur` |
 | `createur.made` | ✓ |  |  |  |  |  | ✓ |  |  | `page:createur` |

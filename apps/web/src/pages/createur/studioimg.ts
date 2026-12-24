@@ -30,7 +30,7 @@ export async function fileImage(file: File): Promise<HTMLImageElement> {
   }
 }
 
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -40,7 +40,7 @@ function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContex
 }
 
 /** The picture drawn to fill w×h (cropped in the middle, like CSS object-fit: cover). */
-function cover(g: CanvasRenderingContext2D, img: CanvasImageSource & { width: number; height: number }, w: number, h: number, dx = 0, dy = 0) {
+export function cover(g: CanvasRenderingContext2D, img: CanvasImageSource & { width: number; height: number }, w: number, h: number, dx = 0, dy = 0) {
   const k = Math.max(w / img.width, h / img.height);
   const sw = w / k;
   const sh = h / k;
@@ -213,7 +213,7 @@ export interface Poster {
   accent: string;
 }
 
-const FONT = '"Readex Pro", system-ui, sans-serif';
+export const FONT = '"Readex Pro", system-ui, sans-serif';
 const money = (n: number) => String(Math.round(n));
 
 /** Readex Pro stays the letters of every picture drawn here. Since the app's own letters moved to Rubik and
@@ -223,13 +223,13 @@ export function picturesFont(): Promise<unknown> {
   return document.fonts?.load(`400 32px ${FONT}`, 'Aa سيّر').catch(() => undefined) ?? Promise.resolve();
 }
 
-function pill(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function pill(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath();
   g.roundRect(x, y, w, h, r);
 }
 
 /** Text that fits: the size goes down until the line fits `max` px. */
-function fit(g: CanvasRenderingContext2D, text: string, weight: number, size: number, max: number, min = 18): number {
+export function fit(g: CanvasRenderingContext2D, text: string, weight: number, size: number, max: number, min = 18): number {
   let s = size;
   for (; s > min; s -= 2) {
     g.font = `${weight} ${s}px ${FONT}`;

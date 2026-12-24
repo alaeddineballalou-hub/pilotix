@@ -71,6 +71,8 @@ test('control room: the AI read per company (Pilotix’s key only), lines typed 
   const sonnet = { input_tokens: 100_000, output_tokens: 10_000 }; // 0.20 + 0.10 = 0.30 $
   await recordAiUsage(t, { shopId: s1.id, feature: 'dellal', model: 'claude-sonnet-5-5', payer: 'pilotix', usage: sonnet, at: new Date(now) });
   await recordAiUsage(t, { shopId: s1.id, feature: 'cm', model: 'gemini:voice', payer: 'pilotix', usage: null, usd: 0.05, at: new Date(now) });
+  // Studio photo › Atelier's pictures: Higgsfield's own line (22 Dec 2026), never counted as Claude
+  await recordAiUsage(t, { shopId: s1.id, feature: 'cm', model: 'higgsfield:xai/grok-imagine-image-2.0', payer: 'pilotix', usage: null, usd: 0.04, at: new Date(now) });
   // a shop's own key: the shop pays it, not on Pilotix's bill
   await recordAiUsage(t, { shopId: s1.id, feature: 'dellal', model: 'claude-sonnet-5-5', payer: 'shop', usage: sonnet, at: new Date(now) });
 
@@ -80,17 +82,19 @@ test('control room: the AI read per company (Pilotix’s key only), lines typed 
   assert.equal(of('ai_claude').week, 30);
   assert.equal(of('ai_gemini').cents, 5);
   assert.equal(of('ai_openai').cents, 0);
+  assert.equal(of('ai_higgsfield').cents, 4);
+  assert.equal(of('ai_higgsfield').source, 'read');
   assert.equal(of('server').source, 'none');
   assert.equal(b.activeShops, 1);
-  assert.equal(b.totals.USD, 35);
+  assert.equal(b.totals.USD, 39);
 
   // the server's line typed, then an SMS line in DA; each keeps its own currency
   b = await p('p.bill.setCost', { month: b.month, line: 'server', currency: 'USD', cents: 2400, note: 'Hetzner' });
   b = await p('p.bill.setCost', { month: b.month, line: 'sms', currency: 'DZD', cents: 150_000 });
   assert.equal(of('server').source, 'hand');
   assert.equal(of('server').note, 'Hetzner');
-  assert.deepEqual(b.totals, { USD: 2435, DZD: 150_000 });
-  assert.deepEqual(b.perShop, { USD: 2435, DZD: 150_000 });
+  assert.deepEqual(b.totals, { USD: 2439, DZD: 150_000 });
+  assert.deepEqual(b.perShop, { USD: 2439, DZD: 150_000 });
   // last month's server bill was half: « doubled »
   await t.platform.query(`INSERT INTO platform.bill_costs (month, line, currency, cents, set_by) VALUES (($1 || '-01')::date, 'server', 'USD', 1200, 'test')`, [monthBefore(b.month)]);
   b = await p('p.bill.get');

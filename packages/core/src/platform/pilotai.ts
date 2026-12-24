@@ -208,6 +208,41 @@ export async function saveOpenaiKey(t: Tenancy, key: string | null): Promise<voi
   );
 }
 
+// ---------------------------------------------------------------- Higgsfield: Pilotix's own key (an ID and a secret, from
+// console.higgsfield.ai › API keys), for Studio photo › Atelier (the owner's choice, 22 Dec 2026: « Higgsfield for
+// everything », paid by the shops with Pilotix credits in DA). Kept sealed, never sent back to a page.
+const HIGGSFIELD_KEY_ROW = 'higgsfield_key';
+/** One half of a Higgsfield key (its ID or its secret): letters, digits and dashes, as the console gives them. */
+export const HIGGSFIELD_PART_RE = /^[A-Za-z0-9_-]{8,200}$/;
+
+export async function higgsfieldState(t: Tenancy): Promise<{ hasKey: boolean }> {
+  const r = (await t.platform.query<{ value: unknown }>('SELECT value FROM platform.settings WHERE key = $1', [HIGGSFIELD_KEY_ROW]))[0];
+  const v = r ? json(r.value) : null;
+  return { hasKey: !!(v && String(v.id || '').trim() && String(v.secret || '').trim()) };
+}
+
+/** `key`: a new key, or null to remove it. */
+export async function saveHiggsfieldKey(t: Tenancy, key: { id: string; secret: string } | null): Promise<void> {
+  if (key === null) {
+    await t.platform.query('DELETE FROM platform.settings WHERE key = $1', [HIGGSFIELD_KEY_ROW]);
+    return;
+  }
+  await t.platform.query(
+    `INSERT INTO platform.settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [HIGGSFIELD_KEY_ROW, JSON.stringify(sealPlatformSetting(HIGGSFIELD_KEY_ROW, { id: key.id.trim(), secret: key.secret.trim() }))],
+  );
+}
+
+/** Server only: Pilotix's Higgsfield key. null: none, or Pilot AI is resting (the daily limit). */
+export async function higgsfieldKey(t: Tenancy): Promise<{ id: string; secret: string } | null> {
+  if ((await pilotToday(t)).rest) return null;
+  const r = (await t.platform.query<{ value: unknown }>('SELECT value FROM platform.settings WHERE key = $1', [HIGGSFIELD_KEY_ROW]))[0];
+  const v = r ? json(r.value) : null;
+  const id = String(v?.id || '').trim();
+  const secret = String(v?.secret || '').trim();
+  return id && secret ? { id, secret } : null;
+}
+
 /** Server only: Pilotix's OpenAI key. null: none, or Pilot AI is resting (the daily limit). */
 export async function openaiKey(t: Tenancy): Promise<string | null> {
   if ((await pilotToday(t)).rest) return null;

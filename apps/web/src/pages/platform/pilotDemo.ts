@@ -1079,6 +1079,7 @@ export function demoAnswer(name: string, input: any): unknown {
     case 'p.ai.costs':
       return costs(input ?? {});
     case 'p.ai.openaiKey':
+    case 'p.ai.higgsfieldKey':
       return { hasKey: input?.key !== null };
     case 'p.ai.providers': {
       // 30 example days: Claude every day (the live answers), Gemini a little (voice notes, Studio photo), OpenAI none yet
@@ -1097,10 +1098,10 @@ export function demoAnswer(name: string, input: any): unknown {
         return { today: byDay[today] ?? 0, month, days30, calls30: Math.round(days30 * 900), shopsOwn30: 0, byDay };
       };
       return {
-        keys: { claude: { hasKey: true, on: true }, gemini: { hasKey: true, on: true }, openai: { hasKey: false, on: true } },
+        keys: { claude: { hasKey: true, on: true }, gemini: { hasKey: true, on: true }, openai: { hasKey: false, on: true }, higgsfield: { hasKey: false, on: true } },
         today,
         days: 30,
-        providers: { claude: make(1.8, 0.6), gemini: make(0.12, 0.08), openai: make(0, 0) },
+        providers: { claude: make(1.8, 0.6), gemini: make(0.12, 0.08), openai: make(0, 0), higgsfield: make(0, 0) },
         rate: 250,
       };
     }

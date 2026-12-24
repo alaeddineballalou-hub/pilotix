@@ -82,6 +82,7 @@ export const PLATFORM_SECRETS: Readonly<Record<string, readonly string[] | 'all'
   pilot_key: ['key'],
   pilot_voice_key: ['key'],
   openai_key: ['key'],
+  higgsfield_key: ['id', 'secret'],
   spy_key_scrapecreators: ['key'],
   spy_key_searchapi: ['key'],
   social_secrets: 'all',

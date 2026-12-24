@@ -194,7 +194,9 @@ test('on the server: credits per image, a refused version made once more, the AI
 
 test('step 0: each kind has Pilotix’s words, the shop may write its own and go back; the texts and the background', async () => {
   let st: any = await call('createur.studio', preview, {});
-  assert.deepEqual(Object.keys(st.prompts), ['photo', 'copy', 'landing', 'background']);
+  // the Atelier first (the owner's design 5, 22 Dec 2026): its pictures never carry a word, Pilotix draws them
+  assert.deepEqual(Object.keys(st.prompts), ['atelier', 'photo', 'copy', 'landing', 'background']);
+  assert.match(st.defaults.atelier, /No text, no price, no logo/);
   assert.equal(st.prompts.photo.custom, false);
   assert.equal(st.prompts.photo.text, st.defaults.photo);
   await assert.rejects(call('createur.studioPrompt', preview, { kind: 'photo', text: 'court' }), /trop court/);

@@ -1101,7 +1101,7 @@
       "spy": "Spy AI",
       "settings": "Réglages & coûts",
       "lab": "Tester & leçons",
-      "ai": "Les 3 IA"
+      "ai": "Les 4 IA"
     },
     "board": {
       "title": "Les ventes de Dellal",
@@ -2004,8 +2004,8 @@
       "more": "D’autres cas"
     },
     "ai": {
-      "title": "Les 3 IA : clés et dépenses",
-      "text": "Claude, ChatGPT et Gemini au même endroit : la clé de Pilotix pour chacune, et ce que chacune a coûté. Les clés ne sont jamais montrées.",
+      "title": "Les 4 IA : clés et dépenses",
+      "text": "Claude, ChatGPT, Gemini et Higgsfield au même endroit : la clé de Pilotix pour chacune, et ce que chacune a coûté. Les clés ne sont jamais montrées.",
       "today": "Aujourd'hui",
       "month": "Ce mois",
       "days30": "30 derniers jours",
@@ -2014,7 +2014,8 @@
       "use": {
         "claude": "Dellal (les ventes dans les messages), Pilot, les textes des posts et des affiches.",
         "openai": "Studio photo, quand le modèle du Centre de contrôle est un modèle OpenAI (gpt-image…).",
-        "gemini": "Les messages vocaux, Gemini Live, les photos du Studio photo et leur vérification."
+        "gemini": "Les messages vocaux, Gemini Live, les photos du Studio photo et leur vérification.",
+        "higgsfield": "Studio photo › Atelier : les photos avec un enfant de l’âge du produit (payées par les boutiques en crédits)."
       },
       "bars": "Dépense par jour, 30 jours : {{usd}}",
       "calls_one": "{{n}} appel en 30 jours",
@@ -2025,13 +2026,16 @@
       "keyHint": {
         "claude": "Sur console.anthropic.com › API keys (commence par sk-ant-).",
         "openai": "Sur platform.openai.com › API keys (commence par sk-).",
-        "gemini": "Sur aistudio.google.com › API keys (commence par AIza ou AQ.)."
+        "gemini": "Sur aistudio.google.com › API keys (commence par AIza ou AQ.).",
+        "higgsfield": "Sur console.higgsfield.ai › API keys : collez l’ID et le secret (le solde API se paie à part du plan Ultra)."
       },
       "link": "Brancher",
       "change": "Changer la clé",
       "removeAsk": "Enlever la clé de {{name}} ? Les outils qui l'utilisent s'arrêteront.",
       "billing": "Factures",
-      "note": "Les montants sont ceux que Pilotix calcule pour chaque appel (estimation pour les images) : la vraie facture est sur la page de chaque entreprise."
+      "note": "Les montants sont ceux que Pilotix calcule pour chaque appel (estimation pour les images) : la vraie facture est sur la page de chaque entreprise.",
+      "keyId": "ID de la clé",
+      "keySecret": "Secret de la clé"
     }
   },
   "seller": {

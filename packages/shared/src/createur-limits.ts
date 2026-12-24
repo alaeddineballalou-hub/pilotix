@@ -21,3 +21,12 @@ export const CREATEUR_LIMITS = {
   wordsSecondsMin: 0.2,
   wordsSecondsMax: 180,
 } as const;
+
+/** Studio photo › Atelier (the owner's design 5, 22 Dec 2026): the places and the children an idea may ask for. The
+ *  server checks them (`core/modules/atelier.ts › createur.atelierMake`, which also writes their words for Higgsfield);
+ *  the page lists them (`web/pages/createur/Atelier.tsx`). */
+export const ATELIER_PLACES = ['garden', 'bedroom', 'playroom', 'living', 'patio', 'park', 'beach', 'school'] as const;
+export type AtelierPlace = (typeof ATELIER_PLACES)[number];
+/** a girl, a boy, two children, or one child per colour (a product with several colours) */
+export const ATELIER_KIDS = ['girl', 'boy', 'two', 'group'] as const;
+export type AtelierKid = (typeof ATELIER_KIDS)[number];

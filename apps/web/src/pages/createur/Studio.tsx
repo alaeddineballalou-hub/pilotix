@@ -5,6 +5,8 @@
 //    becomes its small picture. 3. Affiche: when every colour has its photo, the poster — the AI only suggests the
 //    words; the price, the old price, the phone and the colours are Pilotix's, written here — becomes the main photo.
 // Every photo also downloads in the ad sizes (4:5, 1:1, 9:16). Who pays the AI: the shop's credits, or its own key.
+// First of the kinds, shown first: the Atelier (Atelier.tsx, the owner's design 5 of 22 Dec 2026) — a product's whole
+// pack of pictures by Higgsfield, with his rules: the product's age, Algerian children, one photo per variant.
 import { PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CREATEUR_LIMITS } from '@pilotix/shared';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +16,7 @@ import { useSession } from '../../lib/session';
 import { Empty, ErrorBox, Field, Help, Icon, IconName, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
+import { Atelier } from './Atelier';
 import { BuyCredits, CreditPill } from './Credits';
 import { adSize, AiPhoto, aiPhoto, download, drawLanding, drawPoster, exampleBackground, exampleShot, fileImage, imageFrom, Logo, makeBackground, picturesFont, savable, slices } from './studioimg';
 import './studio.css';
@@ -22,7 +25,7 @@ const K = 'studio.';
 type St = Out<'createur.studio'>;
 type Bg = St['backgrounds'][number];
 type Product = St['products'][number];
-type Kind = 'photo' | 'copy' | 'landing' | 'background';
+type Kind = 'atelier' | 'photo' | 'copy' | 'landing' | 'background';
 type Lang = 'ar' | 'darija' | 'fr';
 const LANGS: { k: Lang; label: string }[] = [
   { k: 'ar', label: 'العربية' },
@@ -31,6 +34,7 @@ const LANGS: { k: Lang; label: string }[] = [
 ];
 const LANG_KEY = 'pilotix.studio.langs';
 const KINDS: { k: Kind; icon: IconName }[] = [
+  { k: 'atelier', icon: 'sparkles' },
   { k: 'photo', icon: 'camera' },
   { k: 'copy', icon: 'image' },
   { k: 'landing', icon: 'list' },
@@ -55,11 +59,11 @@ export function Studio() {
   const [productId, setProductId] = useState<number | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [find, setFind] = useState('');
-  const [kind, setKind] = useState<Kind>('photo');
+  const [kind, setKind] = useState<Kind>('atelier');
   const [aiBg, setAiBg] = useState<HTMLImageElement | HTMLCanvasElement | null>(null);
   // each card that writes words has its own language (remembered on this device)
   const [langs, setLangs] = useState<Record<Kind, Lang>>(() => {
-    const d: Record<Kind, Lang> = { photo: 'ar', copy: 'ar', landing: 'ar', background: 'ar' };
+    const d: Record<Kind, Lang> = { atelier: 'ar', photo: 'ar', copy: 'ar', landing: 'ar', background: 'ar' };
     try {
       const v = JSON.parse(localStorage.getItem(LANG_KEY) || '{}');
       for (const k of Object.keys(d) as Kind[]) if (v?.[k] === 'ar' || v?.[k] === 'darija' || v?.[k] === 'fr') d[k] = v[k];
@@ -198,7 +202,8 @@ export function Studio() {
               <Icon name={x.icon} />
               <b>{t(K + `k.${x.k}`)}</b>
               <span className="muted small">{t(K + `k.${x.k}Line`)}</span>
-              {x.k !== 'background' && (
+              {/* the Atelier's ads are in Arabic (the owner's choice, 22 Dec 2026) */}
+              {x.k !== 'background' && x.k !== 'atelier' && (
                 <span className="st-langs" role="group" aria-label={t(K + 'po.lang')}>
                   {LANGS.map((l) => (
                     <button
@@ -223,6 +228,7 @@ export function Studio() {
         <PromptBox key={kind} kind={kind} cur={st.prompts[kind]} def={st.defaults[kind]} onSaved={() => void q.refetch()} />
       </section>
 
+      {kind === 'atelier' && <AtelierStep products={st.products} shop={cr.data?.shop ?? null} />}
       {kind === 'copy' && <AdMaker products={st.products} picks={productId ? { productId, list: picks } : null} shop={cr.data?.shop ?? null} lang={langs.copy} />}
       {kind === 'landing' && <LandingMaker products={st.products} saved={landingPicks} lang={langs.landing} />}
       {kind === 'background' && (
@@ -910,6 +916,24 @@ const copyText = async (text: string, ok: string) => {
     toast(text.slice(0, 80), 'info');
   }
 };
+
+// ---------------------------------------------------------------- Atelier (Higgsfield): the product, then its workshop
+function AtelierStep({ products, shop }: { products: Product[]; shop: Shop }) {
+  const { t } = useTranslation();
+  const [p, setP] = useState<Product | null>(null);
+  return (
+    <>
+      <section className="st-step">
+        <h2>
+          {t(K + 'at.product')}
+          <Help text={t(K + 'at.productHelp')} label={t(K + 'at.product')} />
+        </h2>
+        {!p ? <ProductPicker products={products} onPick={setP} /> : <Chosen p={p} onOther={() => setP(null)} />}
+      </section>
+      {p && <Atelier key={p.id} product={p} shop={shop} />}
+    </>
+  );
+}
 
 // ---------------------------------------------------------------- 2. Affiche pub (an ad picture, like a shop's poster)
 function AdMaker({ products, picks, shop, lang }: { products: Product[]; picks: { productId: number; list: Pic[] } | null; shop: Shop; lang: Lang }) {

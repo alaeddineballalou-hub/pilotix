@@ -1,4 +1,5 @@
-// Control room › Pilot AI › Les 3 IA: Claude, ChatGPT (OpenAI) and Gemini in one place. For each one: does Pilotix have
+// Control room › Pilot AI › Les 4 IA: Claude, ChatGPT (OpenAI), Gemini and Higgsfield (Studio photo › Atelier, 22 Dec
+// 2026: its key is an ID and a secret) in one place. For each one: does Pilotix have
 // its key (paste a new one, or remove it), what it does in Pilotix, what it cost today, this month and the last 30 days
 // (a small bar a day), what shops paid with their own keys apart, and the company's own billing page.
 import { useState } from 'react';
@@ -8,11 +9,12 @@ import type { POut } from '../../lib/platform';
 import { usePilotAction, usePilotRpc } from './pilotDemo';
 
 type Data = POut<'p.ai.providers'>;
-type Prov = 'claude' | 'openai' | 'gemini';
+type Prov = 'claude' | 'openai' | 'gemini' | 'higgsfield';
 const PROVS: { k: Prov; name: string; billing: string; placeholder: string }[] = [
   { k: 'claude', name: 'Claude (Anthropic)', billing: 'https://console.anthropic.com/settings/billing', placeholder: 'sk-ant-…' },
   { k: 'openai', name: 'ChatGPT (OpenAI)', billing: 'https://platform.openai.com/usage', placeholder: 'sk-…' },
   { k: 'gemini', name: 'Gemini (Google)', billing: 'https://aistudio.google.com/usage', placeholder: 'AIza… / AQ.…' },
+  { k: 'higgsfield', name: 'Higgsfield', billing: 'https://console.higgsfield.ai', placeholder: 'ID' },
 ];
 const usd = (x: number) => (x > 0 && x < 0.01 ? '< 0.01 $' : `${x.toFixed(2)} $`);
 
@@ -79,14 +81,19 @@ function ProvCard({
   const s = d.providers[p.k];
   const has = d.keys[p.k].hasKey;
   const [key, setKey] = useState('');
-  const done = { success: t('platform.saved'), onDone: () => (setKey(''), onSaved()) };
+  // Higgsfield's key has two halves: its ID (in `key`) and its secret
+  const [secret, setSecret] = useState('');
+  const two = p.k === 'higgsfield';
+  const done = { success: t('platform.saved'), onDone: () => (setKey(''), setSecret(''), onSaved()) };
   const saveClaude = usePilotAction('p.pilot.save', done);
   const saveGemini = usePilotAction('p.pilot.voiceSave', done);
   const saveOpenai = usePilotAction('p.ai.openaiKey', done);
-  const busy = saveClaude.isPending || saveGemini.isPending || saveOpenai.isPending;
+  const saveHiggs = usePilotAction('p.ai.higgsfieldKey', done);
+  const busy = saveClaude.isPending || saveGemini.isPending || saveOpenai.isPending || saveHiggs.isPending;
   const send = (v: string | null) => {
     if (p.k === 'claude') saveClaude.mutate({ ...claude, key: v });
     else if (p.k === 'gemini') saveGemini.mutate({ enabled: voice?.enabled ?? false, model: voice?.model || 'gemini-flash-latest', key: v });
+    else if (two) saveHiggs.mutate({ key: v === null ? null : { id: v, secret: secret.trim() } });
     else saveOpenai.mutate({ key: v });
   };
   // the last 30 days, oldest first, as small bars
@@ -129,11 +136,16 @@ function ProvCard({
       </p>
       {manager && (
         <>
-          <Field label={t(k + 'key')} hint={has ? t(k + 'keyKept') : t(k + `keyHint.${p.k}`)}>
+          <Field label={two ? t(k + 'keyId') : t(k + 'key')} hint={has ? t(k + 'keyKept') : t(k + `keyHint.${p.k}`)}>
             <input type="password" className="ltr" autoComplete="off" value={key} placeholder={has ? '••••••••' : p.placeholder} onChange={(e) => setKey(e.target.value)} />
           </Field>
+          {two && (
+            <Field label={t(k + 'keySecret')}>
+              <input type="password" className="ltr" autoComplete="off" value={secret} placeholder={has ? '••••••••' : '…'} onChange={(e) => setSecret(e.target.value)} />
+            </Field>
+          )}
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn primary small" disabled={busy || !key.trim()} onClick={() => send(key.trim())}>
+            <button type="button" className="btn primary small" disabled={busy || !key.trim() || (two && !secret.trim())} onClick={() => send(key.trim())}>
               <Icon name="check" /> {has ? t(k + 'change') : t(k + 'link')}
             </button>
             {has && (

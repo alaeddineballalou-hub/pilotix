@@ -9,10 +9,10 @@
 import type { DoctorItem, DoctorLine } from './doctor';
 
 /** The lines of the bill, in the order the page shows them. */
-export const BILL_LINES = ['server', 'ai_claude', 'ai_openai', 'ai_gemini', 'cloudflare', 'backblaze', 'sms', 'email'] as const;
+export const BILL_LINES = ['server', 'ai_claude', 'ai_openai', 'ai_gemini', 'ai_higgsfield', 'cloudflare', 'backblaze', 'sms', 'email'] as const;
 export type BillLineId = (typeof BILL_LINES)[number];
 /** Read by the server (never typed). */
-export const BILL_READ_LINES: readonly BillLineId[] = ['ai_claude', 'ai_openai', 'ai_gemini'];
+export const BILL_READ_LINES: readonly BillLineId[] = ['ai_claude', 'ai_openai', 'ai_gemini', 'ai_higgsfield'];
 export const BILL_CURRENCIES = ['USD', 'DZD'] as const;
 export type BillCurrency = (typeof BILL_CURRENCIES)[number];
 /** The biggest amount one line may hold: 100,000,000.00 (cents). */

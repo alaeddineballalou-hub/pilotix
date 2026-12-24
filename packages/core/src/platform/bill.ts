@@ -39,7 +39,7 @@ export function monthBefore(month: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
-const PROVIDER_SQL = `CASE WHEN model LIKE 'gemini:%' THEN 'ai_gemini' WHEN model LIKE 'openai:%' THEN 'ai_openai' ELSE 'ai_claude' END`;
+const PROVIDER_SQL = `CASE WHEN model LIKE 'gemini:%' THEN 'ai_gemini' WHEN model LIKE 'openai:%' THEN 'ai_openai' WHEN model LIKE 'higgsfield:%' THEN 'ai_higgsfield' ELSE 'ai_claude' END`;
 
 /** The month's bill (this month when none is given). */
 export async function readBill(t: Tenancy, now = Date.now(), month?: string): Promise<CostMonth> {

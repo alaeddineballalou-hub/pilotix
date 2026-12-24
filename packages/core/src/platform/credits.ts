@@ -20,6 +20,10 @@ export const TOOL_TEXT = 'posttext';
 export const TOOL_HOOKS = 'hookideas';
 /** Studio photo: one product photo made by the AI on the shop's background (each version, and each one made again) */
 export const TOOL_PHOTO = 'studiophoto';
+/** Studio photo › Atelier: one picture made by Higgsfield (a website photo or an ad's picture, a child with the product) */
+export const TOOL_ATELIER = 'atelierimage';
+/** Studio photo › Atelier: one 4-second video of an Atelier picture, with its sound (Higgsfield) */
+export const TOOL_ATELIER_VIDEO = 'ateliervideo';
 
 export interface CreditTool {
   key: string;
@@ -86,8 +90,9 @@ const DEFAULT_STAGES: Record<string, FunnelStage[]> = {
 export const PRODUCT_TYPES = [1, 2, 3] as const;
 export type ProductType = (typeof PRODUCT_TYPES)[number];
 /** The library's version: a saved config older than it gets the new default strategies and tools once (one the owner
- *  removed afterwards stays removed: the saved config then carries this version). 3: the Studio photo tool. */
-export const STRATEGIES_VERSION = 3;
+ *  removed afterwards stays removed: the saved config then carries this version). 3: the Studio photo tool. 4: the
+ *  Atelier's Higgsfield picture (22 Dec 2026). */
+export const STRATEGIES_VERSION = 5;
 
 export interface CreditPack {
   key: string;
@@ -146,6 +151,30 @@ export const DEFAULT_CREDITS: CreditsConfig = {
       on: true,
       prompt: '',
       dayLimit: 60,
+    },
+    {
+      key: TOOL_ATELIER,
+      name: 'Atelier Higgsfield (image)',
+      desc: 'Higgsfield fait la photo : un enfant de l’âge du produit avec votre produit (photo site ou pub).',
+      // Higgsfield's model path (api.higgsfield.ai/<model>): Grok Image 2.0, the owner's test winner (22 Dec 2026)
+      model: 'xai/grok-imagine-image-2.0',
+      credits: 6,
+      unit: 'image',
+      on: true,
+      prompt: '',
+      dayLimit: 100,
+    },
+    {
+      key: TOOL_ATELIER_VIDEO,
+      name: 'Atelier Higgsfield (vidéo 4 s)',
+      desc: 'Higgsfield fait bouger la photo de l’Atelier pendant 4 secondes, avec le son ; Pilotix écrit les mots dessus.',
+      // the owner, 22 Dec 2026: « no test » → Seedance 2.5, the cheapest for Pilotix (about $0.30 for 4 s), with « AI sound »
+      model: 'bytedance/seedance-2.5/image-to-video',
+      credits: 45,
+      unit: 'video',
+      on: true,
+      prompt: '',
+      dayLimit: 30,
     },
   ],
   strategies: [
