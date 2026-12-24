@@ -8,7 +8,8 @@
 //      KEPT under what it holds. Money, stock and order statuses go in neither. The files that talk to Redis: the same.
 // Not seen by 2: a cache inside a function that keeps living (a closure whose maker's name says neither cache nor memo),
 // a single number or text kept, a property put on the database object or on a function, an answer kept in Redis by a file
-// that already talks to it, one saved in the database (the Pro marketers' numbers), a Cache-Control on an answer.
+// that already talks to it, one saved in the database (the Pro marketers' numbers), a Cache-Control on an answer,
+// a holder filled through another name or from another file. Such a cache is caught only on the screens of 1 (EXACT).
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
