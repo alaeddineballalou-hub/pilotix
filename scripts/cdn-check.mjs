@@ -33,15 +33,16 @@ export const FILES = [
 
 const FROM_COPY = new Set(['HIT', 'STALE', 'UPDATING', 'REVALIDATED']);
 const FETCHED = new Set(['MISS', 'EXPIRED']);
-/** Cloudflare's word for one answer: `copy` (its own copy), `fetched` (asked us, may keep it), `not kept`, or null (no word). */
+const NOT_KEPT = new Set(['DYNAMIC', 'BYPASS']);
+/** Cloudflare's word for one answer: `copy` (its own copy), `fetched` (asked us, may keep it), `not kept`, or null (no word, or one not known here: not measured). */
 export function meaning(status) {
   const s = String(status ?? '').trim().toUpperCase();
-  if (!s) return null;
-  return FROM_COPY.has(s) ? 'copy' : FETCHED.has(s) ? 'fetched' : 'not kept';
+  return FROM_COPY.has(s) ? 'copy' : FETCHED.has(s) ? 'fetched' : NOT_KEPT.has(s) ? 'not kept' : null;
 }
 
 /** A --file address: a public photo or video door only, on the site itself; its kind, never its shop. */
 export function fileOf(address, base) {
+  if (!URL.canParse(address, base)) throw new Error('--file: not an address');
   const u = new URL(address, base);
   if (u.origin !== new URL(base).origin) throw new Error('--file: only an address of the site itself');
   if (u.search) throw new Error('--file: an address without « ? »');
@@ -73,8 +74,9 @@ export async function measure({ base, files = [] }) {
       for (let i = 0; i < 2; i++) {
         const r = await read(site + f.path);
         if (r.status !== 200) throw new Error(`answered ${r.status}`);
+        if (/text\/html/i.test(r.headers.get('content-type') || '')) throw new Error('answered a page, not the file');
         const word = r.headers.get('cf-cache-status');
-        if (!meaning(word)) throw new Error('no cf-cache-status (not answered through Cloudflare)');
+        if (!meaning(word)) throw new Error(word ? 'a cf-cache-status not known here' : 'no cf-cache-status (not answered through Cloudflare)');
         words.push(word.trim().toUpperCase());
       }
       const seen = words.map(meaning);
@@ -102,10 +104,21 @@ export function summary({ files, requests }) {
   const differ = measured.filter((f) => !f.asWritten).map((f) => f.kind);
   return [
     `measured ${measured.length} of ${files.length} files`,
-    `to keep: ${n('copy')} of ${keep.length} from Cloudflare's copy (${keep.filter((f) => f.first).length} at the first read), ${n('fetched')} only fetched, ${n('not kept')} not kept`,
-    `never kept by themselves: ${others.filter((f) => f.state === 'not kept').length} of ${others.length} not kept`,
-    differ.length ? `not as docs/cdn.md says: ${differ.join(', ')}` : 'all as docs/cdn.md says',
-  ].join('; ');
+    keep.length && `to keep: ${n('copy')} of ${keep.length} from Cloudflare's copy (${keep.filter((f) => f.first).length} at the first read), ${n('fetched')} only fetched, ${n('not kept')} not kept`,
+    others.length && `not to keep: ${others.filter((f) => f.state === 'not kept').length} of ${others.length} not kept`,
+    differ.length ? `not as docs/cdn.md says: ${differ.join(', ')}` : 'those measured are as docs/cdn.md says',
+    measured.length < files.length && `not measured: ${files.filter((f) => f.state === 'unknown').map((f) => `${f.kind} (${f.why})`).join(', ')}`,
+  ].filter(Boolean).join('; ');
+}
+
+/** What a run prints. Anyone can read a run and its notice (the repository is public): kinds and counts only. */
+export function lines(result, github = false) {
+  const line = summary(result);
+  return [
+    ...result.files.map((f) => `${f.state === 'unknown' ? '?' : f.asWritten ? '✓' : '✗'} ${f.kind}: ${f.state === 'unknown' ? `not measured (${f.why})` : `${f.words.join(', then ')}${f.asWritten ? '' : ' (docs/cdn.md says otherwise)'}`}`),
+    line,
+    ...(github ? [`::notice title=Cloudflare cache (S-02b)::${line}`] : []),
+  ];
 }
 
 async function main() {
@@ -113,12 +126,8 @@ async function main() {
   const files = args.flatMap((a, i) => (a === '--file' ? [args[i + 1] ?? ''] : []));
   const o = args.indexOf('--out');
   const result = await measure({ base: EXAM_REAL_SITE.base, files });
-  for (const f of result.files) console.log(`${f.state === 'unknown' ? '?' : f.asWritten ? '✓' : '✗'} ${f.kind}: ${f.state === 'unknown' ? `not measured (${f.why})` : `${f.words.join(', then ')}${f.asWritten ? '' : ' (docs/cdn.md says otherwise)'}`}`);
-  const line = summary(result);
-  console.log(`\n${line}`);
-  // a notice of a run can be read by anyone (the repository is public): kinds and counts only
-  if (process.env.GITHUB_ACTIONS) console.log(`::notice title=Cloudflare cache (S-02b)::${line}`);
-  if (o >= 0 && args[o + 1]) writeFileSync(args[o + 1], JSON.stringify({ at: new Date().toISOString(), site: EXAM_REAL_SITE.base, summary: line, ...result }, null, 2) + '\n');
+  for (const l of lines(result, !!process.env.GITHUB_ACTIONS)) console.log(l);
+  if (o >= 0 && args[o + 1]) writeFileSync(args[o + 1], JSON.stringify({ at: new Date().toISOString(), site: EXAM_REAL_SITE.base, summary: summary(result), ...result }, null, 2) + '\n');
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) await main();

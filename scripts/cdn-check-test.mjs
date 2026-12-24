@@ -32,7 +32,10 @@ async function against(bad, files = []) {
       }
       if (bad === 'missing' && req.url === '/favicon.ico') { res.writeHead(404, { ...h, 'cf-cache-status': 'MISS' }); return res.end(); }
       const byEnding = /\.(?:js|ico|webp|jpg|png|gif|mp4)$/.test(req.url) && !(bad === 'video-not-kept' && req.url.endsWith('.mp4'));
+      if (req.url === '/' || bad === 'pages') h['content-type'] = 'text/html; charset=utf-8';
       if (bad !== 'no-cloudflare') h['cf-cache-status'] = !byEnding ? 'DYNAMIC' : bad === 'never-hits' ? 'MISS' : bad === 'warm' || kept.has(req.url) ? 'HIT' : 'MISS';
+      if (bad === 'odd-word') h['cf-cache-status'] = 'NONE/UNKNOWN';
+      if (bad === 'api-only' && !req.url.startsWith('/api/')) { res.writeHead(403, { ...h, 'cf-mitigated': 'challenge' }); return res.end(); }
       kept.add(req.url);
       res.writeHead(200, h);
       res.end(req.url === '/' ? `<script type="module" src="./assets/index-0abc.js"></script><script src="/assets/b.js"></script>` : 'x');
@@ -76,7 +79,7 @@ ok('the files read exist; the only way out is the read-only reader');
   assert.equal(r.files.length, cdn.FILES.length + 1);
   for (const f of r.files) assert.equal(f.state, f.kept ? 'copy' : 'not kept', f.kind);
   assert.ok(r.files.every((f) => f.asWritten && !f.first));
-  assert.match(cdn.summary(r), /measured 6 of 6 files; to keep: 4 of 4 from Cloudflare's copy \(0 at the first read\).*2 of 2 not kept; all as/);
+  assert.match(cdn.summary(r), /measured 6 of 6 files; to keep: 4 of 4 from Cloudflare's copy \(0 at the first read\).*2 of 2 not kept; those measured are as docs\/cdn\.md says$/);
   assert.equal(r.seen.filter((x) => x.path === ASSET).length, 2);
   const warm = await against('warm');
   assert.match(cdn.summary(warm), /4 of 4 from Cloudflare's copy \(4 at the first read\)/);
@@ -85,13 +88,13 @@ ok('the files read exist; the only way out is the read-only reader');
   const video = await against('video-not-kept');
   assert.equal(row(video, "app's video").state, 'not kept');
   assert.match(cdn.summary(video), /not as docs\/cdn\.md says: app's video$/);
-  for (const [word, want] of [['hit', 'copy'], ['REVALIDATED', 'copy'], ['EXPIRED', 'fetched'], ['BYPASS', 'not kept'], ['DYNAMIC', 'not kept'], ['', null], [null, null]]) assert.equal(cdn.meaning(word), want);
+  for (const [word, want] of [['hit', 'copy'], ['REVALIDATED', 'copy'], ['STALE', 'copy'], ['UPDATING', 'copy'], ['MISS', 'fetched'], ['EXPIRED', 'fetched'], ['BYPASS', 'not kept'], ['DYNAMIC', 'not kept'], ['NONE/UNKNOWN', null], ['anything', null], ['', null], [null, null]]) assert.equal(cdn.meaning(word), want);
 }
 ok('a copy, only fetched and not kept are counted right; a file not as docs/cdn.md says is named');
 
 // ---- not measured
 {
-  for (const bad of ['challenge', 'no-cloudflare']) {
+  for (const bad of ['challenge', 'no-cloudflare', 'odd-word', 'pages']) {
     const r = await against(bad);
     assert.ok(r.files.every((f) => f.state === 'unknown'), bad);
     assert.match(cdn.summary(r), /^nothing measured/, bad);
@@ -102,6 +105,9 @@ ok('a copy, only fetched and not kept are counted right; a file not as docs/cdn.
   assert.equal(row(page, "app's file").state, 'unknown');
   assert.equal(row(page, 'icon').state, 'copy', 'the page closed to robots does not stop the files');
   assert.match(cdn.summary(page), /^measured 5 of 6 files/);
+  const api = cdn.summary(await against('api-only'));
+  assert.match(api, /^measured 2 of 6 files; not to keep: 2 of 2 not kept; .*; not measured: app's file \(.*robot check/);
+  assert.doesNotMatch(api, /0 of 0/);
   const missing = await against('missing');
   assert.equal(row(missing, 'icon').state, 'unknown');
   assert.match(row(missing, 'icon').why, /answered 404/);
@@ -118,8 +124,14 @@ ok("Cloudflare's robot check, no Cloudflare, a 404 or no answer: not measured, n
   assert.equal(row(r, 'hd .webp').state, 'copy');
   assert.equal(row(r, 'vid .mov').state, 'not kept');
   assert.ok(row(r, 'vid .mov').asWritten);
-  for (const bad of ['', 'challenge']) assert.doesNotMatch(JSON.stringify({ ...(await against(bad, files)), seen: undefined }), /made-up-shop|0123456789abcdef/, `${bad}: the report never names the shop or the key`);
-  for (const no of ['https://evil.example/api/lp/img/1/320.webp', '/made-up-shop/a-page', '/api/lp/a-page', '/api/orders', '/api/lp/img/1/320.webp?x=1', '/api/lp/img/../../orders/x.webp']) await assert.rejects(against('', [no]), /--file/, no);
+  for (const bad of ['', 'challenge']) {
+    const one = { ...(await against(bad, files)), seen: undefined };
+    const printed = cdn.lines(one, true);
+    assert.match(printed.at(-1), /^::notice title=Cloudflare cache \(S-02b\)::/);
+    assert.ok(!printed.some((l) => l.includes('\n')) && !cdn.lines(one).some((l) => l.startsWith('::')));
+    assert.doesNotMatch(JSON.stringify([one, printed]), /made-up-shop|0123456789abcdef/, `${bad}: the report never names the shop or the key`);
+  }
+  for (const no of ['http://[zzz', 'https://evil.example/api/lp/img/1/320.webp', '/made-up-shop/a-page', '/api/lp/a-page', '/api/orders', '/api/lp/img/1/320.webp?x=1', '/api/lp/img/../../orders/x.webp']) await assert.rejects(against('', [no]), /--file/, no);
   await assert.rejects(against('', [...files, files[0]]), /3 at most/);
 }
 ok("a photo given by hand: only the site's photo and video doors, its shop never in the report");
@@ -127,7 +139,8 @@ ok("a photo given by hand: only the site's photo and video doors, its shop never
 // ---- the workflow
 const yml = readFileSync(join(ROOT, '.github/workflows/cdn-check.yml'), 'utf8').replace(/\r\n/g, '\n');
 assert.match(yml, /schedule:/);
-assert.match(yml, /node --experimental-strip-types scripts\/cdn-check\.mjs --out /);
+assert.deepEqual(yml.match(/\brun: .*/g), ['run: node --experimental-strip-types scripts/cdn-check.mjs --out cdn-check.json'], 'only this script, no address given');
+assert.equal(code.match(/console\.log\(/g)?.length, 1, 'the run prints lines() alone');
 assert.doesNotMatch(yml, /secrets\.|github\.token|GH_TOKEN|npm (?:ci|install|i )|curl|wget/, 'no secret, no install, no other request');
 assert.match(yml, /persist-credentials: false/);
 assert.match(yml, /permissions:\s*\n\s+contents: read\s*\n/);

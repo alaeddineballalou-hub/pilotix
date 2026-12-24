@@ -58,9 +58,9 @@ icon, a courier's picture, the app's video, a wilaya's communes and the tab icon
 Cloudflare's own word for each answer (`cf-cache-status`): `HIT` = its copy, `MISS` = fetched from us and may be kept,
 `DYNAMIC` / `BYPASS` = not kept. The result is the run's notice « Cloudflare cache (S-02b) » and its report `cdn-check`.
 
-- **It never works around the robot check.** Cloudflare has asked GitHub's machine for it on every night of the security
-  exam's real-site checks so far (14–24 Dec 2026: all « unknown »). If it does the same here, the notice says « nothing
-  measured ». The same script can be run by the owner from his own computer.
+- **It never works around the robot check.** The security exam's real-site checks, run from GitHub's machines too, are
+  « unknown » every night so far (14–24 Dec 2026), most likely for that reason. If it is the same here, the notice says
+  « nothing measured ». The same script can be run by the owner from his own computer.
 - **It opens no landing page** (a visit would be counted). A shop's photo or video is read only when its public address
   is given by hand (`--file`); the report says its kind, never its address.
 - **It is not the share of all visitors' requests**: that number is on Cloudflare's own page, Caching › Overview. Two
