@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
+import { wholeRead } from '../modules/delivery';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -98,11 +99,27 @@ test('a company Pilotix does not read is said, never hidden behind the others: n
   await db.query('UPDATE delivery_companies SET active = true WHERE id = $1', [other]);
   const list = async () => (await age(1100)).map((c) => [c.keys, c.seconds]).sort();
   assert.deepEqual(await list(), [[true, 0], [true, null]].sort());
+  // Yalidine has nothing on the road: it never answers in ZR's place in Réglages
+  await db.query('UPDATE orders SET company_id = NULL WHERE company_id = $1', [other]);
+  const said = await lastSync();
+  for (const says of ['away', 'silent', 'down'] as const) {
+    await call('delivery.sync', await at(1200, says), {});
+    assert.deepEqual(await lastSync(), said, says);
+  }
+  await call('delivery.sync', await at(1300), {});
+  assert.notDeepEqual(await lastSync(), said);
   await db.query('UPDATE delivery_companies SET active = false WHERE id = $1', [other]);
   const had = (await db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [zr]))[0].credentials;
   await db.query(`UPDATE delivery_companies SET credentials = '{}'::jsonb WHERE id = $1`, [zr]);
   assert.deepEqual(await list(), [[false, null]], 'its parcels are on the road, nobody reads them');
   await db.query('UPDATE delivery_companies SET credentials = $2 WHERE id = $1', [zr, typeof had === 'string' ? had : JSON.stringify(had)]);
+});
+
+test('what counts as all read: 1 parcel in 20 left out at most, never a list cut at 2000', () => {
+  const yes: [number, number][] = [[0, 0], [1, 1], [2, 1], [20, 19], [100, 95], [1999, 1999]];
+  const no: [number, number][] = [[1, 0], [3, 1], [20, 18], [100, 94], [2000, 2000]];
+  for (const [road, got] of yes) assert.ok(wholeRead(road, got), `${got} of ${road}`);
+  for (const [road, got] of no) assert.ok(!wholeRead(road, got), `${got} of ${road}`);
 });
 
 test('nothing on the road: nothing can be late; a company switched off is not said', async () => {

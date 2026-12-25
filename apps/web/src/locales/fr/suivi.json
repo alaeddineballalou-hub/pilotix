@@ -36,7 +36,7 @@
     "one0": "lue à l’instant",
     "one": "lue il y a {{d}}",
     "never": "pas encore lue",
-    "unread": "Statuts pas encore lus : {{list}}",
+    "unread": "Statuts non lus : {{list}}",
     "noKeys": "pas lue : clés de l’API manquantes",
     "live": "prévient aussi Pilotix à chaque changement",
     "label": "Dernière lecture",

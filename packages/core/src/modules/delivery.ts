@@ -484,9 +484,10 @@ export async function hookSeen(ctx: Ctx, companyId: number): Promise<HookSeen> {
 // did not reach (time up) as one the company does not know: a few are allowed (READ_LEFT), or one lost parcel would keep
 // the age growing for ever.
 const READ_LEFT = 0.05;
-/** `road`: the parcels asked; `answered`: those the company gave a status for. */
-const wholeRead = (road: number, answered: number) => answered > 0 && road - answered <= Math.max(1, Math.floor(road * READ_LEFT));
+/** the most parcels of one company asked at once: a list this long was cut */
 const READ_MAX = 2000;
+/** `road`: the parcels asked; `answered`: those the company gave a status for. */
+export const wholeRead = (road: number, answered: number) => !road || (road < READ_MAX && answered > 0 && road - answered <= Math.max(1, Math.floor(road * READ_LEFT)));
 const readKey = (companyId: number) => `courierRead:${companyId}`;
 const LAST_SYNC_KEY = 'courier_last_sync';
 const saveMark = (db: Db, key: string, value: unknown) =>
@@ -865,7 +866,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
     }).catch(() => 0);
   }
   const good = new Set(answers.filter((a) => !a.error).map((a) => a.id));
-  if (readAll && !away && roadIds.size < READ_MAX && (!roadIds.size || wholeRead(roadIds.size, [...roadIds].filter((x) => good.has(x)).length))) await saveMark(ctx.db, readKey(c.id), readAt);
+  if (readAll && !away && wholeRead(roadIds.size, [...roadIds].filter((x) => good.has(x)).length)) await saveMark(ctx.db, readKey(c.id), readAt);
   /** a real company that gave no status at all (away, or each parcel an error): nothing was read */
   const mute = !isDemo(ctx) && !good.size;
   return { company: c.name, checked: parcels.length, changed, fees: feesChanged, failed: errors.length, errors: errors.slice(0, 20), ...(away ? { away } : {}), ...(mute ? { mute } : {}), ...(swaps.length ? { swaps } : {}) };
@@ -1988,7 +1989,9 @@ export const deliveryProcs = {
     }
     // Réglages › « Dernière mise à jour »: every company asked for all its parcels, at least one answered (a run that reads
     // only the open alerts of the webhook companies, below, is not one)
-    const answered = !i.companyId && out.some((x) => !x.error && !x.mute);
+    // (a company with nothing to ask answers for nobody: it counts only when none had anything to ask)
+    const asked = out.filter((x) => x.error || x.checked > 0);
+    const answered = !i.companyId && (asked.length ? asked.some((x) => !x.error && !x.mute) : out.length > 0);
     // a company with its webhook on still has its open alerts read every 5 minutes: a change it sends no call for
     // (a return bag, a parcel sent back) must not wait for the full sync while the team works on the alert
     const hooked = i.fast
