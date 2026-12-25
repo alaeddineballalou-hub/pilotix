@@ -19,7 +19,8 @@ import { chosenNets, med, NETWORKS, PHONE, slowDown } from './smallphone.mjs';
 
 const API = (process.env.API || 'http://localhost:3100/api').replace(/\/+$/, '');
 const DB = process.env.DATABASE_URL || 'postgres://pilotix:pilotix_staging@127.0.0.1:55432/pilotix';
-for (const u of [API, DB]) if (!['localhost', '127.0.0.1'].includes(new URL(u).hostname)) { console.error('refused: not local staging'); process.exit(2); }
+// (no « ?host=… » either: pg would go there instead)
+for (const u of [API, DB]) if (!['localhost', '127.0.0.1'].includes(new URL(u).hostname) || new URL(u).search) { console.error('refused: not local staging'); process.exit(2); }
 const SAMPLES = Number(process.env.SAMPLES || 7);
 const RUNS = Number(process.env.RUNS || 3);
 const CPU = Number(process.env.CPU || 6);
@@ -103,7 +104,7 @@ async function measure(label, name, input, size) {
 }
 
 const phone = [];
-let browser, box, page, meter, cdp, webbox, version = null;
+let browser, box, meter, cdp, webbox, version = null;
 if (process.env.PHONE !== '0') {
   webbox = await import('./webbox.mjs');
   const { chromium } = await import('playwright-core');
@@ -112,30 +113,40 @@ if (process.env.PHONE !== '0') {
   box = await webbox.openWebBox({ web: WEB, apiPort: Number(new URL(API).port || 80), squeezeApi: true });
   browser = await chromium.launch({ executablePath: webbox.chromePath(), args: ['--host-resolver-rules=MAP pilotix.localhost 127.0.0.1'] });
   version = browser.version();
-  page = await (await browser.newContext(PHONE)).newPage();
+}
+/** A phone with this person logged in. */
+async function phoneOf(email) {
+  const page = await (await browser.newContext(PHONE)).newPage();
   await page.goto(`${webbox.ORIGIN}/`);
-  await page.fill('#login-email', DEPOT);
+  await page.fill('#login-email', email);
   await page.fill('#login-password', PASS);
   await page.locator('button.pxa-submit').click();
   await page.locator('#login-email').waitFor({ state: 'detached', timeout: 30_000 });
   await page.waitForTimeout(1500);
+  return page.context();
 }
-/** The phone opens Dépôt › En dispatch again (files kept, data asked again): when the first parcels show, when the
+const phones = browser ? { depot: await phoneOf(DEPOT), owner: await phoneOf(EMAIL) } : null;
+const SCREENS = {
+  'Dépôt › En dispatch': { who: 'depot', path: 'depot/prepares', card: '.pxt-card', bar: '.pxl-print', asks: (rq) => rq.url().includes('/rpc/orders.list') && !!rq.postData()?.includes('"pageSize":1000') },
+  'Confirmation › Nouvelles': { who: 'owner', path: 'confirmation/nouvelles', card: '.pxp-list .pxp-card', bar: null, asks: (rq) => rq.url().includes('/rpc/confirmation.list') },
+};
+/** The phone opens a screen again (files kept, data asked again): when the first parcels show, when the
  *  print button shows its number, the bytes, and the memory JavaScript keeps afterwards (after a clean-up). */
-async function onPhone(net, n) {
+async function onPhone(net, n, what) {
+  const { who, path, card, bar: barAt, asks } = SCREENS[what];
   const got = [];
   for (let k = 0; k <= RUNS; k++) {
-    const p = await page.context().newPage();
+    const p = await phones[who].newPage();
     meter = await slowDown(p, NETWORKS[net], CPU);
     cdp = await p.context().newCDPSession(p);
     const t0 = performance.now();
     const at = () => Math.round(performance.now() - t0);
     let bytes = 0;
-    p.on('requestfinished', async (rq) => { if (rq.url().includes('/rpc/orders.list') && rq.postData()?.includes('"pageSize":1000')) bytes += (await rq.sizes()).responseBodySize; });
+    p.on('requestfinished', async (rq) => { if (asks(rq)) bytes += (await rq.sizes()).responseBodySize; });
     const [cards, bar] = await Promise.all([
-      p.locator('.pxt-card').first().waitFor({ timeout: WAIT }).then(at),
-      p.locator('.pxl-print').first().waitFor({ timeout: WAIT }).then(at),
-      p.goto(`${webbox.ORIGIN}/load-1/depot/prepares`, { waitUntil: 'commit' }),
+      p.locator(card).first().waitFor({ timeout: WAIT }).then(at),
+      barAt ? p.locator(barAt).first().waitFor({ timeout: WAIT }).then(at) : null,
+      p.goto(`${webbox.ORIGIN}/load-1/${path}`, { waitUntil: 'commit' }),
     ]);
     await p.waitForTimeout(500);
     await cdp.send('HeapProfiler.collectGarbage');
@@ -143,17 +154,25 @@ async function onPhone(net, n) {
     if (k) got.push({ cards, bar, bytes, all: meter.take(), heap });
     await p.close();
   }
-  phone.push({ net, n, ...Object.fromEntries(['cards', 'bar', 'bytes', 'all', 'heap'].map((x) => [x, med(got.map((g) => g[x]))])) });
+  phone.push({ what, net, n, ...Object.fromEntries(['cards', 'bar', 'bytes', 'all', 'heap'].map((x) => [x, med(got.map((g) => g[x]))])) });
 }
 
 try {
   for (const n of process.env.PHONE === 'only' ? [125, 1000] : [125, 1000, 3000]) {
     await sizeTo('prepared', n);
-    if (process.env.PHONE !== 'only') await measure(`Étiquettes, ${n} parcels ready`, 'orders.list', LABELS, n);
-    if (n <= 1000 && page) for (const net of chosenNets(['4g-faible'])) await onPhone(net, n);
+    if (process.env.PHONE !== 'only') {
+      // the bar asks for 1,000 at most; more only by a selection, which sends the orders' numbers
+      if (n <= 1000) await measure(`Étiquettes, the bar: ${n} parcels ready`, 'orders.list', LABELS, n);
+      const ids = (await db.query("SELECT id FROM orders WHERE shop_id = $1 AND conf_status = 'confirmed' AND follow_status = 'prepared' ORDER BY id", [shop])).rows.map((x) => Number(x.id));
+      if (ids.length !== n) throw new Error(`${ids.length} ready parcels, not ${n}`);
+      await measure(`Étiquettes, a selection of ${n}`, 'orders.list', { ids, tickets: 'include' }, n);
+    }
+    if (n <= 1000 && browser) for (const net of chosenNets(['4g-faible'])) await onPhone(net, n, 'Dépôt › En dispatch');
   }
-  for (const n of process.env.PHONE === 'only' ? [] : [216, 1000, 3000]) {
+  for (const n of [216, 1000, 3000]) {
     await sizeTo('new', n);
+    if (n !== 1000 && browser) for (const net of chosenNets(['4g-faible'])) await onPhone(net, n, 'Confirmation › Nouvelles');
+    if (process.env.PHONE === 'only') continue;
     await measure(`Confirmation › Nouvelles, the screen (50 of ${n})`, 'confirmation.list', NEW, 50);
     await measure(`Confirmation › Exporter, ${n} orders`, 'confirmation.list', NEW, n);
   }
@@ -170,8 +189,8 @@ const kb = (v) => `${Math.round(v / 1024)} KB`;
 if (server.length) console.log(`\n| Request | One request | Size (sent, gzip) | In parts of ${PART}: all of it | first part | Same rows, same order |\n|---|---|---|---|---|---|`);
 for (const r of server) console.log(`| ${r.label} | **${ms(r.one.ms)}** (max ${ms(r.one.max)}) | ${kb(r.one.raw)} (${kb(r.one.gz)}) | ${r.parts ? `${ms(r.parts.ms)} (max ${ms(r.parts.max)})` : '—'} | ${r.parts ? ms(r.parts.first) : '—'} | ${r.parts ? (r.same ? 'yes' : 'NO') : '—'} |`);
 if (phone.length) {
-  console.log(`\n| Phone, Dépôt › En dispatch | First parcels shown | Print button shown | Labels' list | All downloads | Memory kept |\n|---|---|---|---|---|---|`);
-  for (const p of phone) console.log(`| ${p.n} parcels ready, ${p.net} | ${ms(p.cards)} | ${ms(p.bar)} | ${kb(p.bytes)} | ${kb(p.all)} | ${(p.heap / 2 ** 20).toFixed(1)} MB |`);
+  console.log(`\n| Phone | First cards shown | Print button shown | The list | All downloads | Memory kept |\n|---|---|---|---|---|---|`);
+  for (const p of phone) console.log(`| ${p.what}, ${p.n} orders, ${p.net} | ${ms(p.cards)} | ${p.bar ? ms(p.bar) : '—'} | ${kb(p.bytes)} | ${kb(p.all)} | ${(p.heap / 2 ** 20).toFixed(1)} MB |`);
 }
 mkdirSync('.staging', { recursive: true });
 const file = `.staging/biglists-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
