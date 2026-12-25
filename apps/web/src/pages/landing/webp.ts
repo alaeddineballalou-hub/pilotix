@@ -8,7 +8,7 @@
 // keeps even a difficult photo quick on 3G. The colour profile browsers add to each WebP (456 bytes, plain sRGB, what
 // every screen assumes anyway) is taken out. Browsers that cannot write WebP (old Safari) give JPEG.
 
-import { LANDING_PHOTO_CAP } from '@pilotix/shared';
+import { LANDING_PHOTO_CAP, LANDING_PHOTO_MIN_QUALITY as MIN_Q } from '@pilotix/shared';
 
 export type Preset = 'max' | 'balanced' | 'light';
 
@@ -286,13 +286,13 @@ async function lightest(c: HTMLCanvasElement, ref: Float32Array, type: string, t
     return p;
   };
   // qualities 30, 32, … 96: binary search over the steps (around the quality another width of the photo needed)
-  const hk = hint !== undefined && hint < 1 ? Math.round((hint * 100 - 30) / 2) : null;
+  const hk = hint !== undefined && hint < 1 ? Math.round((hint * 100 - MIN_Q) / 2) : null;
   let lo = hk === null ? 0 : Math.max(0, hk - 8);
   let hi = hk === null ? 33 : Math.min(33, hk + 8);
   let good: Pick | null = null;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    const p = await at(30 + mid * 2);
+    const p = await at(MIN_Q + mid * 2);
     if (p.ssim >= target) {
       good = p;
       hi = mid - 1;
@@ -309,17 +309,17 @@ async function lightest(c: HTMLCanvasElement, ref: Float32Array, type: string, t
   if (best.blob.size > cap) {
     // too heavy even so (a very detailed photo): the best quality that fits the cap
     let l = 0;
-    let h = (best.q * 100 - 30) / 2;
+    let h = (best.q * 100 - MIN_Q) / 2;
     let fit: Pick | null = null;
     while (l <= h) {
       const mid = (l + h) >> 1;
-      const p = await at(30 + mid * 2);
+      const p = await at(MIN_Q + mid * 2);
       if (p.blob.size <= cap) {
         fit = p;
         l = mid + 1;
       } else h = mid - 1;
     }
-    best = fit ?? (await at(30));
+    best = fit ?? (await at(MIN_Q));
   }
   return best;
 }

@@ -145,7 +145,8 @@ A photo sent to a Meta ad from Pilotix uses the 960 px copy, so a very detailed 
 
 The worst photo on slower connections, after (before: S-02c's table): 3G 2.72 s instead of 3.76 s, 3G lent 4.79 s instead of
 6.84 s. It stays over the aim at the lowest quality (the editor's own copy: 163 KB). The first customer, for whom the copy
-is made, waits no longer than before (1.86 s against 1.92 s, one visit each). Not known: how many real photos are over the limit.
+is made, waited about the same on 4G faible (1.86 s against 1.92 s, one visit each); making a copy over the limit takes the
+server 2 to 5 times longer (up to about a second more), once per photo and width. Not known: how many real photos are over the limit.
 
 **Check.** `core/test/hdweight.test.ts`. **Rollback.** Revert the commit: the next copies have the fixed quality again; those
 already made lighter stay so.

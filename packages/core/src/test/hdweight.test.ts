@@ -36,7 +36,8 @@ const plain = (jpeg: Buffer, width: number, quality: number): Promise<Buffer> =>
   sharp(jpeg).rotate().resize({ width, withoutEnlargement: true }).webp({ quality, effort: 4 }).toBuffer();
 const usual = (width: number) => (width <= 160 ? 70 : 78);
 
-test('every width the server makes has a weight limit', () => {
+test('every width the server makes has a weight limit; the lowest quality is 30', () => {
+  assert.equal(LANDING_PHOTO_MIN_QUALITY, 30);
   for (const w of HD_WIDTHS) assert.ok((LANDING_PHOTO_CAP as Record<number, number>)[w] > 0, String(w));
 });
 
