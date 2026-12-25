@@ -1062,6 +1062,10 @@
   "S-10c": {
    "hash": "7c890c506037",
    "words": "A night check, read only: do the late numbers match the real ones? Result in the Doctor"
+  },
+  "R-04a": {
+   "hash": "cc14b3ab2c1e",
+   "words": "Big label prints, sends and exports go in groups; nothing is refused or cut silently"
   }
  },
  "decisions": {
