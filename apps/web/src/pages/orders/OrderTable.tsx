@@ -63,7 +63,8 @@ export interface OrderTableProps {
   onSort?: (k: OrderSort, dir: 'asc' | 'desc') => void;
   /** rows can be selected; `bulk` draws the actions in the navy bar */
   selectable?: boolean;
-  bulk?: (ids: number[], rows: Order[], clear: () => void) => ReactNode;
+  /** `clear`: unticks these orders, or all of them */
+  bulk?: (ids: number[], rows: Order[], clear: (ids?: number[]) => void) => ReactNode;
   /** changes when the filters change: clears the selection */
   resetKey?: string;
   empty?: ReactNode;
@@ -106,7 +107,7 @@ export function OrderTable(p: OrderTableProps) {
       else n.set(o.id, o);
       return n;
     });
-  const clear = () => setSel(new Map());
+  const clear = (ids?: number[]) => setSel((s) => (ids ? new Map([...s].filter(([id]) => !ids.includes(id))) : new Map()));
   const sortBy = (k: OrderSort) => p.onSort?.(k, p.sort === k && p.dir === 'desc' ? 'asc' : 'desc');
 
   const label: Record<OrderColumn, string> = useMemo(
@@ -314,7 +315,7 @@ export function OrderTable(p: OrderTableProps) {
         </div>
       )}
       {p.bulk && (
-        <BulkBar count={ids.length} onClear={clear}>
+        <BulkBar count={ids.length} onClear={() => clear()}>
           {p.bulk(ids, [...sel.values()], clear)}
         </BulkBar>
       )}

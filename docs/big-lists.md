@@ -77,6 +77,8 @@ The limits are in one place, `packages/shared/src/groups.ts`; the server checks 
   nothing printed.
 - **Sending** the parcels waiting for their company's number: 500 at a time, one group after the other, each parcel once.
   A group with no answer is never asked again by itself.
+- **The ticked lists** (R-04b): Commandes › « Envoyer » and Dépôt › En dispatch › « Société… », also 500 at a time (before, over
+  500 ticked nothing was sent). The orders of a group with no answer are said and stay ticked; the others are unticked.
 - **The labels' bar** still reads 1,000 parcels (the ones changed longest ago) and now says « 1000 colis sur … ».
 - **Confirmation › Exporter** still writes 3,000 orders at most and now says when the file is incomplete, also when the list is
   filtered by something the server reads after the 3,000 (the customer's level, given or not, a counter): `confirmation.list` › `cut`.

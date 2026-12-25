@@ -1,12 +1,13 @@
 // Commandes (all orders, Livré, Annulé) and the hidden Livrées / Retournées pages — as in the original app.
-import { canSetFollow, cmOnly, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, FOLLOW_ON_ROAD, FOLLOW_STATUSES, FollowStatus, isLookupCode, LOOKUP_DIGITS, lookupDigits, Order, SALES_CHANNELS, WILAYAS, CONF_CONFIRMED, FOLLOW_BACK } from '@pilotix/shared';
+import { askInGroups, canSetFollow, cmOnly, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, FOLLOW_ON_ROAD, FOLLOW_STATUSES, FollowStatus, isLookupCode, LOOKUP_DIGITS, lookupDigits, Order, REQUEST_LIMITS, SALES_CHANNELS, WILAYAS, CONF_CONFIRMED, FOLLOW_BACK } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc } from '../../lib/backend';
 import { da, n, pct, syncProblems } from '../../lib/format';
 import { openOrder, openOrderForm } from '../../lib/modals';
 import { useRpc } from '../../lib/query';
+import { refusedText } from '../../lib/refused';
 import { useScope } from '../../lib/seller';
 import { seesAll, useInAgency, useSession } from '../../lib/session';
 import { store } from '../../lib/store';
@@ -251,7 +252,38 @@ export function OrderList(p: ListProps) {
       setBusy(false);
     }
   };
-  const bulk = (ids: number[], sel: Order[], clear: () => void) => (
+  const sending = useRef(false);
+  /** The ticked orders to their companies: over the limit of one request, group after group. The orders of a group with
+   *  no answer stay ticked. */
+  const sendAll = async (ids: number[], clear: (ids: number[]) => void) => {
+    // a quick double click would send the same orders twice (the button is disabled only after the next render)
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    try {
+      const done: number[] = [];
+      const { answers, refused } = await askInGroups(ids, REQUEST_LIMITS.send, async (group) => {
+        const r = await rpc('delivery.send', { ids: group });
+        done.push(...group);
+        return r;
+      });
+      const res = answers.flatMap((r) => r.results);
+      const good = res.filter((x) => x.ok).length;
+      const bad = res.filter((x) => !x.ok);
+      if (good) toast(t('orders.bulk.sent', { count: good }), 'ok');
+      if (bad.length) toast(`${t('orders.bulk.notSent', { count: bad.length })} : ${bad.map((x) => `${x.ref ?? ''} ${x.error ?? ''}`).join(' · ')}`, 'bad', 8000);
+      if (refused.length) {
+        const why = refusedText(t, refused, answers.length);
+        toast(answers.length ? why : t('orders.bulk.unavailable', { msg: why }), 'bad', answers.length ? 9000 : undefined);
+      }
+      if (answers.length) clear(done);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+      qc.invalidateQueries();
+    }
+  };
+  const bulk = (ids: number[], sel: Order[], clear: (ids?: number[]) => void) => (
     <>
       {has('depot', 'suivi', 'confirmation') && (
         <select
@@ -297,23 +329,7 @@ export function OrderList(p: ListProps) {
         </select>
       )}
       {has('depot', 'suivi') && (
-        <button
-          className="btn small"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            const r = await callOptional('delivery.send', { ids });
-            setBusy(false);
-            if (!r.ok) return toast(t('orders.bulk.unavailable', { msg: r.error }), 'bad');
-            const res = (r.data?.results ?? []) as { ok: boolean; ref?: string; error?: string }[];
-            const good = res.filter((x) => x.ok).length;
-            const bad = res.filter((x) => !x.ok);
-            if (good) toast(t('orders.bulk.sent', { count: good }), 'ok');
-            if (bad.length) toast(`${t('orders.bulk.notSent', { count: bad.length })} : ${bad.map((x) => `${x.ref ?? ''} ${x.error ?? ''}`).join(' · ')}`, 'bad', 8000);
-            clear();
-            qc.invalidateQueries();
-          }}
-        >
+        <button className="btn small" disabled={busy} onClick={() => sendAll(ids, clear)}>
           {t('orders.bulk.send')}
         </button>
       )}

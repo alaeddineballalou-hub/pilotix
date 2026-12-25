@@ -1,5 +1,5 @@
 // Catalog, stock and depot: products & variants, stock per depot, movements, picking, returns and the parcel scanner.
-import { API_COURIER_KINDS, CALL_TEAM, DEPOT_LIMITS, FOLLOW_LOCKED, normalizePhone, Order, Pack, Page, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, StockRow, Warehouse } from '@pilotix/shared';
+import { API_COURIER_KINDS, CALL_TEAM, DEPOT_LIMITS, FOLLOW_LOCKED, normalizePhone, Order, Pack, Page, REQUEST_LIMITS, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, SQL_FOLLOW_TO_PREPARE, StockRow, Warehouse } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull, Where } from '../db';
 import { productPhotoOk } from '../picturebytes';
@@ -1447,7 +1447,7 @@ export const catalogProcs = {
    * can be printed from then on. A parcel moving to another company is cancelled at the old one first. A parcel the
    * company refuses stays in « En dispatch », waiting for its number (send it again from there); the others go on.
    */
-  'depot.dispatch': proc(['depot'], z.object({ ids: z.array(id).min(1).max(500), companyId: id.optional() }), async (ctx, i) => {
+  'depot.dispatch': proc(['depot'], z.object({ ids: z.array(id).min(1).max(REQUEST_LIMITS.dispatch), companyId: id.optional() }), async (ctx, i) => {
     await checkDispatch(ctx, i.ids, i.companyId);
     return dispatchOrders(ctx, i.ids, i.companyId);
   }),

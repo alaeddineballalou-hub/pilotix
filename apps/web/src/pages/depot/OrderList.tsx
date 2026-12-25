@@ -91,7 +91,8 @@ export function DepotOrderList({
   confirmedOnly?: boolean;
   sort: 'confirmed_at' | 'shipped_at' | 'updated_at' | 'created_at';
   extra?: ExtraCol[];
-  bulk?: (ids: number[], clear: () => void) => ReactNode;
+  /** `clear`: unticks these orders, or all of them */
+  bulk?: (ids: number[], clear: (ids?: number[]) => void) => ReactNode;
   actions?: (o: Order) => ReactNode;
   hide?: ('conf' | 'follow')[];
   compact?: boolean;
@@ -141,7 +142,7 @@ export function DepotOrderList({
     s.has(id) ? s.delete(id) : s.add(id);
     setSel(s);
   };
-  const clear = () => setSel(new Set());
+  const clear = (ids?: number[]) => setSel((s) => new Set(ids ? [...s].filter((x) => !ids.includes(x)) : []));
   const showConf = !hide.includes('conf');
   const showFollow = !hide.includes('follow');
   // the list's columns (`compact`: the variant goes with its product, no agent), then the screen's own
@@ -310,7 +311,7 @@ export function DepotOrderList({
         {df.fields}
       </div>
       {bulk && (
-        <BulkBar count={sel.size} onClear={clear}>
+        <BulkBar count={sel.size} onClear={() => clear()}>
           {bulk([...sel], clear)}
         </BulkBar>
       )}

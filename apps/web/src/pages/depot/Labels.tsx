@@ -3,13 +3,13 @@
 // A parcel sent to a company with an API gets that company's own label (asked from the company); own livreurs and
 // companies without an API get the Pilotix label. Several company labels open from a list, one by one (each company
 // gives its own file).
-import { askInGroups, type GroupsRefused, LABELS_GROUP, type Order, REQUEST_LIMITS } from '@pilotix/shared';
+import { askInGroups, LABELS_GROUP, type Order, REQUEST_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import type { TFunction } from 'i18next';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, rpc } from '../../lib/backend';
 import { useRpc } from '../../lib/query';
+import { refusedText } from '../../lib/refused';
 import { Help, Icon } from '../../ui/kit';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
@@ -28,10 +28,6 @@ export const stateOf = (o: Order, c: Couriers) => labelState(o, o.companyId ? c.
 /** Whose label a parcel gets: its company's own, or Pilotix's. */
 export const byOf = (o: Order, c: Couriers) => labelBy(o.companyId ? c.kindOf(o.companyId) : undefined);
 const codeOf = (o: Order) => o.tracking || o.ownTracking || o.ref;
-
-/** One message for every group with no answer: how many parcels, and why. Nothing answered at all: the reason alone. */
-const refusedText = (t: TFunction, refused: GroupsRefused, answered: number) =>
-  refused.map((x) => (answered ? t('depot.labels.groupFail', { n: x.count, msg: x.error }) : x.error)).join(' · ');
 
 /** Sends parcels to their company: each gets the company's own tracking number (the label can be printed then). */
 export function useSendToCompany() {

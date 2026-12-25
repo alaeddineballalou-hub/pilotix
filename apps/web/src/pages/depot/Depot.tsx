@@ -1,11 +1,12 @@
-import type { Order } from '@pilotix/shared';
+import { askInGroups, type Order, REQUEST_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rpc } from '../../lib/backend';
 import { da, n } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
 import { useAction, useRpc } from '../../lib/query';
+import { refusedText } from '../../lib/refused';
 import { Card, ErrorBox, Icon, Loading, StatusBadge } from '../../ui/kit';
 import { PageSkeleton } from '../../ui/Skeleton';
 import { toast } from '../../ui/toast';
@@ -191,7 +192,7 @@ function ToBuy() {
 
 /** « Société… » in En dispatch: another delivery company for the selection; a company with an API gets the parcels
  *  right away (a parcel already at another company is cancelled there first). */
-function CompanyBulk({ ids, done }: { ids: number[]; done: () => void }) {
+function CompanyBulk({ ids, done }: { ids: number[]; done: (ids: number[]) => void }) {
   const { t } = useTranslation();
   const companies = useRpc('depot.companies', {});
   const go = useToDispatch();
@@ -214,23 +215,35 @@ function CompanyBulk({ ids, done }: { ids: number[]; done: () => void }) {
 }
 
 /** Assign a delivery partner to the orders and push them to "En dispatch": a partner with an API gets the parcels
- *  right away, and its own tracking number replaces the Pilotix one (the labels can be printed then). */
+ *  right away, and its own tracking number replaces the Pilotix one (the labels can be printed then). Over the limit of
+ *  one request: group after group (`onDone` gets the orders that had an answer). */
 export function useToDispatch() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const run = async (ids: number[], companyId: number | null, onDone?: () => void, okText?: string) => {
-    if (!ids.length) return;
+  const running = useRef(false);
+  const run = async (ids: number[], companyId: number | null, onDone?: (ids: number[]) => void, okText?: string) => {
+    if (!ids.length || running.current) return;
+    running.current = true;
     setBusy(true);
     try {
-      const r = await rpc('depot.dispatch', companyId ? { ids, companyId } : { ids });
-      const sent = r.sent ? ` · ${t('depot.labels.sent', { count: r.sent })}` : '';
-      toast(`${okText ?? t('depot.toDispatch.done', { count: r.moved })}${sent}`, 'ok');
-      if (r.failed.length) toast(`${t('depot.labels.notSent', { count: r.failed.length })} : ${r.failed.map((f) => `${f.ref} ${f.error}`).join(' · ')}`, 'bad', 9000);
-      onDone?.();
-    } catch (e: any) {
-      toast(e.message, 'bad');
+      const done: number[] = [];
+      const { answers, refused } = await askInGroups(ids, REQUEST_LIMITS.dispatch, async (group) => {
+        const r = await rpc('depot.dispatch', companyId ? { ids: group, companyId } : { ids: group });
+        done.push(...group);
+        return r;
+      });
+      if (answers.length) {
+        const got = answers.reduce((s, r) => s + r.sent, 0);
+        const sent = got ? ` · ${t('depot.labels.sent', { count: got })}` : '';
+        toast(`${okText ?? t('depot.toDispatch.done', { count: answers.reduce((s, r) => s + r.moved, 0) })}${sent}`, 'ok');
+        const failed = answers.flatMap((r) => r.failed);
+        if (failed.length) toast(`${t('depot.labels.notSent', { count: failed.length })} : ${failed.map((f) => `${f.ref} ${f.error}`).join(' · ')}`, 'bad', 9000);
+        onDone?.(done);
+      }
+      if (refused.length) toast(refusedText(t, refused, answers.length), 'bad', answers.length ? 9000 : undefined);
     } finally {
+      running.current = false;
       setBusy(false);
       qc.invalidateQueries();
     }

@@ -5,6 +5,8 @@
 export const REQUEST_LIMITS = {
   /** `delivery.send`: parcels sent to their company */
   send: 500,
+  /** `depot.dispatch`: parcels sent to « En dispatch », or to another company */
+  dispatch: 500,
   /** `delivery.labels`: the companies' own labels */
   labels: 300,
   /** `confirmation.list`, `orders.list`: rows in one answer (« Exporter ») */
