@@ -5,7 +5,7 @@
 Confirmation slow because they ask for a whole list in one request, and would parts of 200 with a progress bar be better?
 
 **Answer, 25 Dec 2026: at these sizes neither is slow, and asking in parts of 200 takes the server longer. The way they load
-is unchanged.** Printing has limits of its own, found on the way: see the end.
+is unchanged.** Printing had limits of its own, found on the way: see the end.
 
 ## What each page really asks
 
@@ -67,13 +67,18 @@ Not measured: a real phone, a selection of labels or « Exporter » in a browser
 parts of 200 on the phone (nothing was built), the printing itself, several people at once ([load.md](load.md)), the live
 shops.
 
-## Found while measuring (read in the code, not tried; not changed here: ledger R-04a)
+## Over the limits of one request (found by R-04, fixed by R-04a, 25 Dec 2026)
 
-- **Over 300 parcels of companies with their own label, « Imprimer » is refused and nothing prints**, not even the Pilotix labels of the same selection: the page
-  sends them all at once (`Labels.tsx › useLabelPrinter`) and `delivery.labels` takes 300 at most.
-- Over **500** parcels waiting for their company's number, sending them all is refused the same way (`delivery.send`).
-- Over **1,000** ready parcels, the labels' bar counts and prints only 1,000 (the ones changed longest ago), without saying so.
-- Over **3,000** orders, « Exporter » writes only 3,000, without saying so.
+The limits are in one place, `packages/shared/src/groups.ts`; the server checks the same numbers. Test: `core/test/groups.test.ts`.
+
+- **Labels**: the page asks the companies' labels 250 parcels at a time (the server takes 300; ZR puts 250 in one file). A
+  refused group is said with its number of parcels; the other labels, and Pilotix's own, still print. Before, over 300
+  nothing printed.
+- **Sending** the parcels waiting for their company's number: 500 at a time, one group after the other, each parcel once.
+  A group with no answer is never asked again by itself.
+- **The labels' bar** still reads 1,000 parcels (the ones changed longest ago) and now says « 1000 colis sur … ».
+- **Confirmation › Exporter** still writes 3,000 orders at most and now says when the file is incomplete, also when the list is
+  filtered by something the server reads after the 3,000 (the customer's level, given or not, a counter): `confirmation.list` › `cut`.
 
 ## How to run it
 

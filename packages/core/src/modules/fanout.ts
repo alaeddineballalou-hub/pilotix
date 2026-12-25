@@ -706,6 +706,8 @@ export const FANOUT: Record<string, Fan> = {
       const tries = parts.find((p) => p.out?.tries)?.out.tries ?? null;
       return {
         ...mergeRows(parts, CONF_KEY[sort] ?? CONF_KEY.created_at, dir, i?.page ?? 1, i?.pageSize ?? 50, (r, p) => ({ ...r, tries: r.tries ?? p.out?.tries ?? null }), sort === 'last_recorded_call_at' ? lastCallTie : undefined),
+        // a shop with more orders than one answer reads (« Exporter » says it)
+        cut: parts.some((p) => !!p.out?.cut),
         assign: sumAssign(parts),
         buckets: sumBuckets(parts),
         tries,

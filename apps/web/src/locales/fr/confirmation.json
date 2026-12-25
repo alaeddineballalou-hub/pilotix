@@ -186,6 +186,7 @@
     "ok": "Bloquer",
     "done": "{{n}} client(s) bloqué(s)"
   },
+  "exportCut": "Fichier incomplet : {{n}} commandes seulement. Choisissez des dates plus courtes pour avoir le reste.",
   "csv": {
     "ref": "Réf",
     "created": "Créée",

@@ -3,8 +3,9 @@
 // A parcel sent to a company with an API gets that company's own label (asked from the company); own livreurs and
 // companies without an API get the Pilotix label. Several company labels open from a list, one by one (each company
 // gives its own file).
-import type { Order } from '@pilotix/shared';
+import { askInGroups, type GroupsRefused, LABELS_GROUP, type Order, REQUEST_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, rpc } from '../../lib/backend';
@@ -28,6 +29,9 @@ export const stateOf = (o: Order, c: Couriers) => labelState(o, o.companyId ? c.
 export const byOf = (o: Order, c: Couriers) => labelBy(o.companyId ? c.kindOf(o.companyId) : undefined);
 const codeOf = (o: Order) => o.tracking || o.ownTracking || o.ref;
 
+/** One message for every group with no answer: how many parcels, and why. */
+const refusedText = (t: TFunction, refused: GroupsRefused) => refused.map((x) => t('depot.labels.groupFail', { n: x.count, msg: x.error })).join(' · ');
+
 /** Sends parcels to their company: each gets the company's own tracking number (the label can be printed then). */
 export function useSendToCompany() {
   const { t } = useTranslation();
@@ -40,12 +44,13 @@ export function useSendToCompany() {
     running.current = true;
     setBusy(true);
     try {
-      const r = await rpc('delivery.send', { ids });
-      const bad = r.results.filter((x) => !x.ok);
-      if (r.sent) toast(t('depot.labels.sent', { count: r.sent }), 'ok');
+      const { answers, refused } = await askInGroups(ids, REQUEST_LIMITS.send, (group) => rpc('delivery.send', { ids: group }));
+      const sent = answers.reduce((n, r) => n + r.sent, 0);
+      const bad = answers.flatMap((r) => r.results.filter((x) => !x.ok));
+      if (sent) toast(t('depot.labels.sent', { count: sent }), 'ok');
       if (bad.length) toast(`${t('depot.labels.notSent', { count: bad.length })} : ${bad.map((x) => `${x.ref} ${x.error ?? ''}`).join(' · ')}`, 'bad', 8000);
-    } catch (e: any) {
-      toast(e.message, 'bad');
+      // nothing answered: the reason alone; else how many parcels had no answer (perhaps sent: the list says it)
+      if (refused.length) toast(answers.length ? refusedText(t, refused) : refused.map((x) => x.error).join(' · '), 'bad', 8000);
     } finally {
       running.current = false;
       setBusy(false);
@@ -90,7 +95,12 @@ export function useLabelPrinter() {
       let missed = 0;
       if (companies.length) {
         const byId = new Map(companies.map((o) => [o.id, o]));
-        for (const r of await rpc('delivery.labels', { ids: companies.map((o) => o.id) })) {
+        // company by company, so each company's files hold as many of its parcels as they can
+        const inOrder = [...companies].sort((a, b) => (a.companyId ?? 0) - (b.companyId ?? 0) || a.id - b.id);
+        const { answers, refused } = await askInGroups(inOrder.map((o) => o.id), LABELS_GROUP, (group) => rpc('delivery.labels', { ids: group }));
+        // a refused group: said with its number of parcels; the others' labels, and Pilotix's own, still print
+        if (refused.length) toast(refusedText(t, refused), 'bad', 9000);
+        for (const r of answers.flat()) {
           const os = r.ids.map((x) => byId.get(x)).filter((o): o is Order => !!o);
           if (!os.length) continue;
           const href = labelHref(r.label);
@@ -193,12 +203,15 @@ export function useLabelPrinter() {
   return { ready: !!c, busy, print, printOne, modal };
 }
 
+/** The labels' bar reads this many parcels, the ones waiting the longest; over it, the bar says so. */
+const BAR_MAX = 1000;
+
 /** The top of « En dispatch »: print every ready label at once (the Pilotix ones, the companies' own ones); the parcels
  *  still waiting for their company's number (send them again) and the ones without a company. */
 export function LabelsBar({ phone }: { phone?: boolean }) {
   const { t } = useTranslation();
   const c = useCouriers();
-  const all = useRpc('orders.list', { follow: ['prepared'], conf: ['confirmed'], sort: 'updated_at', dir: 'asc', page: 1, pageSize: 1000, tickets: 'include' });
+  const all = useRpc('orders.list', { follow: ['prepared'], conf: ['confirmed'], sort: 'updated_at', dir: 'asc', page: 1, pageSize: BAR_MAX, tickets: 'include' });
   const sender = useSendToCompany();
   const printer = useLabelPrinter();
   useEffect(() => void loadQr(), []);
@@ -251,6 +264,7 @@ export function LabelsBar({ phone }: { phone?: boolean }) {
         </div>
       )}
       {none > 0 && <span className="pxl-none">{t('depot.labels.noneN', { count: none })}</span>}
+      {all.data.total > rows.length && <span className="pxl-none">{t('depot.labels.barCut', { n: rows.length, total: all.data.total })}</span>}
       {printer.modal}
     </section>
   );

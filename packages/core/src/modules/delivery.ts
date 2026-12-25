@@ -4,7 +4,7 @@ import { duplicateMessage, precedingDuplicate } from './orderduplicates';
 // in the browser preview every courier answer is simulated.
 import { sealDeep, sealString } from '../secretbox';
 import { svixSecretOk, svixSigned } from '../couriers/svix';
-import { CALL_TEAM, CONF_CONFIRMED, COURIER_KINDS, courierCardOf, CourierKind, DELIVERY_TEAM, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, isLivreurOnly, itemsKey, normalizePhone, Order, ORDER_TEAM, PARCEL_TEAM, sameOldWilaya, Session, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, SUB_TAKEN_UNSCANNED, SUIVI_MANAGERS, wilayaAndOld, WILAYAS } from '@pilotix/shared';
+import { CALL_TEAM, CONF_CONFIRMED, COURIER_KINDS, courierCardOf, CourierKind, DELIVERY_TEAM, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, FollowStatus, isLivreurOnly, itemsKey, normalizePhone, Order, ORDER_TEAM, PARCEL_TEAM, REQUEST_LIMITS, sameOldWilaya, Session, SQL_FOLLOW_BACK, SQL_FOLLOW_TO_PREPARE, SUB_TAKEN_UNSCANNED, SUIVI_MANAGERS, wilayaAndOld, WILAYAS } from '@pilotix/shared';
 import { z } from 'zod';
 import { ADAPTERS } from '../couriers/adapters';
 import { DEFAULT_TEMPLATE, PLACEHOLDERS, checkTemplate, custom } from '../couriers/custom';
@@ -40,7 +40,7 @@ import { nothingBackSql } from './tickets';
 import { apiFees, companyWeightRule, courierFeesOf, declaredKg, feesByApi, knownKg, parcelWeightOf, ruleFee, saveCourierFees, saveCourierWeight, weightRuleOf, weightRuleSet, wholeKg, type WeightRule } from './courierfees';
 
 const id = z.number().int().positive();
-const ids = z.array(id).min(1).max(500);
+const ids = z.array(id).min(1).max(REQUEST_LIMITS.send);
 
 /** Statuses where a parcel is waiting to leave with this company. */
 export const TO_SHIP: FollowStatus[] = FOLLOW_TO_PREPARE;
@@ -2079,7 +2079,7 @@ export const deliveryProcs = {
 
   /** The couriers' labels of several parcels (En dispatch), one entry per file: ZR gives one file for all its parcels,
    *  the others one per parcel. label null without error = the courier gives none (Pilotix prints its own). */
-  'delivery.labels': proc([...PARCEL_TEAM], z.object({ ids: z.array(id).min(1).max(300) }), async (ctx, { ids }) => companyLabels(ctx, ids)),
+  'delivery.labels': proc([...PARCEL_TEAM], z.object({ ids: z.array(id).min(1).max(REQUEST_LIMITS.labels) }), async (ctx, { ids }) => companyLabels(ctx, ids)),
 
   /** Cancels the parcel at the courier (before pickup) and removes the tracking number. */
   'delivery.cancel': proc([...PARCEL_TEAM], z.object({ orderId: id }), async (ctx, { orderId }) => {

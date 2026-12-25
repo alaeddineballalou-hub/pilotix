@@ -186,6 +186,7 @@
     "ok": "Block",
     "done": "{{n}} customer(s) blocked"
   },
+  "exportCut": "Incomplete file: only {{n}} orders. Pick shorter dates to get the rest.",
   "csv": {
     "ref": "Ref",
     "created": "Created",

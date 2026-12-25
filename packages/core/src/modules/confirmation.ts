@@ -1,6 +1,6 @@
 // Confirmation queue: lists with call deadlines, the agent banner, and the KPI blocks of
 // Nouvelles / En cours / Confirmées. Order changes go through modules/orders.ts.
-import { CONF_MANAGERS, CONF_MOVES, CONF_NEEDS_REASON, CONF_NEEDS_WHY, isShopManager, isShopOwner, LOST_FIX, LOST_FIX_FAKE, type LostFix, ORDER_LIMITS, SHOP_MANAGERS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
+import { CONF_MANAGERS, CONF_MOVES, CONF_NEEDS_REASON, CONF_NEEDS_WHY, isShopManager, isShopOwner, LOST_FIX, LOST_FIX_FAKE, type LostFix, ORDER_LIMITS, REQUEST_LIMITS, SHOP_MANAGERS, WHY_MIN_WORDS, whyOk } from '@pilotix/shared';
 import { algiersDayStart, algiersHour, type CallHours, CallSettings, kfRange, CLIENT_LEVELS, CONF_DONE_BAD, CONF_STATUSES, CONF_TODO, ConfStatus, FOLLOW_BACK, FOLLOW_DELIVERED, FOLLOW_ON_ROAD, FOLLOW_TO_PREPARE, LEVEL_RANK, messageTry, nextDue, oldAfterMs, Order, slotAt, wilayaAndOld, SQL_FOLLOW_TO_PREPARE, CONF_CONFIRMED } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
@@ -280,7 +280,7 @@ const QueueInput = z.object({
   sort: z.enum(['created_at', 'confirmed_at', 'next_call_at', 'total', 'customer_name', 'deadline', 'score', 'last_recorded_call_at']).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
   page: z.number().int().min(1).default(1),
-  pageSize: z.number().int().min(1).max(3000).default(50),
+  pageSize: z.number().int().min(1).max(REQUEST_LIMITS.rows).default(50),
 });
 
 export const DEFAULT_SORT: Record<ConfSub, { sort: 'created_at' | 'confirmed_at' | 'next_call_at' | 'deadline'; dir: 'asc' | 'desc' }> = {
@@ -368,7 +368,7 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
     sort: base === 'deadline' ? 'created_at' : (base as Exclude<typeof sort, 'deadline' | 'score'>),
     dir: base === 'deadline' ? 'asc' : byScore ? def.dir : dir,
     page: whole ? 1 : i.page,
-    pageSize: whole ? 3000 : i.pageSize,
+    pageSize: whole ? REQUEST_LIMITS.rows : i.pageSize,
   }, { queue: 'conf' });
   let due = new Map<number, DueInfo>();
   /** the shop's « annuler après N tentatives » (the dots of En cours) */
@@ -406,8 +406,9 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
     if (old.has(id) && d?.m !== 'start') return OLD_FIRST + since.get(id)!;
     return d ? (d.m === 'start' ? d.e ?? d.t : d.t) : null;
   };
-  let page = found;
+  let page: typeof found & { cut?: boolean } = found;
   let scoredAll = false;
+  // (`cut`: more orders than the 3000 read, so a filter made here — level, agent, counter — did not see them all)
   /** the switch's numbers: orders of this list (its search and filters) with no agent yet / given to one */
   let assign: { free: number; given: number } | null = null;
   /** the counters over the list (its search, filters and switch), before one of them filters it */
@@ -442,7 +443,7 @@ async function queueList(ctx: Ctx, i: z.infer<typeof QueueInput>) {
       if (sub === 'attente') missed = all.filter((o) => of.get(o.id) === 'now' && late.has(o.id)).length;
       if (i.bucket) all = all.filter((o) => of.get(o.id) === i.bucket);
     }
-    page = { ...found, total: i.level || i.assigned || i.bucket ? all.length : found.total, page: i.page, pageSize: i.pageSize, rows: all.slice((i.page - 1) * i.pageSize, i.page * i.pageSize) };
+    page = { ...found, total: i.level || i.assigned || i.bucket ? all.length : found.total, page: i.page, pageSize: i.pageSize, rows: all.slice((i.page - 1) * i.pageSize, i.page * i.pageSize), cut: found.total > found.rows.length };
   }
   const vids = [...new Set(page.rows.flatMap((o) => o.items.map((it) => it.variantId).filter((v): v is number => !!v)))];
   const skuOf = new Map<number, string>();

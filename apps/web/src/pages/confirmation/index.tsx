@@ -1,5 +1,5 @@
 // Confirmation: Nouvelles › En cours › Confirmées (+ Terminées). Same screens as the original app.
-import { CONF_CONFIRMED, MENU_TABS, menuTabName, ORDER_LIMITS, SALES_CHANNELS, SalesChannel, WILAYAS } from '@pilotix/shared';
+import { CONF_CONFIRMED, MENU_TABS, menuTabName, ORDER_LIMITS, REQUEST_LIMITS, SALES_CHANNELS, SalesChannel, WILAYAS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { AsNewDialog } from './AsNewDialog';
 import { Fragment, lazy, ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -497,7 +497,7 @@ export function Queue({
   };
   const doExport = async () => {
     try {
-      const all = await rpc('confirmation.list', { sub, q: qd || undefined, ...f, status: (f.status as any) || undefined, sort, dir, page: 1, pageSize: 3000, ...combined?.input });
+      const all = await rpc('confirmation.list', { sub, q: qd || undefined, ...f, status: (f.status as any) || undefined, sort, dir, page: 1, pageSize: REQUEST_LIMITS.rows, ...combined?.input });
       const H = ['ref', 'created', 'client', 'phone', 'phone2', 'wilaya', 'commune', 'address', 'desk', 'products', 'pieces', 'productsDa', 'feeDa', 'discount', 'totalDa', 'conf', 'follow', 'company', 'tracking', 'agent', 'deliveryNote'];
       downloadCsv(`confirmation-${sub}-${new Date().toISOString().slice(0, 10)}`, [
         H.map((h) => t(`confirmation.csv.${h}`)),
@@ -525,6 +525,8 @@ export function Queue({
           o.deliveryNote ?? '',
         ]),
       ]);
+      // more orders than one file takes: said, never silent
+      if (all.cut || all.total > all.rows.length) toast(t('confirmation.exportCut', { n: all.rows.length }), 'bad', 9000);
     } catch (e: any) {
       toast(e.message, 'bad');
     }

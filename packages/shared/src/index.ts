@@ -818,6 +818,7 @@ export * from './claims';
 export * from './admin-limits';
 export * from './order-limits';
 export * from './parcel-limits';
+export * from './groups';
 export * from './depot-limits';
 export * from './caisse-limits';
 export * from './fault-limits';
