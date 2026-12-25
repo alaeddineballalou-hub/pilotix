@@ -36,5 +36,7 @@ export function Fresh({ at, words, className = '' }: { at: number | null; words?
  */
 export function boardAt(q: { data?: { readAt: string; keptMs: number }; dataUpdatedAt: number; isPlaceholderData: boolean }): number | null {
   if (!q.data || q.isPlaceholderData || !q.dataUpdatedAt) return null;
-  return Math.min(q.dataUpdatedAt, Math.max(q.dataUpdatedAt - q.data.keptMs, Date.parse(q.data.readAt)));
+  const at = Math.min(q.dataUpdatedAt, Math.max(q.dataUpdatedAt - q.data.keptMs, Date.parse(q.data.readAt)));
+  // an older server does not say it (an update taken back while the page is open)
+  return Number.isFinite(at) ? at : null;
 }

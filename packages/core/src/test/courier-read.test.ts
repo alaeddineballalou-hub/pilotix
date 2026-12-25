@@ -21,7 +21,7 @@ before(async () => {
   await db.query(`UPDATE orders SET company_id = $2, tracking = 'READ-1', ext_id = 'READ-1', livreur_id = NULL, follow_status = 'out_for_delivery' WHERE id = $1`, [parcel, zr]);
 });
 
-type Zr = 'ok' | 'down' | 'away' | 'refused' | 'silent';
+type Zr = 'ok' | 'down' | 'away' | 'refused' | 'silent' | 'oneAway' | 'cut' | 'oneLost';
 /** a person at T0 + `s` seconds, ZR answering this way */
 const at = async (s: number, says: Zr = 'ok', email: string = EMAILS.admin): Promise<Ctx> => ({
   ...(await as(email, {
@@ -29,14 +29,19 @@ const at = async (s: number, says: Zr = 'ok', email: string = EMAILS.admin): Pro
       if (action !== 'track') return [];
       if (says === 'down') throw new Error('ZR ne répond pas');
       if (says === 'silent') return [];
-      return args.items.map((i: any) => (says === 'ok' ? { id: i.id, key: 'sortie_en_livraison', status: 'Sortie en livraison', at: null } : { id: i.id, status: '', at: null, error: 'non lu', ...(says === 'away' ? { away: true } : {}) }));
+      const good = (i: any) => ({ id: i.id, key: 'sortie_en_livraison', status: 'Sortie en livraison', at: null });
+      if (says === 'oneAway') return args.items.map((i: any, k: number) => (k ? good(i) : { id: i.id, status: '', at: null, error: 'ZR 503', away: true }));
+      // the adapters leave out in silence what they did not reach (240 s) or the company does not know
+      if (says === 'cut') return args.items.slice(0, Math.ceil(args.items.length / 2)).map(good);
+      if (says === 'oneLost') return args.items.slice(1).map(good);
+      return args.items.map((i: any) => (says === 'ok' ? good(i) : { id: i.id, status: '', at: null, error: 'non lu', ...(says === 'away' ? { away: true } : {}) }));
     },
     meta: async () => null,
     hashPassword: async (v: string) => v,
   } as any)),
   now: () => T0 + s * 1000,
 });
-const age = async (s: number, email: string = EMAILS.suivi) => (await call('delivery.readAge', await at(s, 'ok', email), {})) as { company: string; live: boolean; seconds: number | null }[];
+const age = async (s: number, email: string = EMAILS.suivi) => (await call('delivery.readAge', await at(s, 'ok', email), {})) as { company: string; keys: boolean; live: boolean; seconds: number | null }[];
 const seconds = async (s: number) => (await age(s)).map((c) => c.seconds);
 const lastSync = async () => ((await call('admin.settings.get', await at(0), {})) as any).lastSync;
 
@@ -54,9 +59,13 @@ test('all the parcels read: its age, and Réglages says when, how many', async (
 });
 
 test('a reading that failed, or of one parcel only, never makes it younger', async () => {
-  for (const says of ['down', 'away', 'refused', 'silent'] as const) {
+  await db.query(`UPDATE orders SET company_id = $1, tracking = 'READ-' || id, livreur_id = NULL, follow_status = 'out_for_delivery' WHERE id IN (SELECT id FROM orders WHERE conf_status = 'confirmed' AND NOT is_exchange AND id <> $2 ORDER BY id LIMIT 30)`, [zr, parcel]);
+  const said = await lastSync();
+  for (const says of ['down', 'away', 'refused', 'silent', 'oneAway', 'cut'] as const) {
     await call('delivery.sync', await at(300, says), {});
     assert.deepEqual(await seconds(360), [360], says);
+    // Réglages: nothing answered = no « Dernière mise à jour »
+    if (says !== 'oneAway' && says !== 'cut') assert.deepEqual(await lastSync(), said, says);
   }
   await call('delivery.syncOne', await at(310, 'ok', EMAILS.suivi), { orderId: parcel });
   await call('delivery.hookWork', await at(320), { companyId: zr, trackings: ['READ-1'] });
@@ -76,8 +85,24 @@ test('a company that calls Pilotix itself: its open alerts alone (every 5 minute
   await db.query(`UPDATE orders SET follow_status = 'alert' WHERE id = $1`, [parcel]);
   await call('delivery.sync', await at(700), { fast: true });
   assert.deepEqual((await age(700)).map((c) => [c.live, c.seconds]), [[true, 300]]);
+  assert.equal((await lastSync()).at, 'before', 'nor « Dernière mise à jour »');
   await call('delivery.sync', await at(1000), {});
   assert.deepEqual(await seconds(1000), [0]);
+  // one parcel ZR does not know never keeps the age growing for ever
+  await call('delivery.sync', await at(1100, 'oneLost'), {});
+  assert.deepEqual(await seconds(1100), [0]);
+});
+
+test('a company Pilotix does not read is said, never hidden behind the others: never read, or its keys are gone', async () => {
+  const other = Number((await db.query(`SELECT id FROM delivery_companies WHERE kind = 'yalidine' ORDER BY id LIMIT 1`))[0].id);
+  await db.query('UPDATE delivery_companies SET active = true WHERE id = $1', [other]);
+  const list = async () => (await age(1100)).map((c) => [c.keys, c.seconds]).sort();
+  assert.deepEqual(await list(), [[true, 0], [true, null]].sort());
+  await db.query('UPDATE delivery_companies SET active = false WHERE id = $1', [other]);
+  const had = (await db.query('SELECT credentials FROM delivery_companies WHERE id = $1', [zr]))[0].credentials;
+  await db.query(`UPDATE delivery_companies SET credentials = '{}'::jsonb WHERE id = $1`, [zr]);
+  assert.deepEqual(await list(), [[false, null]], 'its parcels are on the road, nobody reads them');
+  await db.query('UPDATE delivery_companies SET credentials = $2 WHERE id = $1', [zr, typeof had === 'string' ? had : JSON.stringify(had)]);
 });
 
 test('nothing on the road: nothing can be late; a company switched off is not said', async () => {

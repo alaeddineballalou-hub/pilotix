@@ -38,7 +38,7 @@ export const LATE_NUMBERS: readonly LateNumber[] = [
     what: 'A parcel’s status at its delivery company',
     where: 'Suivi, Commandes, Dépôt, Livraison',
     seconds: 5 * MIN,
-    note: 'a company that calls Pilotix itself (webhook): at once, and read again every 30 minutes in case a call was lost, its open alerts every 5 minutes. Suivi says when all the company’s parcels were last read. The status saved in Pilotix is read exact: only the company’s news can be late',
+    note: 'a company that calls Pilotix itself (webhook): at once, and read again every 30 minutes in case a call was lost, its open alerts every 5 minutes. Suivi (En livraison, Nouvelles alertes, Alertes en cours) says when the company’s parcels were last all read (1 in 20 left out at most), and which company is not read. The status saved in Pilotix is read exact: only the company’s news can be late',
     source: [{ job: 'courier-sync', every: 5 * MIN }, { code: ['apps/server/src/jobs.ts', 'getMinutes() % 30 >= 5'] }],
     shown: ['apps/web/src/pages/suivi/CourierRead.tsx', "t('suivi.read.ago'"],
   },

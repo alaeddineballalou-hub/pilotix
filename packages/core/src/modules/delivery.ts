@@ -479,8 +479,14 @@ export async function hookSeen(ctx: Ctx, companyId: number): Promise<HookSeen> {
 
 // ---------------------------------------------------------------- when each company was last read
 // « Statuts lus il y a … » in Suivi (ledger S-10b, docs/late-numbers.md): written when all the company's parcels on the
-// road were read, never by a webhook or one parcel. A company away, refusing Pilotix's keys or answering for no parcel
-// writes nothing: its last reading gets older, and the screen says it.
+// road were read, never by a webhook or one parcel. A company away, refusing Pilotix's keys, or a reading cut before its
+// end writes nothing: its last reading gets older, and the screen says it. The adapters leave out in silence a parcel they
+// did not reach (time up) as one the company does not know: a few are allowed (READ_LEFT), or one lost parcel would keep
+// the age growing for ever.
+const READ_LEFT = 0.05;
+/** `road`: the parcels asked; `answered`: those the company gave a status for. */
+const wholeRead = (road: number, answered: number) => answered > 0 && road - answered <= Math.max(1, Math.floor(road * READ_LEFT));
+const READ_MAX = 2000;
 const readKey = (companyId: number) => `courierRead:${companyId}`;
 const LAST_SYNC_KEY = 'courier_last_sync';
 const saveMark = (db: Db, key: string, value: unknown) =>
@@ -513,9 +519,10 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
        CASE WHEN o.follow_status = 'returning' THEN (SELECT coalesce(e.data->>'courier', '') = 'true' FROM order_events e
          WHERE e.order_id = o.id AND e.kind = 'follow_status' ORDER BY e.at DESC, e.id DESC LIMIT 1) END AS by_courier
        FROM orders o
-     WHERE o.company_id = $1 AND o.tracking IS NOT NULL AND o.follow_status = ANY($2) ${onlyIds ? 'AND o.id = ANY($3)' : ''} ORDER BY o.ext_status_at NULLS FIRST LIMIT 2000`,
+     WHERE o.company_id = $1 AND o.tracking IS NOT NULL AND o.follow_status = ANY($2) ${onlyIds ? 'AND o.id = ANY($3)' : ''} ORDER BY o.ext_status_at NULLS FIRST LIMIT ${READ_MAX}`,
     onlyIds ? [c.id, SYNCABLE, onlyIds] : [c.id, SYNCABLE],
   );
+  const roadIds = new Set(parcels.map((p: any) => num(p.id)));
   // finished parcels not paid yet (WATCH_SQL): the company may still correct them
   const watched = scenario || c.kind === 'own' || (!full && !onlyIds) ? [] : await watchedParcels(ctx, c, onlyIds);
   const watchIds = new Set(watched.map((p: any) => num(p.id)));
@@ -857,8 +864,11 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
       url: '#/depot/prepares',
     }).catch(() => 0);
   }
-  if (readAll && !away && answers.some((a) => !a.error)) await saveMark(ctx.db, readKey(c.id), readAt);
-  return { company: c.name, checked: parcels.length, changed, fees: feesChanged, failed: errors.length, errors: errors.slice(0, 20), ...(away ? { away } : {}), ...(swaps.length ? { swaps } : {}) };
+  const good = new Set(answers.filter((a) => !a.error).map((a) => a.id));
+  if (readAll && !away && roadIds.size < READ_MAX && (!roadIds.size || wholeRead(roadIds.size, [...roadIds].filter((x) => good.has(x)).length))) await saveMark(ctx.db, readKey(c.id), readAt);
+  /** a real company that gave no status at all (away, or each parcel an error): nothing was read */
+  const mute = !isDemo(ctx) && !good.size;
+  return { company: c.name, checked: parcels.length, changed, fees: feesChanged, failed: errors.length, errors: errors.slice(0, 20), ...(away ? { away } : {}), ...(mute ? { mute } : {}), ...(swaps.length ? { swaps } : {}) };
 }
 
 /** ZR's situations are not statuses: its own words for a try, a cancel and a problem (read on a real account, 26 Nov 2026) */
@@ -1968,7 +1978,7 @@ export const deliveryProcs = {
     const list = (await companies(ctx.db)).filter(
       (c) => c.active && KINDS[c.kind]?.api && c.hasKeys && (!i.companyId || c.id === i.companyId) && !(i.fast && String((c.settings as any).webhook_id ?? '')),
     );
-    const out: { company: string; checked: number; changed: number; failed?: number; errors?: { ref: string; error: string }[]; error?: string }[] = [];
+    const out: { company: string; checked: number; changed: number; failed?: number; errors?: { ref: string; error: string }[]; error?: string; mute?: boolean }[] = [];
     for (const c of list) {
       try {
         out.push(await syncCompany(ctx, c, undefined, undefined, !i.fast));
@@ -1976,6 +1986,9 @@ export const deliveryProcs = {
         out.push({ company: c.name, checked: 0, changed: 0, error: e?.message ?? 'Erreur' });
       }
     }
+    // Réglages › « Dernière mise à jour »: every company asked for all its parcels, at least one answered (a run that reads
+    // only the open alerts of the webhook companies, below, is not one)
+    const answered = !i.companyId && out.some((x) => !x.error && !x.mute);
     // a company with its webhook on still has its open alerts read every 5 minutes: a change it sends no call for
     // (a return bag, a parcel sent back) must not wait for the full sync while the team works on the alert
     const hooked = i.fast
@@ -1990,8 +2003,7 @@ export const deliveryProcs = {
       }
     }
     if (out.some((x) => x.changed)) ctx.emit({ type: 'orders' });
-    // Réglages › « Dernière mise à jour »: every company asked, at least one answered
-    if (!i.companyId && out.some((x) => !x.error))
+    if (answered)
       await saveMark(ctx.db, LAST_SYNC_KEY, { at: new Date(ctx.now()).toISOString(), checked: out.reduce((s, x) => s + x.checked, 0), changed: out.reduce((s, x) => s + x.changed, 0) });
     // ZR's answers to the modification requests (applied to the orders), and how far it is with the pickup bags
     // each step's failure is returned (shown to the suivi) instead of being dropped
@@ -2032,13 +2044,17 @@ export const deliveryProcs = {
   }),
 
   /** How long ago each company's parcels were all read (seconds, on the server's clock: a phone's may be wrong); null:
-   *  not yet. `live`: it also calls Pilotix at each change (webhook). The demo's companies are simulated: never late. */
+   *  never, or its keys are gone
+   *  (`keys` false: said only while it has parcels on the road). `live`: it also calls Pilotix at each change (webhook). The demo's companies are simulated: never late. */
   'delivery.readAge': proc([...ORDER_TEAM], z.object({}), async (ctx) => {
-    const list = (await companies(ctx.db)).filter((c) => c.active && KINDS[c.kind]?.api && (isDemo(ctx) || c.hasKeys));
+    const list = (await companies(ctx.db)).filter((c) => c.active && KINDS[c.kind]?.api);
+    const keys = (c: CompanyRow) => isDemo(ctx) || !!c.hasKeys;
+    const bare = list.filter((c) => !keys(c)).map((c) => c.id);
+    const waits = new Set(bare.length ? (await ctx.db.query('SELECT DISTINCT company_id FROM orders WHERE company_id = ANY($1) AND tracking IS NOT NULL AND follow_status = ANY($2)', [bare, SYNCABLE])).map((r: any) => num(r.company_id)) : []);
     const at = new Map((await ctx.db.query('SELECT key, value FROM settings WHERE key = ANY($1)', [list.map((c) => readKey(c.id))])).map((r: any) => [r.key, Date.parse(String(r.value))]));
-    return list.map((c) => {
-      const t = isDemo(ctx) ? ctx.now() : at.get(readKey(c.id));
-      return { company: c.name, live: !!String((c.settings as any).webhook_id ?? ''), seconds: t === undefined ? null : Math.max(0, Math.round((ctx.now() - t) / 1000)) };
+    return list.filter((c) => keys(c) || waits.has(c.id)).map((c) => {
+      const t = isDemo(ctx) ? ctx.now() : keys(c) ? at.get(readKey(c.id)) : undefined;
+      return { company: c.name, keys: keys(c), live: !!String((c.settings as any).webhook_id ?? ''), seconds: t === undefined ? null : Math.max(0, Math.round((ctx.now() - t) / 1000)) };
     });
   }),
 

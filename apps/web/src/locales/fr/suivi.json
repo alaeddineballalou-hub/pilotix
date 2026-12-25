@@ -36,6 +36,8 @@
     "one0": "lue à l’instant",
     "one": "lue il y a {{d}}",
     "never": "pas encore lue",
+    "unread": "Statuts pas encore lus : {{list}}",
+    "noKeys": "pas lue : clés de l’API manquantes",
     "live": "prévient aussi Pilotix à chaque changement",
     "label": "Dernière lecture",
     "help": "Pilotix lit les statuts chez les sociétés de livraison toutes les 5 minutes, ou toutes les 30 minutes pour celles qui préviennent Pilotix à chaque changement (leurs alertes ouvertes : toutes les 5 minutes)."

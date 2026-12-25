@@ -17,7 +17,7 @@
 .card-head .sv-next svg { width: 16px; height: 16px; }
 [dir="rtl"] .card-head .sv-next svg { transform: scaleX(-1); }
 /* when the delivery companies were last read (CourierRead.tsx) */
-.sv-read { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; }
+.sv-read { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0 0 10px; }
 /* the alert's clock (working time): first call, then solved */
 .sv-clock { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; background: var(--ok-soft); color: var(--ok); }
 .sv-clock svg { width: 13px; height: 13px; }
