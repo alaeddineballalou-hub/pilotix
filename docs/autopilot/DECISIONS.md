@@ -764,3 +764,17 @@ The next run applies it.
 - Options: A) read the percentage on Cloudflare › Caching › Overview (last 7 days) and write it here (recommended)
   B) do without this number: S-02b is closed as « not measured »
 - Answer:
+
+### D53 — The list of the old mistakes on your real shops: who makes it?
+- Status: open
+- Holds: P2-09b, P2-09
+- Why it needs you: it opens a real night copy (customers' names and phones) on your PC. The autopilot never touches
+  production data, even a copy.
+- In simple words: the tool is ready and tested on made-up shops. It makes one list per shop of the old mistakes in the
+  stock and the money, with the numbers and no advice, as you chose (D50). To see your real mistakes, it must read last
+  night's copy, on your PC only. With A, you open a Claude chat on the PC and say one sentence; it makes the lists, puts
+  them on your private « À faire » page, then deletes the copy. Nothing is corrected: you decide each correction later, one
+  by one. With B, the old mistakes stay as they are and we do not know how many there are.
+- Options: A) you open a Claude chat on the PC and say « run P2-09b » (recommended; Docker must be open)
+  B) leave the old mistakes aside
+- Answer:
