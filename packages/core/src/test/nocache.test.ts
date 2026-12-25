@@ -74,7 +74,7 @@ const EXACT: [string, unknown?][] = [
 /** The settings (and the rights, saved in them) may come from their caches (CACHE_MS); every other read counts. */
 const SETTINGS = /\b(FROM|INTO) settings\b|^SELECT id, roles, agency_id, can_manage_users, can_assign, can_affect FROM profiles$/i;
 /** The tables a background job keeps in step with another side: the companies' balances, Meta's figures, the network. */
-const LATE_COPIES = /\b(courier_balances|courier_pay_requests|ad_insights|ad_daily|cm_post_stats|cm_follow_days|fraud_reputation|protection_daily|protection_stores)\b/;
+const LATE_COPIES = /\b(courier_balances|courier_pay_requests|ad_insights|ad_daily|ad_audiences|pro_stats|cm_post_stats|cm_follow_days|fraud_reputation|protection_daily|protection_stores)\b/;
 const dataReads = async (name: string, input: unknown = {}, who = watched) => {
   asked = [];
   await call(name as any, who, input as any);

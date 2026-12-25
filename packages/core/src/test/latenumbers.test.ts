@@ -56,6 +56,8 @@ test('each delay is the one the code sets', () => {
       if ('code' in s) return assert.ok(read(s.code[0]).includes(s.code[1]), `${n.what}: ${s.code[0]} no longer has « ${s.code[1]} »: say the new delay`);
       const secs = 'job' in s ? jobs.get(s.job) : CACHE_MS[s.cache] / 1000;
       assert.ok(secs, `${n.what}: ${JSON.stringify(s)} does not exist`);
+      // every timer written, not only the first: the notes speak of the others
+      if ('job' in s) assert.equal(s.every, secs, `${n.what}: ${s.job} now runs every ${lateText(secs)}: say it, and read the note again`);
       if (i === 0) assert.equal(n.seconds, secs, `${n.what}: ${JSON.stringify(s)} is now ${lateText(secs)}`);
     });
     if (n.shown) assert.ok(read(n.shown[0]).includes(n.shown[1]), `${n.what}: ${n.shown[0]} no longer says when it was read`);
