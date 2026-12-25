@@ -100,7 +100,7 @@ export function useLabelPrinter() {
         const inOrder = [...companies].sort((a, b) => (a.companyId ?? 0) - (b.companyId ?? 0) || a.id - b.id);
         const { answers, refused } = await askInGroups(inOrder.map((o) => o.id), inOrder.length <= REQUEST_LIMITS.labels ? REQUEST_LIMITS.labels : LABELS_GROUP, (group) => rpc('delivery.labels', { ids: group }));
         // a refused group: said with its number of parcels; the others' labels, and Pilotix's own, still print
-        if (refused.length) toast(refusedText(t, refused, answers.length), 'bad', 9000);
+        if (refused.length) toast(refusedText(t, refused, answers.length + ours.length), 'bad', 9000);
         for (const r of answers.flat()) {
           const os = r.ids.map((x) => byId.get(x)).filter((o): o is Order => !!o);
           if (!os.length) continue;
