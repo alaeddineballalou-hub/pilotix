@@ -30,7 +30,8 @@ function open(html: string, o: { photo?: 'loading' | 'done'; lazy?: boolean } = 
       getElementById: (id: string) => (id === 'mi' ? mi : null),
       querySelectorAll: (sel: string) => { assert.equal(sel, 'img.di[srcset]'); return imgs.filter((x) => 'srcset' in x.at); },
     },
-    MutationObserver: class { constructor(f: () => void) { seen = f; } observe() {} disconnect() { seen = null; } },
+    // like the browser's: told nothing before it watches the whole page
+    MutationObserver: class { constructor(private f: () => void) {} observe(_: any, w: any) { if (w?.childList && w?.subtree) seen = this.f; } disconnect() { seen = null; } },
     setTimeout: (fn: () => void, ms: number) => timers.push({ ms, fn }),
   });
   return {
