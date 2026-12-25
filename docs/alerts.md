@@ -44,8 +44,9 @@ table a linked AI assistant reads, against the same counted straight from the or
 (`lateNumbersOld`, 50 h) or a shop could not be read. Not compared: speeds, on-time rates, reasons, upsell, calls,
 treated and ignored alerts, what is « late » or « old » now, the parcels and tickets nobody has, a livreur’s or a company’s share and what is left after it,
 the period before, Vue d’ensemble’s products, wilayas and goal, the older `stats.teams` / `stats.dash…` tables, and the 20 s memory of the boards (it lives in the website’s process; `nocache.test.ts` holds it).
+
 **The old differences, all of them (P2-09).** The Doctor names the first ones of the last 12 months. The full report, every
-month and every order, with a correction *proposed* for each kind, is made on a restored copy on the owner's PC, never on
+month and every order, the list and its numbers only (no advice: D50), is made on a restored copy on the owner's PC, never on
 the server: `bash scripts/restore-rehearsal.sh <backup>`, then `npm run reconcile:report -w @pilotix/server`, then
 `bash scripts/restore-rehearsal.sh --drop`. One file per shop in `.staging/reconcile/` (ignored by git: a shop's stock and
 money never go in this public repo), locked and archived shops too. The address is fixed in the code (this PC's staging

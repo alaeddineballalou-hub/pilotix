@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { call, Ctx, Db, migrate, migrateAll, pgliteTenancy, seedBase } from '../index';
 import { num } from '../db';
-import { RECONCILE_STALE_MS, reconcileFrom, reconcileItem, reconcileShop, type ReconcileCheck } from '../modules/reconcile';
-import { RECONCILE_PROPOSAL, reconcileMarkdown, reconcileTotals } from '../modules/reconcilereport';
+import { RECONCILE_LABEL, RECONCILE_STALE_MS, reconcileFrom, reconcileItem, reconcileShop, type ReconcileCheck } from '../modules/reconcile';
+import { reconcileMarkdown, reconcileTotals } from '../modules/reconcilereport';
 import { provisionShop } from '../platform/shops';
 import { EMAILS, setup } from './harness';
 
@@ -14,6 +14,8 @@ let as: (email: string) => Promise<Ctx>;
 let company: number;
 let prod: { pid: number; vid: number; wh: number };
 let phone = 10;
+/** the report's title of a kind */
+const title = (k: ReconcileCheck) => `## ${RECONCILE_LABEL[k][0].toUpperCase()}${RECONCILE_LABEL[k].slice(1)} — `;
 
 const find = async (check: ReconcileCheck) => (await reconcileShop(db)).findings.filter((f) => f.check === check);
 const all = async () => (await reconcileShop(db)).findings;
@@ -221,7 +223,7 @@ test('the full report (P2-09): every difference named with its own gap, the nigh
   assert.match(md, /^# Maison \\\| Sara : /, 'a name cannot break the table');
   assert.match(md, /rien n’a été corrigé/);
   for (const o of orders) assert.equal(md.split('\n').filter((l) => l.includes(`| ${o.ref} |`)).length, 1, o.ref);
-  assert.ok(md.includes(RECONCILE_PROPOSAL.nowhere) && md.includes(RECONCILE_PROPOSAL.stock) && !md.includes(RECONCILE_PROPOSAL.twice), 'a proposal for what was found, only');
+  assert.ok(md.includes(title('nowhere')) && md.includes(title('stock')) && !md.includes(title('twice')), 'a list for what was found, only');
   // private, but still: no customer in it
   for (const o of orders) assert.ok(!md.includes(o.phone) && !md.includes(o.customer_name));
   assert.throws(() => reconcileMarkdown('x', night, { at: '', source: '' }), /not complete/, 'a shortened result never passes for the full one');
@@ -265,7 +267,7 @@ test('the full report: each kind is written, row by row, with its amount and whi
   await db.query(`UPDATE cash_moves SET cancelled_at = now() WHERE kind = 'transfer' AND amount = 1234`);
 
   const r = await reconcileShop(db, { full: true });
-  assert.deepEqual([...new Set(r.findings.map((f) => f.check))].sort(), Object.keys(RECONCILE_PROPOSAL).sort(), 'every kind is planted');
+  assert.deepEqual([...new Set(r.findings.map((f) => f.check))].sort(), Object.keys(RECONCILE_LABEL).sort(), 'every kind is planted');
   const md = reconcileMarkdown('Sara', r, { at: '', source: '' });
   const digits = (s: string) => Number(s.replace(/ /g, ''));
   const [lists, months] = md.split('## Argent livré');
@@ -274,7 +276,10 @@ test('the full report: each kind is written, row by row, with its amount and whi
   assert.equal(rows.reduce((n, c) => n + digits(c[3].replace(' |', '')), 0), r.findings.reduce((n, f) => n + f.gap, 0), 'with its amount');
   assert.equal(months.split('\n').filter((l) => /^\| \d\d\//.test(l)).length, r.months.length);
   for (const m of r.months) assert.ok(months.replace(/(\d) (?=\d)/g, '$1').includes(`| ${m.delivered} | ${m.received} | ${m.outside} |`));
-  for (const k of Object.keys(RECONCILE_PROPOSAL) as ReconcileCheck[]) assert.ok(md.includes(RECONCILE_PROPOSAL[k]), k);
+  for (const k of Object.keys(RECONCILE_LABEL) as ReconcileCheck[]) assert.ok(md.includes(title(k)), k);
+  // the list only, never how to correct (the owner, D50 A): between the title and the end, titles, table lines, nothing else
+  assert.deepEqual(md.split('\n').slice(5).filter((l) => l && !/^(## |\|)/.test(l)), ['Compté avec le total des commandes : un versement dont le montant est faux est dans sa liste, pas ici.']);
+  assert.doesNotMatch(md.replace('rien n’a été corrigé', ''), /corrig|correction|ajust|ajouter|enlever|compter le|compenser|inventaire|remettre/i);
 
   const detail = (check: ReconcileCheck, label: string) => r.findings.filter((f) => f.check === check).flatMap((f) => f.items!).find((i) => i.label.startsWith(label))?.detail ?? 'none';
   assert.equal(detail('twice', o.once.ref), `encore « à recevoir », versement n° ${h.once}`);
@@ -292,16 +297,15 @@ test('the full report: each kind is written, row by row, with its amount and whi
 
   assert.match(detail('versement', `n° ${h.plus} `), /, reçu dans : Caisse principale$/);
   assert.match(detail('versement', `n° ${h.minus} `), /, reçu dans : Caisse principale$/);
-  // a parcel gone and come back with no movement at all is in both lists, and both say its two halves go together
+  // a parcel gone and come back with no movement at all is in both lists, with the same numbers
   await db.query('DELETE FROM stock_movements WHERE order_id = $1', [o.back.id]);
   const both = await reconcileShop(db, { full: true });
   for (const k of ['shipped', 'returned'] as const) {
     assert.match(both.findings.filter((f) => f.check === k).flatMap((f) => f.items!).find((i) => i.label === o.back.ref)!.detail, /sorti 0, revenu 0$/);
-    assert.match(RECONCILE_PROPOSAL[k], /vont ensemble et s’annulent\. Faire les deux, ou aucune?, jamais une? seule?\.$/);
   }
   await db.query(`INSERT INTO stock_movements (variant_id, warehouse_id, delta, reason, order_id) VALUES ($1,$2,-2,'shipped',$3)`, [...at, o.back.id]);
 
-  // the stock line proposed, added to the movements alone, does clear the difference
+  // the stock's « Détail » is the whole difference, with its sign: added to the movements, nothing is left
   const s = r.findings.find((f) => f.check === 'stock')!.items![0].detail;
   const add = (w: string) => Number((s.match(new RegExp(`([+−]\\d+) ${w}`))?.[1] ?? '0').replace('−', '-'));
   await db.query(`INSERT INTO stock_movements (variant_id, warehouse_id, delta, broken_delta, reason) VALUES ($1,$2,$3,$4,'count')`, [...at, add('à vendre'), add('cassé')]);

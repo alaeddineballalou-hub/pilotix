@@ -60,7 +60,7 @@ const monthOf = (col: string) => `to_char(${col} AT TIME ZONE 'Africa/Algiers', 
 /** The first day (Algiers) of the oldest month looked at; $1 = now, $2 = months. */
 const SINCE = `(date_trunc('month', $1::timestamptz AT TIME ZONE 'Africa/Algiers') - make_interval(months => $2::int - 1)) AT TIME ZONE 'Africa/Algiers'`;
 
-/** `detail`: what the correction needs (which way it is wrong, with the numbers), only read with `full` */
+/** `detail`: which way it is wrong, with the numbers (never how to correct it: D50), only read with `full` */
 type Row = { month: string | null; label: string; gap: number; detail?: string };
 
 /** Rows of one check → one finding per month (`full`: every row kept). */
@@ -141,8 +141,8 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
         month: null,
         gap: Math.abs(num(r.qty) - num(r.mqty)) + Math.abs(num(r.broken) - num(r.mbroken)),
         detail: [
-          num(r.qty) !== num(r.mqty) ? `ligne à ajouter aux mouvements : ${signed(num(r.qty) - num(r.mqty))} à vendre` : '',
-          num(r.broken) !== num(r.mbroken) ? `ligne à ajouter aux mouvements : ${signed(num(r.broken) - num(r.mbroken))} cassé` : '',
+          num(r.qty) !== num(r.mqty) ? `stock moins mouvements : ${signed(num(r.qty) - num(r.mqty))} à vendre` : '',
+          num(r.broken) !== num(r.mbroken) ? `stock moins mouvements : ${signed(num(r.broken) - num(r.mbroken))} cassé` : '',
         ].filter(Boolean).join(' ; '),
         label: `${what(r)} : ${[
           num(r.qty) !== num(r.mqty) ? `stock ${num(r.qty)}, mouvements ${num(r.mqty)}` : '',
