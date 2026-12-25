@@ -22,6 +22,7 @@ import { tabOn } from '../../lib/rights';
 import { store } from '../../lib/store';
 import { useIsPhone } from '../../lib/useMedia';
 import { ErrorBox, Icon, Loading } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { agencyPick, useAgentPicks } from '../../ui/filters';
 import { CoChip } from '../../ui/CoIcon';
 import { ViewSwitch } from '../../ui/ViewSwitch';
@@ -1106,7 +1107,7 @@ function PhoneList({ kind, title, per, f, setF, act, showLastCall }: { kind: Kin
       {list.error ? (
         <ErrorBox error={list.error} onRetry={() => list.refetch()} />
       ) : !list.data ? (
-        <Loading />
+        <Skeleton kind="cards" wide />
       ) : rows.length === 0 ? (
         <div className="pxn-none">
           <p>{dq ? t('orders.ph.noFound', { q: dq }) : active ? t('orders.ph.emptyF') : t(`orders.ph.empty.${kind}`)}</p>

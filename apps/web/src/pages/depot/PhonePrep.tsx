@@ -16,7 +16,8 @@ import type { Out } from '../../lib/backend';
 import { rpc } from '../../lib/backend';
 import { n, wilayaName } from '../../lib/format';
 import { useAction, useRpc } from '../../lib/query';
-import { ErrorBox, Icon, Loading } from '../../ui/kit';
+import { ErrorBox, Icon } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
 import { useIsPhone } from '../../lib/useMedia';
@@ -70,7 +71,7 @@ function NoStockTab() {
   const { t } = useTranslation();
   const q = useRpc('depot.noStock', {}, { refetchInterval: 60_000 });
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
-  if (!q.data) return <Loading />;
+  if (!q.data) return <Skeleton kind="cards" wide />;
   const { list, days, late } = q.data;
   const { groups, ungrouped, orderLines } = noStockGroups(list);
   const wait = (o: (typeof list)[number]) => (
@@ -185,7 +186,7 @@ function PickTab({ rows, error, retry, onReady }: { rows?: Row[]; error: Error |
   }, [undo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <ErrorBox error={error} onRetry={retry} />;
-  if (!rows) return <Loading />;
+  if (!rows) return <Skeleton kind="cards" wide />;
 
   const send = async (r: Row, qty: number, rup: boolean) => {
     if (running.current) return;
@@ -478,7 +479,7 @@ function AssignTab({ data, error, retry }: { data?: Assign; error: Error | null;
   const { session } = useSession();
   const qc = useQueryClient();
   if (error) return <ErrorBox error={error} onRetry={retry} />;
-  if (!data) return <Loading />;
+  if (!data) return <Skeleton kind="cards" wide />;
   const { rows, canAct } = data;
   const ids = rows.map((o) => o.id).filter((x) => sel.has(x));
   const toggle = (oid: number) => setSel((s) => (s.has(oid) ? (s.delete(oid), new Set(s)) : new Set(s).add(oid)));

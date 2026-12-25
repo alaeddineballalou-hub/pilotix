@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { da, wilaya, when } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
 import { useAction, useRpc } from '../../lib/query';
-import { BulkBar, Card, ErrorBox, Icon, Loading, RemovableChip, StatusBadge, TicketTag } from '../../ui/kit';
+import { BulkBar, Card, ErrorBox, Icon, RemovableChip, StatusBadge, TicketTag } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { useAgentName } from '../../lib/agentName';
 import { PhoneOf } from '../../ui/PhoneOf';
 import { namesOf, variantsOf, trackOf } from '../../lib/items';
@@ -314,7 +315,7 @@ export function DepotOrderList({
         </BulkBar>
       )}
       {list.isLoading ? (
-        <Loading />
+        <Skeleton kind="table" />
       ) : list.error ? (
         <ErrorBox error={list.error} onRetry={() => list.refetch()} />
       ) : (

@@ -10,7 +10,8 @@ import { callWhen, da, n, when } from '../../lib/format';
 import { closeModal, openOrder } from '../../lib/modals';
 import { useRpcFor } from '../../lib/query';
 import { useScope } from '../../lib/seller';
-import { ErrorBox, Loading } from '../../ui/kit';
+import { ErrorBox } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { Modal } from '../../ui/modal';
 import { PeekBox, PeekWait, usePeek } from './peek';
 import { Card, lineTarget, whyText } from './StatsOrders';
@@ -284,7 +285,7 @@ function Window({ scope, line, set: first, onClose }: { scope: EcScope; line: Ec
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !D ? (
-        <Loading />
+        <Skeleton kind="cards" wide />
       ) : (
         <>
           {D.rows.length ? (

@@ -2,7 +2,8 @@
 import { useTranslation } from 'react-i18next';
 import { dur } from '../../lib/format';
 import { useRpc } from '../../lib/query';
-import { ErrorBox, Loading } from '../../ui/kit';
+import { ErrorBox } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 
 const ago = (iso: string | null, t: (k: string, o?: any) => string) => {
   if (!iso) return null;
@@ -29,7 +30,7 @@ export function Presence({ showTeam = true }: { showTeam?: boolean }) {
         )}
       </div>
       {q.isLoading ? (
-        <Loading />
+        <Skeleton kind="kpis" count={4} />
       ) : q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !d?.agents.length ? (

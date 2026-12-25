@@ -12,7 +12,8 @@ import { useRpc, useRpcFor } from '../../lib/query';
 import { SellerScope } from '../../lib/seller';
 import { isChef, seesAll as seesEveryOrder, useConfView, useSession } from '../../lib/session';
 import { store } from '../../lib/store';
-import { AgencyChip, ErrorBox, Field, Help, Icon, Loading, Pager, RemovableChip, SortTh, StageBar, StatusBadge } from '../../ui/kit';
+import { AgencyChip, ErrorBox, Field, Help, Icon, Pager, RemovableChip, SortTh, StageBar, StatusBadge } from '../../ui/kit';
+import { PageSkeleton, Skeleton } from '../../ui/Skeleton';
 import { DoublonFlag } from '../../ui/doublon';
 import { AgentFilter, agencyPick, DateFilters } from '../../ui/filters';
 import { useAgentName } from '../../lib/agentName';
@@ -161,7 +162,7 @@ export function Confirmation(p: PageProps) {
   const all = useAllMode();
   if (!all.on) return <ConfirmationOne {...p} />;
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton page="confirmation" />}>
       <AllConf {...p} />
     </Suspense>
   );
@@ -951,7 +952,7 @@ export function Queue({
         {list.error ? (
           <ErrorBox error={list.error} onRetry={() => list.refetch()} />
         ) : !list.data ? (
-          <Loading />
+          <Skeleton kind={phone ? 'cards' : 'table'} />
         ) : (
           <>
             {phone ? (

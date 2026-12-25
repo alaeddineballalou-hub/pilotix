@@ -21,6 +21,7 @@ import { useSeesAll, useSession } from '../../lib/session';
 import { useIsPhone } from '../../lib/useMedia';
 import { CopyCode } from '../../ui/CopyCode';
 import { Card, Empty, ErrorBox, Icon, Kpis, Loading, StatusBadge, Tabs, Trend } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { PhoneOf } from '../../ui/PhoneOf';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
@@ -140,7 +141,7 @@ export function BoutiquesHome({ dash }: { dash?: boolean }) {
         {now.error ? (
           <ErrorBox error={now.error} onRetry={() => now.refetch()} />
         ) : !N ? (
-          <Loading />
+          <Skeleton kind="kpis" count={4} />
         ) : (
           <Kpis>
             <KpiBox icon="phone" label={t('home.toCall')} value={n(N.toCall)} sub={t('home.callbacksLater', { n: N.callbacksLater })} tone={N.toCall ? 'warn' : undefined} href={has('confirmation') ? '#/confirmation' : undefined} />
@@ -160,7 +161,7 @@ export function BoutiquesHome({ dash }: { dash?: boolean }) {
         {cur.error ? (
           <ErrorBox error={cur.error} onRetry={() => cur.refetch()} />
         ) : !d ? (
-          <Loading />
+          <Skeleton kind="kpis" count={7} />
         ) : (
           <Kpis>
             <KpiBox icon="list" href="#/commandes" label={t('home.received')} value={n(d.received)} trend={<Trend v={ch(d.received, p?.received)} vs={vs} />} sub={t('home.receivedTodo', { n: d.receivedTodo })} />
@@ -175,7 +176,7 @@ export function BoutiquesHome({ dash }: { dash?: boolean }) {
       </section>
       <Card title={t('boutiques.all.byBoutique')}>
         {!d ? (
-          <Loading />
+          <Skeleton kind="table" count={4} />
         ) : !rows.length ? (
           <Empty>{t('agency.work.noParcel')}</Empty>
         ) : (
@@ -536,7 +537,7 @@ function DepotByBoutique({ c, error, retry, stage }: { c?: DepotAll; error: Erro
       {error ? (
         <ErrorBox error={error} onRetry={retry} />
       ) : !c ? (
-        <Loading />
+        <Skeleton kind="table" count={4} />
       ) : !rows.length ? (
         <Empty>{t('depot.empty')}</Empty>
       ) : (
@@ -785,7 +786,7 @@ function AllPick() {
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => void q.refetch()} />
       ) : !rows ? (
-        <Loading />
+        <Skeleton kind="cards" wide />
       ) : !groups.length ? (
         <div className="pxd-empty">
           <p className="muted">{t('depot.ph.nothingToPick')}</p>

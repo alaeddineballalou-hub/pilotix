@@ -29,6 +29,7 @@ import { useShopModules } from './lib/modules';
 import { store } from './lib/store';
 import { AGENCY_PAGES, MARKETER_PAGES, PAGES } from './pages/registry';
 import { Loading } from './ui/kit';
+import { PageSkeleton } from './ui/Skeleton';
 import { Toasts } from './ui/toast';
 import { ExtBridgeHost } from './ui/ExtBridgeHost';
 import { startAppErrors } from './lib/appErrors';
@@ -368,7 +369,7 @@ function App() {
   return (
     <Shell page={page!} sub={sub} nav={nav} space={space}>
       <PageGuard page={page!}>
-        <Suspense fallback={<Loading />}>
+        <Suspense fallback={<PageSkeleton page={page!} sub={sub} />}>
           <Page key={page} sub={sub} rest={rest as string[]} />
         </Suspense>
       </PageGuard>

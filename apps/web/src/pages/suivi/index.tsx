@@ -8,7 +8,8 @@ import { openOrder } from '../../lib/modals';
 import { useAction, useRpc, useRpcFor } from '../../lib/query';
 import { isChef, managesAgents, useSession } from '../../lib/session';
 import { SellerScope, useScope } from '../../lib/seller';
-import { AgencyChip, Empty, ErrorBox, Icon, Loading, Pager, RemovableChip, StatusBadge } from '../../ui/kit';
+import { AgencyChip, Empty, ErrorBox, Icon, Pager, RemovableChip, StatusBadge } from '../../ui/kit';
+import { PageSkeleton, Skeleton } from '../../ui/Skeleton';
 import { useAgentName } from '../../lib/agentName';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
@@ -97,7 +98,7 @@ export function Suivi(p: PageProps) {
   const all = useAllMode();
   if (!all.on) return <SuiviOne {...p} />;
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton page="suivi" />}>
       <AllSuiviPage {...p} />
     </Suspense>
   );
@@ -909,7 +910,7 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
       {tab === 'traites' && <ClairCounters tab="resolus" counts={q.data?.buckets} value={saved} onPick={pickSaved} />}
       {!agency && !combined && <DemoCourier rows={q.data?.rows ?? []} />}
       {q.isLoading ? (
-        <Loading />
+        <Skeleton kind={cards ? 'cards' : 'table'} wide={cards && !phone} />
       ) : q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : cards ? (
@@ -1400,7 +1401,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
         />
       )}
       {q.isLoading ? (
-        <Loading />
+        <Skeleton kind={phone ? 'cards' : 'table'} />
       ) : q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : phone ? (

@@ -8,7 +8,8 @@ import { dayRange, n } from '../../../lib/format';
 import { useRpc } from '../../../lib/query';
 import { useSession } from '../../../lib/session';
 import { useIsPhone } from '../../../lib/useMedia';
-import { ErrorBox, Help, Icon, Loading } from '../../../ui/kit';
+import { ErrorBox, Help, Icon } from '../../../ui/kit';
+import { Skeleton } from '../../../ui/Skeleton';
 import { boardAt, Fresh } from '../../../ui/Fresh';
 import { Sheet } from '../../../ui/Sheet';
 import { AnyPeriod, inputsOf, rangeOf, useStored } from '../util';
@@ -90,7 +91,7 @@ export function Board({ area, extra, range, compact }: { area: AreaKey; extra?: 
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !b ? (
-        <Loading />
+        <Skeleton kind="panel" count={5} />
       ) : (
         <div className={`tb-body${q.isFetching && q.isPlaceholderData ? ' busy' : ''}`}>
           <NowList area={area} def={def} items={b.now} isAdmin={!!session?.isAdmin} />

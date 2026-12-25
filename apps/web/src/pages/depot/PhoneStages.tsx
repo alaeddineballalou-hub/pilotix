@@ -16,7 +16,8 @@ import { trackOf } from '../../lib/items';
 import { openOrder } from '../../lib/modals';
 import { useAction, useRpc } from '../../lib/query';
 import { CopyCode } from '../../ui/CopyCode';
-import { ErrorBox, Help, Icon, Loading, SwapTag } from '../../ui/kit';
+import { ErrorBox, Help, Icon, SwapTag } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { Filters, SearchBox } from '../ai/agent';
 import { CoBadge } from '../suivi/PhoneSuivi';
 import { useDebounced } from './OrderList';
@@ -118,7 +119,7 @@ function Head({ title, count, help }: { title: string; count?: number; help?: st
 /** Loading, error, nothing, or the cards; and « Voir plus » when there are more. */
 function Body({ s, empty, children }: { s: Stage; empty: string; children: ReactNode }) {
   const { t } = useTranslation();
-  if (s.list.isLoading) return <Loading />;
+  if (s.list.isLoading) return <Skeleton kind="cards" wide />;
   if (s.list.error) return <ErrorBox error={s.list.error} onRetry={() => s.list.refetch()} />;
   if (!s.rows.length) return <p className="pxd-empty muted">{empty}</p>;
   return (

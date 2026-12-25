@@ -6,7 +6,8 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRpc } from '../../lib/query';
-import { ErrorBox, Icon, Loading } from '../../ui/kit';
+import { ErrorBox, Icon } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { copilotMood, CopilotIcon } from '../doctor/CopilotIcon';
 import { DoctorHero, DoctorList } from '../doctor/parts';
 
@@ -22,7 +23,7 @@ export function ShopDoctor({ card, fold }: { card?: boolean; fold?: boolean }) {
   const body = q.error ? (
     <ErrorBox error={q.error} onRetry={() => q.refetch()} />
   ) : !r ? (
-    <Loading />
+    <Skeleton kind="panel" />
   ) : (
     <div className="dr">
       <DoctorHero title={t('doctor.shopTitle')} sub={sub} score={r.score} items={r.items} checkedAt={r.checkedAt} empty={r.empty} />

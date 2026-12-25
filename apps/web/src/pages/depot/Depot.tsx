@@ -7,6 +7,7 @@ import { da, n } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
 import { useAction, useRpc } from '../../lib/query';
 import { Card, ErrorBox, Icon, Loading, StatusBadge } from '../../ui/kit';
+import { PageSkeleton } from '../../ui/Skeleton';
 import { toast } from '../../ui/toast';
 import type { PageProps } from '../registry';
 import { DepotOrderList, itemsLine } from './OrderList';
@@ -33,7 +34,7 @@ export function Depot(p: PageProps) {
   const all = useAllMode();
   if (!all.on) return <DepotOne {...p} />;
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton page="depot" />}>
       <AllDepotPage {...p} />
     </Suspense>
   );

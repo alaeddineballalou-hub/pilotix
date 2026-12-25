@@ -12,6 +12,7 @@ import { SellerScope, setSeller, useSeller } from '../../lib/seller';
 import { useSellers } from '../../lib/sellers';
 import { AgentView, isChef, useConfView, useSession } from '../../lib/session';
 import { Empty, Icon, Loading, StageBar } from '../../ui/kit';
+import { PageSkeleton } from '../../ui/Skeleton';
 import { toast } from '../../ui/toast';
 import { type CombinedConfirmation, Confirmation, Queue } from '../confirmation';
 import { ConfSettings } from '../confirmation/Settings';
@@ -31,7 +32,7 @@ export function AgencyConfirmation(props: PageProps) {
   return (
     <SellerScope seller={seller}>
       <AgentView>
-        <NotGiven task="confirmation">{seller === 'all' ? <AllConfirmation {...props} /> : <Confirmation key={seller} {...props} />}</NotGiven>
+        <NotGiven task="confirmation" sub={props.sub}>{seller === 'all' ? <AllConfirmation {...props} /> : <Confirmation key={seller} {...props} />}</NotGiven>
       </AgentView>
     </SellerScope>
   );
@@ -44,7 +45,7 @@ export function AgencySuivi(props: PageProps) {
   return (
     <SellerScope seller={seller}>
       <AgentView tasks={[...work.tasks]}>
-        <NotGiven task="suivi">
+        <NotGiven task="suivi" sub={props.sub}>
           {seller !== 'all' ? <Suivi key={seller} {...props} /> : <AllSuivi {...props} />}
         </NotGiven>
       </AgentView>
@@ -63,7 +64,7 @@ export function AgencyCommandes(props: PageProps) {
   return (
     <SellerScope seller={seller}>
       <AgentView tasks={[...work.tasks]}>
-        <NotGiven task="suivi">
+        <NotGiven task="suivi" sub={props.sub}>
           <Commandes key={seller} {...props} sub={props.sub || 'tout'} />
         </NotGiven>
       </AgentView>
@@ -107,10 +108,10 @@ function PickSeller({ what }: { what: string }) {
 }
 
 /** The seller chosen does not give this work to the agency (or no seller yet): say so, and offer all the sellers. */
-function NotGiven({ task, children }: { task: 'confirmation' | 'suivi'; children: ReactNode }) {
+function NotGiven({ task, sub, children }: { task: 'confirmation' | 'suivi'; sub?: string; children: ReactNode }) {
   const { t } = useTranslation();
   const w = useSellers();
-  if (!w.loaded) return <Loading />;
+  if (!w.loaded) return <PageSkeleton page={task} sub={sub} />;
   if (!w.list.length) return <Empty>{t('agency.home.noWhere')}</Empty>;
   if (w.tasks.has(task) || (task === 'suivi' && w.tasks.has('confirmation'))) return <>{children}</>;
   return (

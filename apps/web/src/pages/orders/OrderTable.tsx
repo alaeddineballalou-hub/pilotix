@@ -4,7 +4,8 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { da, when, wilaya, wilayaName } from '../../lib/format';
 import { openOrder } from '../../lib/modals';
-import { AgencyChip, BulkBar, Empty, Loading, Pager, RemovableChip, SortTh, StatusBadge } from '../../ui/kit';
+import { AgencyChip, BulkBar, Empty, Pager, RemovableChip, SortTh, StatusBadge } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { DoublonFlag } from '../../ui/doublon';
 import { useAgentName } from '../../lib/agentName';
 import { useAction } from '../../lib/query';
@@ -256,7 +257,7 @@ export function OrderTable(p: OrderTableProps) {
     }
   };
 
-  if (!p.rows && p.loading) return <Loading />;
+  if (!p.rows && p.loading) return <Skeleton kind="table" />;
   const ids = [...sel.keys()];
   return (
     <div>

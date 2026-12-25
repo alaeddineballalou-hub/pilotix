@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { da, n, pct } from '../../lib/format';
 import { useRpc } from '../../lib/query';
 import { managesAgents, useSession } from '../../lib/session';
-import { Card, ErrorBox, Kpis, Loading } from '../../ui/kit';
+import { Card, ErrorBox, Kpis } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { LivreursTable } from '../dashboard/Livreurs';
 import { delivTone, KpiBox } from '../dashboard/util';
 
@@ -21,7 +22,7 @@ export function Now() {
         <h2>{t('home.now')}</h2>
       </div>
       {q.isLoading ? (
-        <Loading />
+        <Skeleton kind="kpis" count={4} />
       ) : q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : (
@@ -58,7 +59,7 @@ export function LivCard({ range }: { range: R }) {
       }
     >
       {q.isLoading ? (
-        <Loading />
+        <Skeleton kind="kpis" count={5} />
       ) : q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : (

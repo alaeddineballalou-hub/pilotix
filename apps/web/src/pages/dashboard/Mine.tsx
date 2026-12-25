@@ -10,6 +10,7 @@ import { useRpc } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useMedia } from '../../lib/useMedia';
 import { ErrorBox, Icon, Kpis, Loading } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { MemberDetail, useBoardPeriod } from './board/Board';
 import { AreaKey, AREAS } from './board/defs';
 import { PeriodDates } from './board/parts';
@@ -91,7 +92,12 @@ export function MyDay({ range }: { range: R }) {
   const wide = useMedia('(min-width: 1000px)');
   const q = useRpc('stats.me', range, { refetchInterval: 60_000 });
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
-  if (!q.data) return <Loading />;
+  if (!q.data)
+    return (
+      <section className="tb-card tb-myc">
+        <Skeleton kind="kpis" />
+      </section>
+    );
   return (
     <>
       {q.data.map((x) => {

@@ -11,6 +11,7 @@ import { useScope } from '../../lib/seller';
 import { seesAll, useInAgency, useSession } from '../../lib/session';
 import { store } from '../../lib/store';
 import { Card, ErrorBox, Icon, Kpi, Kpis, Loading, Tabs } from '../../ui/kit';
+import { PageSkeleton } from '../../ui/Skeleton';
 import { toast } from '../../ui/toast';
 import { toastUndo } from '../../lib/undo';
 import type { PageProps } from '../registry';
@@ -624,7 +625,7 @@ function MineConfirmed() {
 
 export function Commandes(p: PageProps) {
   const all = useAllMode();
-  return all.on ? <Suspense fallback={<Loading />}><AllOrdersPage {...p} /></Suspense> : <CommandesOne {...p} />;
+  return all.on ? <Suspense fallback={<PageSkeleton page="commandes" />}><AllOrdersPage {...p} /></Suspense> : <CommandesOne {...p} />;
 }
 const AllOrdersPage = lazy(() => import('../boutiques/all').then((m) => ({ default: m.BoutiquesOrders })));
 

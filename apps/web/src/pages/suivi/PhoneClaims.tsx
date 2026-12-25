@@ -12,6 +12,7 @@ import { trackOf } from '../../lib/items';
 import { openOrder } from '../../lib/modals';
 import { useAction } from '../../lib/query';
 import { Icon, Loading } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { CoChip } from '../../ui/CoIcon';
 import { Options, Seg, Sheet } from '../../ui/Sheet';
 import { toast } from '../../ui/toast';
@@ -406,7 +407,7 @@ export function PhoneClaims({ target, space = 'suivi' }: { target: 'company' | '
         </p>
       )}
       {q.isLoading ? (
-        <Loading />
+        <Skeleton kind="cards" />
       ) : !rows.length ? (
         <p className="pxp-empty muted">{filt === 'open' ? t('suivi.rec.emptyOpen') : t('suivi.rec.empty')}</p>
       ) : (

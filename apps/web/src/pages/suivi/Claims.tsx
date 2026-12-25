@@ -7,6 +7,7 @@ import { openOrder } from '../../lib/modals';
 import { useAction } from '../../lib/query';
 import { useIsPhone } from '../../lib/useMedia';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { PhoneOf } from '../../ui/PhoneOf';
 import { Modal } from '../../ui/modal';
 import { toast } from '../../ui/toast';
@@ -432,7 +433,7 @@ export function ClaimsPanel({ target, space = 'suivi' }: { target: 'company' | '
           <ClaimFilters L={L} />
         </div>
         {q.isLoading ? (
-          <Loading />
+          <Skeleton kind="table" />
         ) : q.error ? (
           <ErrorBox error={q.error} onRetry={() => q.refetch()} />
         ) : !rows.length ? (

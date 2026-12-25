@@ -6,7 +6,8 @@ import { useAgentName } from '../../lib/agentName';
 import { openOrder, openOrderForm } from '../../lib/modals';
 import { useRpc } from '../../lib/query';
 import { agencyPick, DateFilters, useAgentPicks } from '../../ui/filters';
-import { Empty, ErrorBox, Icon, Loading, Pager, StatusBadge } from '../../ui/kit';
+import { Empty, ErrorBox, Icon, Pager, StatusBadge } from '../../ui/kit';
+import { Skeleton } from '../../ui/Skeleton';
 import { PhoneOf } from '../../ui/PhoneOf';
 import { ClaimsPanel } from './Claims';
 import { namesOf, variantsOf, trackOf } from '../../lib/items';
@@ -252,7 +253,7 @@ function SearchOrders() {
           <DateFilters from={f.from} to={f.to} onChange={(v) => (setF({ ...f, ...v }), setPage(1))} />
         </div>
         {list.isLoading ? (
-          <Loading />
+          <Skeleton kind="table" />
         ) : list.error ? (
           <ErrorBox error={list.error} onRetry={() => list.refetch()} />
         ) : !rows.length ? (

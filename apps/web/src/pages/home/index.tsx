@@ -12,6 +12,7 @@ import { rightOn } from '../../lib/rights';
 import { useRpc } from '../../lib/query';
 import { managesAgents, useSession } from '../../lib/session';
 import { ErrorBox, Kpis, Loading, Trend } from '../../ui/kit';
+import { PageSkeleton, Skeleton } from '../../ui/Skeleton';
 import type { PageProps } from '../registry';
 import { ShopDoctor } from '../dashboard/Doctor';
 import { ProBanner } from '../pro/banner';
@@ -77,7 +78,7 @@ export function Home(_: PageProps) {
     );
   }
   return all.on ? (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton page="accueil" />}>
       <AllHome />
     </Suspense>
   ) : (
@@ -132,7 +133,9 @@ function HomeStats() {
       {meta.error ? (
         <ErrorBox error={meta.error} onRetry={() => meta.refetch()} />
       ) : !m ? (
-        <Loading />
+        <section className="card">
+          <Skeleton kind="kpis" />
+        </section>
       ) : m.seesAll ? (
         <>
           {copilot && <ShopDoctor card />}
@@ -172,7 +175,7 @@ function Period({ range, vs }: { range: R; vs: string }) {
       {q.error ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !d ? (
-        <Loading />
+        <Skeleton kind="kpis" count={7} />
       ) : (
         <Kpis>
           <KpiBox icon="list" href="#/commandes" label={t('home.received')} value={n(d.received)} trend={<Trend v={ch(d.received, p?.received)} vs={vs} />} sub={t('home.receivedTodo', { n: d.receivedTodo })} />

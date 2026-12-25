@@ -459,6 +459,8 @@ jobs:
         run: node --test apps/web/test/page-import-cycles.test.mjs
       - name: French texts fetched with their page, lists up to date, safety net (P4-03b1)
         run: node --test apps/web/test/textfiles.test.mjs
+      - name: Grey boxes in the shape of the lists while the five daily pages load (R-03)
+        run: node --experimental-strip-types --test apps/web/test/skeleton.test.mjs
       # the Chrome extension (apps/extension: no build, no dependency): every file's syntax and every test file, found by
       # the folder (a new test file runs without touching this step); the ad library's 4 tests run in the runner's real
       # Google Chrome, never skipped here; packages/core is built first, the ad parser is compared with its copy there
