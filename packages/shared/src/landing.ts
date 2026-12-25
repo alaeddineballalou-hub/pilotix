@@ -5,6 +5,15 @@
 import { WILAYAS_AR } from './geo';
 import { WILAYAS } from './index';
 
+/**
+ * A page's photo weighs at most this (bytes, by its width): the first photo must stay quick on 3G. An aim, not a promise:
+ * the quality goes down to `LANDING_PHOTO_MIN_QUALITY` to get there, never lower. Read by the editor's compressor
+ * (web, pages/landing/webp.ts) and by the server's copies of the HD photos (core, dellal-server.ts › landingHd).
+ */
+export const LANDING_PHOTO_CAP = { 160: 10_000, 320: 25_000, 480: 50_000, 720: 100_000, 960: 150_000 } as const;
+/** WebP quality, out of 100 */
+export const LANDING_PHOTO_MIN_QUALITY = 30;
+
 export interface LandingImage {
   /** main picture (480 px wide) and its srcset (480w, 720w, 960w); thumb = 160 px */
   src: string;

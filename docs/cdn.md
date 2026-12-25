@@ -99,7 +99,7 @@ the PC), group pages. How heavy the shops' real photos are is not known here.
    picture long before it is on the screen, and earlier still on a slow connection: on 3G both were asked before the main
    photo had arrived. Nearly the same main photo without them: 1.73 s instead of 2.50 s on 3G, 2.91 s instead of 5.31 s on 3G lent. No
    difference on 4G faible. The gallery's small photos already wait for the main one.
-2. **S-02e — the server's HD copies have no weight limit.** The editor aims for 100 KB at most at 720 px and
+2. **S-02e (done, below) — the server's HD copies have no weight limit.** The editor aims for 100 KB at most at 720 px and
    lowers the quality (to 0.30 at the least) to get there; the server makes its copy at a fixed quality. The same worst photo:
    163 KB from the editor (over its aim even at 0.30), 287 KB from the server.
 
@@ -126,3 +126,26 @@ No other photo is asked before the main one is there. The page weighs 0.5 KB mor
 main photo fails; without JavaScript the pictures are asked as before. Not checked: a real phone, Safari.
 
 **Check.** `core/test/landing-hold.test.ts`. **Rollback.** Revert the commit: the pictures are « lazy » only, as before.
+
+## S-02e — a weight limit for the server's HD copies (25 Dec 2026)
+
+**Change.** The light copies the server makes of a product's HD photo (`dellal-server.ts › landingHd`) follow the editor's
+limits, now one rule for both (`shared/landing.ts › LANDING_PHOTO_CAP`): 10 KB at 160 px, 50 KB at 480, 100 KB at 720, 150 KB
+at 960. A copy under its limit is the same as before, byte for byte. A copy over it is made again at the best quality
+that fits, never under 30 (the editor's lowest): the limit is an aim, not a promise. The JPEG for Meta's and TikTok's
+catalogs is not touched. The copies already kept stay as they are: a photo already shown on a page keeps its weight.
+A photo sent to a Meta ad from Pilotix uses the 960 px copy, so a very detailed one goes there lighter too.
+
+**Measured** the same way as S-02c on the same PC, 25 Dec 2026, 4G faible (median of 3, lowest – highest):
+
+| The product's HD photo | Before | After |
+|---|---|---|
+| Ordinary | 0.93 s (0.92 – 0.93), 96 KB | 0.94 s (0.92 – 0.94), 96 KB |
+| The worst there can be | 1.90 s (1.90 – 1.91), 287 KB | **1.40 s** (1.39 – 1.41), 188 KB |
+
+The worst photo on slower connections, after (before: S-02c's table): 3G 2.72 s instead of 3.76 s, 3G lent 4.79 s instead of
+6.84 s. It stays over the aim at the lowest quality (the editor's own copy: 163 KB). The first customer, for whom the copy
+is made, waits no longer than before (1.86 s against 1.92 s, one visit each). Not known: how many real photos are over the limit.
+
+**Check.** `core/test/hdweight.test.ts`. **Rollback.** Revert the commit: the next copies have the fixed quality again; those
+already made lighter stay so.

@@ -3,6 +3,7 @@
 // for Pilot Automations, WhatsApp templates and SMS (SMS Gateway for Android, or any HTTP SMS service).
 // Keys are read from the settings table (written by dellal.settings.save / notify.settings.save) and never leave the server.
 import { createHash, randomBytes } from 'crypto';
+import { LANDING_PHOTO_CAP, LANDING_PHOTO_MIN_QUALITY } from '@pilotix/shared';
 import { AppError, Ctx, publicApi } from './rpc';
 import { askOutside } from './outside';
 import { publicFetch } from './publicfetch';
@@ -1789,8 +1790,35 @@ async function photoLinks(ctx: Ctx, a: { photos: PhotosArgs['photos']; side?: nu
 }
 
 /**
- * Landing pages: a light copy of an HD photo (WebP, at most `width` px wide, turned the right way up), from the bucket
- * (key) or from the shop's database (data, base64). null: sharp is missing, or the photo cannot be read.
+ * A copy too heavy for a page (LANDING_PHOTO_CAP), made again at the best quality that fits, or at the lowest allowed
+ * when none does (a very detailed photo). `first`: the copy at the usual quality, given back as is when it is light enough.
+ */
+async function underCap(s: any, resized: () => any, first: Buffer, width: number, quality: number): Promise<Buffer> {
+  const cap = (LANDING_PHOTO_CAP as Record<number, number>)[width];
+  if (!cap || first.length <= cap) return first;
+  // the photo is read and resized once more only, then each try starts from its pixels
+  const { data, info } = await resized().raw().toBuffer({ resolveWithObject: true });
+  const at = (q: number): Promise<Buffer> => s(data, { raw: { width: info.width, height: info.height, channels: info.channels } }).webp({ quality: q, effort: 4 }).toBuffer();
+  let lo = LANDING_PHOTO_MIN_QUALITY;
+  let hi = quality - 1;
+  let fit: Buffer | null = null;
+  let lowest: Buffer | null = null;
+  while (lo <= hi) {
+    const q = (lo + hi) >> 1;
+    const b = await at(q);
+    if (q === LANDING_PHOTO_MIN_QUALITY) lowest = b;
+    if (b.length <= cap) {
+      fit = b;
+      lo = q + 1;
+    } else hi = q - 1;
+  }
+  return fit ?? lowest ?? (await at(LANDING_PHOTO_MIN_QUALITY));
+}
+
+/**
+ * Landing pages: a light copy of an HD photo (WebP, at most `width` px wide, turned the right way up, its quality lowered
+ * only when it is over the page's weight limit), from the bucket (key) or from the shop's database (data, base64).
+ * null: sharp is missing, or the photo cannot be read.
  */
 async function landingHd(ctx: Ctx, a: { key: string | null; data: string | null; width: number; jpeg?: boolean }): Promise<{ base64: string } | null> {
   const s = sharp();
@@ -1815,12 +1843,11 @@ async function landingHd(ctx: Ctx, a: { key: string | null; data: string | null;
         .toBuffer();
       return { base64: jpg.toString('base64') };
     }
-    const out: Buffer = await s(bytes, { failOn: 'none', limitInputPixels: 80_000_000 })
-      .rotate()
-      .resize({ width: Number(a.width), withoutEnlargement: true })
-      .webp({ quality: Number(a.width) <= 160 ? 70 : 78, effort: 4 })
-      .toBuffer();
-    return { base64: out.toString('base64') };
+    const width = Number(a.width);
+    const quality = width <= 160 ? 70 : 78;
+    const resized = () => s(bytes, { failOn: 'none', limitInputPixels: 80_000_000 }).rotate().resize({ width, withoutEnlargement: true });
+    const first: Buffer = await resized().webp({ quality, effort: 4 }).toBuffer();
+    return { base64: (await underCap(s, resized, first, width, quality)).toString('base64') };
   } catch {
     return null;
   }

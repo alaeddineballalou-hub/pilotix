@@ -8,6 +8,8 @@
 // keeps even a difficult photo quick on 3G. The colour profile browsers add to each WebP (456 bytes, plain sRGB, what
 // every screen assumes anyway) is taken out. Browsers that cannot write WebP (old Safari) give JPEG.
 
+import { LANDING_PHOTO_CAP } from '@pilotix/shared';
+
 export type Preset = 'max' | 'balanced' | 'light';
 
 /**
@@ -21,8 +23,8 @@ export const PRESETS: Record<Preset, { ssim: number; thumb: number }> = {
   light: { ssim: 0.99, thumb: 0.985 },
 };
 
-/** never heavier than this (bytes), whatever the photo: the first photo must stay quick on 3G */
-const CAP = { t160: 10_000, w320: 25_000, w480: 50_000, w720: 100_000, w960: 150_000 };
+/** the weight to stay under (bytes), whatever the photo: one rule with the server's copies of the HD photos */
+const CAP = { t160: LANDING_PHOTO_CAP[160], w320: LANDING_PHOTO_CAP[320], w480: LANDING_PHOTO_CAP[480], w720: LANDING_PHOTO_CAP[720], w960: LANDING_PHOTO_CAP[960] };
 const WIDTHS = { t160: 160, w320: 320, w480: 480, w720: 720, w960: 960 } as const;
 type Size = keyof typeof WIDTHS;
 
