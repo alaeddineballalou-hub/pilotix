@@ -1066,6 +1066,14 @@
   "R-04a": {
    "hash": "cc14b3ab2c1e",
    "words": "Big label prints, sends and exports go in groups; nothing is refused or cut silently"
+  },
+  "R-04b": {
+   "hash": "5c3deae8724e",
+   "words": "Over 500 ticked orders, « Envoyer » and Dépôt's « Société… » go in groups of 500"
+  },
+  "R-04c": {
+   "hash": "f5fca426d345",
+   "words": "The other actions on over 500 ticked orders (company, status, bag) go in groups too"
   }
  },
  "decisions": {
