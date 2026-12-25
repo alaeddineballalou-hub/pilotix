@@ -27,6 +27,8 @@ const D = 24 * H;
 
 const doc = require(join(ROOT, 'apps/server/dist/doctor.js'));
 const item = (s, id, backlog = null, now = Date.now()) => s.healthItems(backlog, now).find((i) => i.id === id);
+/** The Algiers day of a moment (midnight at 23:00 UTC). */
+const algiersDay = (t) => new Date(t + H).toISOString().slice(0, 10);
 // 12:00 Algiers today (11:00 UTC): far from the day's edges
 const noon = (() => {
   const d = new Date(Date.now() + H);
@@ -170,8 +172,10 @@ step('kept across a restart');
   const b = new doc.DoctorState(); // « the new server »
   b.jobShop('courier-sync', 'boutique-a', false, now);
   b.restore(snap, now);
-  const today = new Date(now + H).toISOString().slice(0, 10);
-  check(b.failsOf(today).reduce((x, f) => x + f.n, 0) === 4, 'the day’s failures add up (3 before + 1 since)', b.failsOf(today));
+  // each one on its own day: a run just after midnight has some of them yesterday (CI, 26 Dec 2026, 00:00:56 Algiers)
+  const at = [now - 2 * MIN, now - MIN, now - MIN, now].map(algiersDay);
+  const adds = (day) => b.failsOf(day).reduce((x, f) => x + f.n, 0) === at.filter((x) => x === day).length;
+  check(adds(algiersDay(now)) && adds(algiersDay(now - 2 * MIN)), 'the day’s failures add up (3 before + 1 since)', [...new Set(at)].map((day) => [day, b.failsOf(day)]));
   check(b.streakList().find((x) => x.label === 'courier-sync · boutique-a').n === 1, 'a streak seen since the start is newer and wins', b.streakList());
   const c = new doc.DoctorState();
   c.restore(snap, now);
@@ -247,7 +251,7 @@ step('failed jobs kept: which job, which shop, why, how many tries');
   web.hookFailed('leads', 'boutique-w', 'Redis away', 1, now - MIN);
   const both = doc.combinedDoctor(web, snap, 'web', now).failedList(now).map((f) => f.name).sort().join();
   check(both === 'hook-incoming,hook-leads,sheets-sync', 'the website and the worker as one', both);
-  const day = doc.combinedDoctor(web, snap, 'web', now).failsOf(new Date(now + H).toISOString().slice(0, 10)).map((f) => f.job).sort().join();
+  const day = doc.combinedDoctor(web, snap, 'web', now).failsOf(algiersDay(now - MIN)).map((f) => f.job).sort().join();
   check(day.includes('hook-leads') && !day.includes('auto-run'), 'the day’s failures count the website’s own lost messages (not its old timer lines)', day);
 
   // a run that did no work says nothing about an earlier failure
