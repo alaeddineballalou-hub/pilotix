@@ -8,11 +8,13 @@
 // (CART_CAME) and the start of the Algiers day. The period: the last `LATE_CHECK_DAYS` whole Algiers days, today left out.
 //
 // Not compared: speeds, on-time rates, reasons, upsell, calls and ignored alerts (rules of their own: no plain count of the
-// orders to put beside them); the rates (a division of two numbers compared here); the period before; in Vue d'ensemble the
+// orders to put beside them); what is « late » or « old » now (a callback, an alert, a parcel at the depot or with a livreur, an
+// SAV ticket) and the parcels and tickets that nobody has; a livreur's or a company's own share and what is left after it (pay
+// and fee rules); the rates (a division of two numbers compared here); the period before; in Vue d'ensemble the
 // products, the wilayas and the month's goal; the older tables of Dashboard (`stats.teams`, `stats.dash…`); an agent's own day
 // (`stats.me`, counted by the boards' code); and the 20 s memory itself: it lives in the website's process, and
 // test/nocache.test.ts holds it to 20 s.
-import { algiersDayStart, CONF_CONFIRMED, CONF_DONE_BAD, CONF_TODO, FOLLOW_BACK, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, sqlStatuses, type DoctorItem, type DoctorLine } from '@pilotix/shared';
+import { algiersDayStart, CONF_CONFIRMED, CONF_DONE_BAD, CONF_TODO, FOLLOW_BACK, FOLLOW_TO_PREPARE, SQL_CONF_CONFIRMED, SQL_FOLLOW_BACK, SQL_FOLLOW_DELIVERED, SQL_FOLLOW_ON_ROAD, sqlStatuses, type DoctorItem, type DoctorLine } from '@pilotix/shared';
 import { Db, num } from '../db';
 import { Ctx, makeSession } from '../rpc';
 import { board } from './board';
@@ -38,7 +40,7 @@ export interface LateFinding {
 
 /** What the orders say, for one value of a column (an agent, a livreur, a day…). */
 type Exact = Record<
-  'received' | 'confirmed' | 'shipped' | 'shippedRoad' | 'delivered' | 'revenue' | 'products' | 'returned' | 'returnedIn' | 'called' | 'rConfirmed' | 'rShipped' | 'rDelivered' | 'rTodo' | 'todo' | 'noStock' | 'toPrepare' | 'prepared' | 'onRoad' | 'alerts' | 'returning' | 'due' | 'dueN',
+  'received' | 'confirmed' | 'shipped' | 'shippedRoad' | 'delivered' | 'revenue' | 'products' | 'returned' | 'returnedIn' | 'called' | 'rConfirmed' | 'rShipped' | 'rDelivered' | 'rTodo' | 'todo' | 'noStock' | 'toPrepare' | 'prepared' | 'onRoad' | 'alerts' | 'returning' | 'due' | 'dueN' | 'backAt' | 'toCall' | 'later' | 'failed' | 'pickup' | 'pickupValue' | 'roadValue' | 'cashed' | 'cashedN',
   number
 >;
 type By = Map<string, number>;
@@ -112,9 +114,18 @@ export async function checkLateNumbers(db: Db, o: { now?: number } = {}): Promis
            count(*) FILTER (WHERE follow_status = 'alert' AND sub_status IS DISTINCT FROM 'alert_traitee') AS alerts,
            count(*) FILTER (WHERE follow_status = 'returning') AS returning,
            COALESCE(sum(total) FILTER (WHERE follow_status = 'delivered' AND NOT cashed), 0) AS due,
-           count(*) FILTER (WHERE follow_status = 'delivered' AND NOT cashed) AS "dueN"
+           count(*) FILTER (WHERE follow_status = 'delivered' AND NOT cashed) AS "dueN",
+           count(*) FILTER (WHERE ${inPeriod('returned_at')}) AS "backAt",
+           count(*) FILTER (WHERE conf_status IN (${sqlStatuses(CONF_TODO)}) AND COALESCE(next_call_at, $3) <= $3) AS "toCall",
+           count(*) FILTER (WHERE conf_status IN (${sqlStatuses(CONF_TODO)}) AND next_call_at > $3) AS later,
+           count(*) FILTER (WHERE follow_status = 'failed' OR follow_status = 'alert') AS failed,
+           count(*) FILTER (WHERE follow_status IN (${sqlStatuses(FOLLOW_TO_PREPARE)})) AS pickup,
+           COALESCE(sum(total) FILTER (WHERE follow_status IN (${sqlStatuses(FOLLOW_TO_PREPARE)})), 0) AS "pickupValue",
+           COALESCE(sum(total) FILTER (WHERE follow_status IN (${SQL_FOLLOW_ON_ROAD})), 0) AS "roadValue",
+           COALESCE(sum(total) FILTER (WHERE cashed AND ${inPeriod('cashed_at')}), 0) AS cashed,
+           count(*) FILTER (WHERE cashed AND ${inPeriod('cashed_at')}) AS "cashedN"
          FROM orders WHERE NOT is_exchange GROUP BY 1`,
-        [range.from, range.to],
+        [range.from, range.to, new Date(now).toISOString()],
       );
       return new Map(rows.map(({ k, ...v }: any) => [keyOf(k), Object.fromEntries(Object.entries(v).map(([n, x]) => [n, num(x)])) as Exact]));
     };
@@ -178,6 +189,7 @@ export async function checkLateNumbers(db: Db, o: { now?: number } = {}): Promis
     onBoard(liv, 'Dashboard › Livreurs · retournées', 'returned', 'n', pick(byLivreur, 'returned'));
     onBoard(liv, 'Dashboard › Livreurs · en main', 'inHand', 'n', pick(byLivreur, 'onRoad'));
     onBoard(liv, 'Dashboard › Livreurs · à rapporter', 'toBring', 'n', pick(byLivreur, 'returning'));
+    onBoard(liv, 'Dashboard › Livreurs · colis à encaisser', 'uncashedCount', 'n', pick(byLivreur, 'dueN'));
     onBoard(liv, 'Dashboard › Livreurs · argent à verser', 'uncashed', 'da', pick(byLivreur, 'due'));
     compare('Dashboard › Livreurs · livrées, par jour', 'n', mapOf(liv.days, (d) => d.d, (d) => d.n), livreurDays);
 
@@ -206,7 +218,9 @@ export async function checkLateNumbers(db: Db, o: { now?: number } = {}): Promis
 
     // ---------------------------------------------------------------- the stats
     const live: any = await statsProcs['stats.now'].run(ctx, {});
-    compare('Accueil › Maintenant · à appeler', 'n', one(num(live.toCall) + num(live.callbacksLater)), all('todo'));
+    compare('Accueil › Maintenant · à appeler', 'n', one(live.toCall), all('toCall'));
+    compare('Accueil › Maintenant · rappels plus tard', 'n', one(live.callbacksLater), all('later'));
+    compare('Accueil › Maintenant · échecs', 'n', one(live.failed), all('failed'));
     compare('Accueil › Maintenant · sans stock', 'n', one(live.noStock), all('noStock'));
     compare('Accueil › Maintenant · à préparer', 'n', one(live.toPrepare), all('toPrepare'));
     compare('Accueil › Maintenant · prêtes', 'n', one(live.prepared), all('prepared'));
@@ -248,6 +262,8 @@ export async function checkLateNumbers(db: Db, o: { now?: number } = {}): Promis
     const table: any[] = await statsProcs['stats.agents'].run(ctx, range);
     const listed = await idsOf('SELECT id FROM profiles');
     compare('Assistant IA relié › Agents · confirmées', 'n', mapOf(table, (a) => a.id, (a) => a.confirmed), words('lo', listed), words('hi', listed));
+    compare('Assistant IA relié › Agents · traitées', 'n', mapOf(table, (a) => a.id, (a) => a.treated), words('tlo', listed), words('thi', listed));
+    compare('Assistant IA relié › Agents · retournées', 'n', mapOf(table, (a) => a.id, (a) => a.returned), pick(byAgent, 'backAt', listed));
     compare('Assistant IA relié › Agents · livrées', 'n', mapOf(table, (a) => a.id, (a) => a.delivered), pick(byAgent, 'delivered', listed));
     // every livreur, every company in use: one missing from its table is a difference
     for (const [by, name, exact, who] of [
@@ -260,7 +276,11 @@ export async function checkLateNumbers(db: Db, o: { now?: number } = {}): Promis
       compare(`${name} · retournées`, 'n', mapOf(s.all, (l) => l.id, (l) => l.returned), pick(exact, 'returnedIn', ids));
       compare(`${name} · livrées`, 'n', mapOf(s.all, (l) => l.id, (l) => l.delivered), pick(exact, 'delivered', ids));
       compare(`${name} · en route`, 'n', mapOf(s.all, (l) => l.id, (l) => l.inHand), pick(exact, 'onRoad', ids));
-      compare(`${name} · argent dehors`, 'da', mapOf(s.all, (l) => l.id, (l) => l.uncashed), pick(exact, 'due', ids));
+      for (const [label, v, k, unit] of [
+        ['argent dehors', 'uncashed', 'due', 'da'], ['colis à encaisser', 'uncashedCount', 'dueN', 'n'], ['argent encaissé', 'cashed', 'cashed', 'da'], ['colis encaissés', 'cashedCount', 'cashedN', 'n'],
+        ['à rapporter', 'toBring', 'returning', 'n'], ['à ramasser', 'pickup', 'pickup', 'n'], ['valeur à ramasser', 'pickupValue', 'pickupValue', 'da'], ['valeur en route', 'inHandValue', 'roadValue', 'da'],
+      ] as const)
+        compare(`${name} · ${label}`, unit, mapOf(s.all, (l) => l.id, (l) => l[v]), pick(exact, k, ids));
     }
     return out;
   });

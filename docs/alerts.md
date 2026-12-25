@@ -37,11 +37,12 @@ real content written by « Recommander », an SAV exchange or a swap in its hist
 is still compared).
 
 **Amber only, never sent: the boards and the stats compared with the orders each night (S-10c, 25 Dec 2026).** The same job,
-right after, read only (`core/modules/latecheck.ts`): over the last 30 whole Algiers days, the counts and the money of the
-team boards (Dashboard), of Accueil (« Maintenant », « Période », livreurs and companies), of Vue d’ensemble and of the agents’
+right after, read only (`core/modules/latecheck.ts`): over the last 30 whole Algiers days, the plain counts and the money of
+the team boards (Dashboard), of Accueil (« Maintenant », « Période », livreurs and companies), of Vue d’ensemble and of the agents’
 table a linked AI assistant reads, against the same counted straight from the orders. A difference is one line
 (`lateNumbers`): the screen, its number, the orders’ number, and the day or the member where it differs the most. The orders are right, the screen counts wrong: look at `board.ts` / `stats.ts`. Amber when a night is missed
 (`lateNumbersOld`, 50 h) or a shop could not be read. Not compared: speeds, on-time rates, reasons, upsell, calls,
+what is « late » or « old » now, the parcels and tickets nobody has, a livreur’s or a company’s share and what is left after it,
 the period before, Vue d’ensemble’s products, wilayas and goal, the older `stats.teams` / `stats.dash…` tables, and the 20 s memory of the boards (it lives in the website’s process; `nocache.test.ts` holds it).
 
 ## Tested on staging (2 Dec 2026)

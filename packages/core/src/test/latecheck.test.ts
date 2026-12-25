@@ -96,6 +96,12 @@ test('a screen that miscounts is found, with its number and the orders’', asyn
   for (const [key, what] of [['called', 'appelées'], ['confirmed', 'confirmées'], ['shipped', 'expédiées'], ['delivered', 'livrées']])
     assert.deepEqual(await names(spoiled((s) => /AS called/.test(s) && /::int AS called/.test(s), (rows) => rows.map((r) => ({ ...r, [key]: num(r[key]) + 1 })))), [`Vue d’ensemble · parcours des reçues, ${what}`]);
 
+  // « Maintenant » and the livreurs' and companies' tables, number by number
+  for (const [key, what] of [['to_call', 'à appeler'], ['later', 'rappels plus tard'], ['failed', 'échecs'], ['no_stock', 'sans stock'], ['to_prepare', 'à préparer'], ['prepared', 'prêtes'], ['on_road', 'en route'], ['due_n', 'colis à encaisser']])
+    assert.deepEqual(await names(spoiled((s) => /AS due_n/.test(s), (rows) => rows.map((r) => ({ ...r, [key]: num(r[key]) + 1 })))), [`Accueil › Maintenant · ${what}`]);
+  for (const [key, what] of [['shipped', 'expédiées'], ['returned', 'retournées'], ['delivered', 'livrées'], ['in_hand', 'en route'], ['in_hand_value', 'valeur en route'], ['uncashed', 'argent dehors'], ['uncashed_n', 'colis à encaisser'], ['cashed', 'argent encaissé'], ['cashed_n', 'colis encaissés'], ['to_bring', 'à rapporter'], ['pickup', 'à ramasser'], ['pickup_value', 'valeur à ramasser']])
+    assert.deepEqual(await names(spoiled((s) => /AS pickup_value/.test(s), (rows) => rows.map((r) => ({ ...r, [key]: num(r[key]) + (num(r.k) === company || num(r.k) === livreur ? 1 : 0) })))).then((x) => [...new Set(x)].sort()), [`Livreurs · ${what}`, `Sociétés de livraison · ${what}`]);
+
   // a confirmation not counted
   const conf = await names(spoiled((s) => /^SELECT DISTINCT ON \(e\.order_id, e\.user_id\) e\.order_id AS o, e\.user_id AS u, e\.to_value AS s/.test(s), (rows) => rows.filter((r) => r !== rows.find((x) => x.s === 'confirmed'))));
   assert.deepEqual(conf, ['Dashboard › Confirmation · traitées', 'Dashboard › Confirmation · confirmées']);
