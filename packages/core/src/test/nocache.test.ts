@@ -73,6 +73,8 @@ const EXACT: [string, unknown?][] = [
 ];
 /** The settings (and the rights, saved in them) may come from their caches (CACHE_MS); every other read counts. */
 const SETTINGS = /\b(FROM|INTO) settings\b|^SELECT id, roles, agency_id, can_manage_users, can_assign, can_affect FROM profiles$/i;
+/** The tables a background job keeps in step with another side: the companies' balances, Meta's figures, the network. */
+const LATE_COPIES = /\b(courier_balances|courier_pay_requests|ad_insights|ad_daily|cm_post_stats|cm_follow_days|fraud_reputation|protection_daily|protection_stores)\b/;
 const dataReads = async (name: string, input: unknown = {}, who = watched) => {
   asked = [];
   await call(name as any, who, input as any);
@@ -85,6 +87,8 @@ test('every screen of money, stock and statuses asked again asks the database ag
     assert.ok(first.length > 0, `${name} reads the shop’s data`);
     assert.deepEqual(await dataReads(name, input), first, `${name}: the second answer came from memory`);
   }
+  // nor a saved copy of another side's figures, late on purpose (docs/late-numbers.md)
+  for (const [name, input] of EXACT) assert.deepEqual((await dataReads(name, input)).filter((s) => LATE_COPIES.test(s)), [], `${name} reads a late copy`);
   // an agent's own day (Accueil): theirs only, an administrator has none
   const mine = await dataReads('stats.me', range, agent);
   assert.ok(mine.length > 0, 'stats.me reads the shop’s data');
