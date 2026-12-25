@@ -60,8 +60,9 @@ const monthOf = (col: string) => `to_char(${col} AT TIME ZONE 'Africa/Algiers', 
 /** The first day (Algiers) of the oldest month looked at; $1 = now, $2 = months. */
 const SINCE = `(date_trunc('month', $1::timestamptz AT TIME ZONE 'Africa/Algiers') - make_interval(months => $2::int - 1)) AT TIME ZONE 'Africa/Algiers'`;
 
-/** `detail`: which way it is wrong, with the numbers (never how to correct it: D50), only read with `full` */
-type Row = { month: string | null; label: string; gap: number; detail?: string };
+/** `label`: short, for the night's line. `name`: the report's own (nothing cut off, no guess); absent: the label.
+ *  `detail`: which way it is wrong, with the numbers (never how to correct it: D50), only read with `full` */
+type Row = { month: string | null; label: string; gap: number; name?: string; detail?: string };
 
 /** Rows of one check → one finding per month (`full`: every row kept). */
 function byMonthOf(full: boolean, check: ReconcileCheck, rows: Row[]): ReconcileFinding[] {
@@ -72,7 +73,7 @@ function byMonthOf(full: boolean, check: ReconcileCheck, rows: Row[]): Reconcile
     f.n++;
     f.gap += Math.abs(r.gap);
     if (f.refs.length < REFS) f.refs.push(r.label);
-    if (full) (f.items ??= []).push({ label: r.label, gap: r.gap, detail: r.detail ?? '' });
+    if (full) (f.items ??= []).push({ label: r.name ?? r.label, gap: r.gap, detail: r.detail ?? '' });
   }
   return [...out.values()];
 }
@@ -124,7 +125,7 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
         ORDER BY abs(d.qty - d.mqty) + abs(d.broken - d.mbroken) DESC, d.variant_id, d.warehouse_id`,
     );
     // the ones named (the biggest): the orders that left with this product and no movement of it, a likely cause
-    for (const r of (full ? stock : stock.slice(0, REFS)) as any[])
+    for (const r of stock.slice(0, REFS) as any[])
       r.orders = (
         await tx.query(
           `SELECT DISTINCT o.ref, o.shipped_at, o.id FROM order_items i JOIN orders o ON o.id = i.order_id
@@ -136,18 +137,20 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
         )
       ).map((o: any) => o.ref).join(', ');
     const what = (r: any) => `${r.name ?? `variante n° ${num(r.variant_id)}`}${r.title ? ` ${r.title}` : ''} (${r.depot ?? '?'})`;
+    const stockGap = (r: any) => [
+      num(r.qty) !== num(r.mqty) ? `stock ${num(r.qty)}, mouvements ${num(r.mqty)}` : '',
+      num(r.broken) !== num(r.mbroken) ? `cassé ${num(r.broken)}, mouvements ${num(r.mbroken)}` : '',
+    ].filter(Boolean).join(' ; ');
     findings.push(
       ...byMonth('stock', stock.map((r: any) => ({
         month: null,
+        name: `${what(r)} : ${stockGap(r)}`, // no order beside it: they may not be the cause, and only three are read
         gap: Math.abs(num(r.qty) - num(r.mqty)) + Math.abs(num(r.broken) - num(r.mbroken)),
         detail: [
           num(r.qty) !== num(r.mqty) ? `stock moins mouvements : ${signed(num(r.qty) - num(r.mqty))} à vendre` : '',
           num(r.broken) !== num(r.mbroken) ? `stock moins mouvements : ${signed(num(r.broken) - num(r.mbroken))} cassé` : '',
         ].filter(Boolean).join(' ; '),
-        label: `${what(r)} : ${[
-          num(r.qty) !== num(r.mqty) ? `stock ${num(r.qty)}, mouvements ${num(r.mqty)}` : '',
-          num(r.broken) !== num(r.mbroken) ? `cassé ${num(r.broken)}, mouvements ${num(r.mbroken)}` : '',
-        ].filter(Boolean).join(' ; ')}${r.orders ? ` [${r.orders}]` : ''}`,
+        label: `${what(r)} : ${stockGap(r)}${r.orders ? ` [${r.orders}]` : ''}`,
       }))),
     );
 
@@ -249,7 +252,8 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
     const caisse = async (key: string) => (await import('./cash')).caisseLabelOf(tx, key);
     const versements = await tx.query(
       `SELECT h.id, h.received_into, h.collected, h.fees, h.net, COALESCE(s.total, 0) AS total, ${monthOf('h.created_at')} AS month,
-              (SELECT string_agg(x.ref, ', ' ORDER BY x.id) FROM (SELECT o.id, o.ref FROM orders o WHERE o.id = ANY(h.orders) ORDER BY o.id LIMIT 3) x) AS refs, cardinality(h.orders) AS n
+              (SELECT string_agg(x.ref, ', ' ORDER BY x.id) FROM (SELECT o.id, o.ref FROM orders o WHERE o.id = ANY(h.orders) ORDER BY o.id LIMIT 3) x) AS refs, cardinality(h.orders) AS n${full ? `,
+              (SELECT string_agg(o.ref, ', ' ORDER BY o.id) FROM orders o WHERE o.id = ANY(h.orders)) AS all_refs` : ''}
          FROM cash_handovers h LEFT JOIN LATERAL (SELECT sum(o.total) AS total FROM orders o WHERE o.id = ANY(h.orders)) s ON true
         WHERE h.cancelled_at IS NULL AND h.created_at >= ${SINCE} AND (h.collected <> COALESCE(s.total, 0) OR h.net <> h.collected - h.fees)
         ORDER BY h.created_at DESC, h.id DESC`,
@@ -260,6 +264,7 @@ export async function reconcileShop(db: Db, o: { now?: number; months?: number; 
       ...byMonth('versement', versements.map((r: any) => ({
         month: r.month,
         label: `n° ${num(r.id)}${r.refs ? ` [${r.refs}${num(r.n) > 3 ? '…' : ''}]` : ''}`,
+        name: `n° ${num(r.id)}${r.all_refs ? ` [${r.all_refs}]` : ''}`,
         detail: `montant ${num(r.collected)}, total de ses ${num(r.n)} commandes ${num(r.total)}, frais ${num(r.fees)}, net ${num(r.net)} (montant − frais = ${num(r.collected) - num(r.fees)}), reçu dans : ${r.into}`,
         gap: Math.abs(num(r.collected) - num(r.total)) + Math.abs(num(r.net) - (num(r.collected) - num(r.fees))),
       }))),

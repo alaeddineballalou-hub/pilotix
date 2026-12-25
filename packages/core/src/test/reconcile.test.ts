@@ -239,6 +239,11 @@ test('the full report: each kind is written, row by row, with its amount and whi
   const at = [prod.vid, prod.wh];
   const h: Record<string, number> = {};
   const o: Record<string, any> = {};
+  const many: number[] = [];
+  for (let k = 0; k < 5; k++) many.push(await parcel('delivered'));
+  const big = await receive(many);
+  await db.query('UPDATE cash_handovers SET fees = 70, net = collected - 50 WHERE id = $1', [big]);
+  const bigOrders = await Promise.all(many.map(order));
   for (const k of ['once', 'two', 'gone', 'mark', 'plus', 'minus', 'nowhere']) {
     const id = await parcel('delivered');
     o[k] = await order(id);
@@ -287,6 +292,21 @@ test('the full report: each kind is written, row by row, with its amount and whi
   assert.equal(detail('notDelivered', o.gone.ref), `encaissée, versement n° ${h.gone}`);
   assert.equal(detail('notDelivered', o.mark.ref), 'encaissée, aucun versement');
   assert.equal(detail('nowhere', o.nowhere.ref), 'encaissée, aucun versement');
+  // a versement names every one of its orders, and each number is the right one
+  const bigTotal = bigOrders.reduce((n, x) => n + num(x.total), 0);
+  const v = r.findings.filter((f) => f.check === 'versement').flatMap((f) => f.items!).find((i) => i.label.startsWith(`n° ${big} `))!;
+  assert.deepEqual(v, { label: `n° ${big} [${bigOrders.map((x) => x.ref).join(', ')}]`, gap: 20, detail: `montant ${bigTotal}, total de ses 5 commandes ${bigTotal}, frais 70, net ${bigTotal - 50} (montant − frais = ${bigTotal - 70}), reçu dans : Caisse principale` });
+  // the stock: its two numbers and their difference, exactly, with no order beside it (o.less left without a movement)
+  const [st] = await db.query('SELECT s.qty, s.broken, (SELECT sum(delta) FROM stock_movements m WHERE m.variant_id = s.variant_id AND m.warehouse_id = s.warehouse_id) AS mq, (SELECT sum(broken_delta) FROM stock_movements m WHERE m.variant_id = s.variant_id AND m.warehouse_id = s.warehouse_id) AS mb FROM stock s WHERE variant_id = $1 AND warehouse_id = $2', at) as any[];
+  const sg = (n: number) => (n > 0 ? `+${n}` : `−${-n}`);
+  const row = r.findings.find((f) => f.check === 'stock')!.items![0];
+  assert.ok(row.label.endsWith(`) : stock ${num(st.qty)}, mouvements ${num(st.mq)} ; cassé ${num(st.broken)}, mouvements ${num(st.mb)}`), row.label);
+  assert.equal(row.detail, `stock moins mouvements : ${sg(num(st.qty) - num(st.mq))} à vendre ; stock moins mouvements : ${sg(num(st.broken) - num(st.mb))} cassé`);
+  const [lt] = await db.query('SELECT sum(qty) AS q FROM stock_batches WHERE variant_id = $1 AND warehouse_id = $2', at) as any[];
+  const lot = r.findings.find((f) => f.check === 'lots')!.items![0];
+  assert.ok(lot.label.endsWith(`) : lots ${num(lt.q)}, stock ${num(st.qty)}`), lot.label);
+  assert.equal(lot.detail, '');
+
   assert.ok(detail('versement', `n° ${h.plus} `).startsWith(`montant ${total('plus') + 100}, total de ses 1 commandes ${total('plus')}, `));
   assert.ok(detail('versement', `n° ${h.minus} `).startsWith(`montant ${total('minus') - 100}, total de ses 1 commandes ${total('minus')}, `));
   assert.match(detail('transfer', 'n° '), /^Caisse principale −1234 ; Banque \+1234 \(annulé\)$/);
@@ -314,8 +334,8 @@ test('the full report: each kind is written, row by row, with its amount and whi
   // (put back: nothing left for the next tests)
   await db.query(`DELETE FROM stock_batches WHERE lot = 'TROP'`);
   await db.query(`UPDATE cash_moves SET cancelled_at = now() WHERE kind = 'transfer'`);
-  await db.query('UPDATE cash_handovers SET cancelled_at = now() WHERE id = ANY($1)', [Object.values(h)]);
-  await db.query('UPDATE orders SET cashed = false, handover_id = NULL, shipped_at = NULL, returned_at = NULL, follow_status = NULL WHERE id = ANY($1)', [Object.values(o).map((x) => num(x.id))]);
+  await db.query('UPDATE cash_handovers SET cancelled_at = now() WHERE id = ANY($1)', [[...Object.values(h), big]]);
+  await db.query('UPDATE orders SET cashed = false, handover_id = NULL, shipped_at = NULL, returned_at = NULL, follow_status = NULL WHERE id = ANY($1)', [[...Object.values(o), ...bigOrders].map((x) => num(x.id))]);
   assert.deepEqual(await all(), []);
 });
 
