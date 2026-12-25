@@ -75,6 +75,27 @@ test('a screen that miscounts is found, with its number and the orders’', asyn
   assert.deepEqual(money.map((x) => [x.what, x.unit, x.shown - x.exact, x.gap]), [['Accueil › Maintenant · argent dehors', 'da', 500, 500]]);
   assert.deepEqual(await names(spoiled((s) => /AS un_n/.test(s), (rows) => rows.map((r, i) => (i ? r : { ...r, un: num(r.un) + 700 })))), ['Dashboard › Livreurs · argent à verser']);
 
+  // the line says where: here the totals are the same on both sides
+  const line = (await checkLateNumbers(spoiled(suivi, (rows) => rows.map((r, i) => (i ? r : { ...r, u: num(r.u) === people[0] ? people[1] : people[0] }))), { now }))[0];
+  assert.equal(line.shown, line.exact);
+  assert.ok(line.at && line.at.shown !== line.at.exact, JSON.stringify(line));
+
+  // somebody missing from a table: an agent, a company, a livreur, the confirmation's team
+  const without = (re: RegExp, keep: (r: any) => boolean) => names(spoiled((s) => re.test(s), (rows) => rows.filter(keep)));
+  const top = async (col: string, more = '') => num((await db.query(`SELECT ${col} AS k FROM orders WHERE ${col} IS NOT NULL AND NOT is_exchange AND follow_status = 'delivered' AND delivered_at > now() - interval '25 days' ${more} GROUP BY 1 ORDER BY count(*) DESC LIMIT 1`))[0].k);
+  const [agent, company, livreur] = [await top('agent_id'), await top('company_id', `AND company_id IN (SELECT id FROM delivery_companies WHERE active AND kind <> 'own')`), await top('livreur_id')];
+  assert.ok((await without(/^WITH ev AS/, (r) => num(r.id) !== agent)).includes('Assistant IA relié › Agents · livrées'));
+  assert.ok((await without(/^SELECT id, name FROM delivery_companies/, (r) => num(r.id) !== company)).includes('Sociétés de livraison · livrées'));
+  assert.ok((await without(/^SELECT id, name FROM profiles WHERE 'livreur'/, (r) => num(r.id) !== livreur)).includes('Livreurs · livrées'));
+  const caller = num((await db.query(`SELECT o.agent_id AS k FROM orders o JOIN profiles p ON p.id = o.agent_id WHERE p.active AND 'confirmation' = ANY(p.roles) AND NOT 'vendeur' = ANY(p.roles) AND o.follow_status = 'delivered' AND o.delivered_at > now() - interval '25 days' AND NOT o.is_exchange GROUP BY 1 ORDER BY count(*) DESC LIMIT 1`))[0].k);
+  assert.ok((await without(/^SELECT id, name FROM profiles$/, (r) => num(r.id) !== caller)).includes('Dashboard › Confirmation · livrées'));
+
+  // each number of « Période », and the parcours of Vue d'ensemble, on its own
+  for (const [key, what] of [['received', 'reçues'], ['received_todo', 'reçues, à appeler'], ['confirmed', 'confirmées'], ['cancelled', 'annulées'], ['shipped', 'expédiées'], ['shipped_road', 'expédiées, en route'], ['delivered', 'livrées'], ['returns', 'retours'], ['cash', 'argent des livrées'], ['cash_products', 'argent des produits']])
+    assert.deepEqual(await names(spoiled((s) => /AS cash_products/.test(s), (rows) => rows.map((r) => ({ ...r, [key]: num(r[key]) + 1 })))), [`Accueil › Période · ${what}`]);
+  for (const [key, what] of [['called', 'appelées'], ['confirmed', 'confirmées'], ['shipped', 'expédiées'], ['delivered', 'livrées']])
+    assert.deepEqual(await names(spoiled((s) => /AS called/.test(s) && /::int AS called/.test(s), (rows) => rows.map((r) => ({ ...r, [key]: num(r[key]) + 1 })))), [`Vue d’ensemble · parcours des reçues, ${what}`]);
+
   // a confirmation not counted
   const conf = await names(spoiled((s) => /^SELECT DISTINCT ON \(e\.order_id, e\.user_id\) e\.order_id AS o, e\.user_id AS u, e\.to_value AS s/.test(s), (rows) => rows.filter((r) => r !== rows.find((x) => x.s === 'confirmed'))));
   assert.deepEqual(conf, ['Dashboard › Confirmation · traitées', 'Dashboard › Confirmation · confirmées']);
@@ -125,12 +146,12 @@ test('an empty shop, and one whose team is gone, are compared without a false di
 
 test('the Doctor’s line: never red, a shop not read is said, old or missing nights said', () => {
   const at = Date.parse('2026-12-25T08:00:00Z');
-  const rep = { at: at - 3_600_000, shops: 2, failed: ['Autre'], findings: [{ shop: 'Maison Sara', what: 'Dashboard › Suivi · livrées', unit: 'n' as const, shown: 12, exact: 14, gap: 2 }] };
+  const rep = { at: at - 3_600_000, shops: 2, failed: ['Autre'], findings: [{ shop: 'Maison Sara', what: 'Dashboard › Suivi · livrées', unit: 'n' as const, shown: 12, exact: 14, gap: 2 }, { shop: 'Maison Sara', what: 'Vue', unit: 'da' as const, shown: 9, exact: 9, gap: 4, at: { key: '2026-12-20', shown: 5, exact: 7 } }] };
   assert.equal(lateItem(null, at).id, 'lateNumbersWaiting');
   assert.deepEqual(lateItem({ ...rep, failed: [], findings: [] }, at), { id: 'lateNumbers', level: 'ok', area: 'data', params: { shops: 2 } });
   assert.deepEqual(lateItem(rep, at), {
-    id: 'lateNumbers', level: 'warn', area: 'data', params: { count: 2, shops: 2 },
-    list: [{ label: 'Autre · pas pu être comparée cette nuit', n: 0, unit: 'text' }, { label: 'Maison Sara · Dashboard › Suivi · livrées : écran 12, commandes 14', n: 2, unit: 'n' }],
+    id: 'lateNumbers', level: 'warn', area: 'data', params: { count: 3, shops: 2 },
+    list: [{ label: 'Autre · pas pu être comparée cette nuit', n: 0, unit: 'text' }, { label: 'Maison Sara · Dashboard › Suivi · livrées : écran 12, commandes 14', n: 2, unit: 'n' }, { label: 'Maison Sara · Vue : écran 9, commandes 9 (le 20/12 : écran 5, commandes 7)', n: 4, unit: 'da' }],
   });
   assert.deepEqual([lateItem(rep, at + LATE_STALE_MS).id, lateItem(rep, at + LATE_STALE_MS).level], ['lateNumbersOld', 'warn']);
   assert.deepEqual(lateReportFrom(JSON.parse(JSON.stringify(rep))), rep);

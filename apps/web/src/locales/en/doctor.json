@@ -510,9 +510,9 @@
       "info": "The comparison runs once a night, at 3:20."
     },
     "lateNumbers": {
-      "title": "{{count}} screen number(s) different from the orders in {{shops}} shop(s)",
+      "title": "Screens and orders: {{count}} point(s) to look at in {{shops}} shop(s)",
       "why": "Compared last night, over the last 30 days: the team boards and the statistics, with the orders themselves. What does not match (the screen, then the orders):",
-      "fix": "The orders are right, it is the screen that counts wrong. Nothing was changed: give the line to Claude.",
+      "fix": "A different number: the orders are right, it is the screen that counts wrong; give the line to Claude. A shop not compared: its error is in « Latest errors ». Nothing was changed.",
       "short": "Screens and orders compared",
       "okTitle": "Boards and statistics match in the {{shops}} shops"
     },
