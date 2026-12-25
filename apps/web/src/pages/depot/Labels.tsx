@@ -29,8 +29,9 @@ export const stateOf = (o: Order, c: Couriers) => labelState(o, o.companyId ? c.
 export const byOf = (o: Order, c: Couriers) => labelBy(o.companyId ? c.kindOf(o.companyId) : undefined);
 const codeOf = (o: Order) => o.tracking || o.ownTracking || o.ref;
 
-/** One message for every group with no answer: how many parcels, and why. */
-const refusedText = (t: TFunction, refused: GroupsRefused) => refused.map((x) => t('depot.labels.groupFail', { n: x.count, msg: x.error })).join(' · ');
+/** One message for every group with no answer: how many parcels, and why. Nothing answered at all: the reason alone. */
+const refusedText = (t: TFunction, refused: GroupsRefused, answered: number) =>
+  refused.map((x) => (answered ? t('depot.labels.groupFail', { n: x.count, msg: x.error }) : x.error)).join(' · ');
 
 /** Sends parcels to their company: each gets the company's own tracking number (the label can be printed then). */
 export function useSendToCompany() {
@@ -49,8 +50,8 @@ export function useSendToCompany() {
       const bad = answers.flatMap((r) => r.results.filter((x) => !x.ok));
       if (sent) toast(t('depot.labels.sent', { count: sent }), 'ok');
       if (bad.length) toast(`${t('depot.labels.notSent', { count: bad.length })} : ${bad.map((x) => `${x.ref} ${x.error ?? ''}`).join(' · ')}`, 'bad', 8000);
-      // nothing answered: the reason alone; else how many parcels had no answer (perhaps sent: the list says it)
-      if (refused.length) toast(answers.length ? refusedText(t, refused) : refused.map((x) => x.error).join(' · '), 'bad', 8000);
+      // (no answer is not « not sent »: the list says it)
+      if (refused.length) toast(refusedText(t, refused, answers.length), 'bad', 8000);
     } finally {
       running.current = false;
       setBusy(false);
@@ -95,11 +96,11 @@ export function useLabelPrinter() {
       let missed = 0;
       if (companies.length) {
         const byId = new Map(companies.map((o) => [o.id, o]));
-        // company by company, so each company's files hold as many of its parcels as they can
+        // up to the server's limit: one request; over it, groups of one full ZR file, company after company
         const inOrder = [...companies].sort((a, b) => (a.companyId ?? 0) - (b.companyId ?? 0) || a.id - b.id);
-        const { answers, refused } = await askInGroups(inOrder.map((o) => o.id), LABELS_GROUP, (group) => rpc('delivery.labels', { ids: group }));
+        const { answers, refused } = await askInGroups(inOrder.map((o) => o.id), inOrder.length <= REQUEST_LIMITS.labels ? REQUEST_LIMITS.labels : LABELS_GROUP, (group) => rpc('delivery.labels', { ids: group }));
         // a refused group: said with its number of parcels; the others' labels, and Pilotix's own, still print
-        if (refused.length) toast(refusedText(t, refused), 'bad', 9000);
+        if (refused.length) toast(refusedText(t, refused, answers.length), 'bad', 9000);
         for (const r of answers.flat()) {
           const os = r.ids.map((x) => byId.get(x)).filter((o): o is Order => !!o);
           if (!os.length) continue;

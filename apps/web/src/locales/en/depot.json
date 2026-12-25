@@ -205,7 +205,7 @@
     "tapAgain": "Tap again to confirm"
   },
   "labels": {
-    "groupFail": "{{n}} parcels without an answer: {{msg}}",
+    "groupFail": "Parcels without an answer ({{n}}): {{msg}}",
     "barCut": "Here: {{n}} of {{total}} parcels. The next ones come once these have left.",
     "printAll": "Print labels ({{n}})",
     "one": "Label",

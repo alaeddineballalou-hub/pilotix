@@ -205,7 +205,7 @@
     "tapAgain": "Touchez encore pour confirmer"
   },
   "labels": {
-    "groupFail": "{{n}} colis sans réponse : {{msg}}",
+    "groupFail": "Colis sans réponse ({{n}}) : {{msg}}",
     "barCut": "Ici : {{n}} colis sur {{total}}. Les suivants viendront quand ceux-ci seront partis.",
     "printAll": "Imprimer les étiquettes ({{n}})",
     "one": "Étiquette",

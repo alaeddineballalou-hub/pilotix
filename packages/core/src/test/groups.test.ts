@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { call, Ctx, Db } from '../index';
+import { FANOUT } from '../modules/fanout';
 import { EMAILS, setup } from './harness';
 
 let db: Db;
@@ -55,6 +56,28 @@ test('the server takes exactly these limits, and the pages ask within them', asy
     const uses = [...page.matchAll(new RegExp(`rpc\\('${name}', ([^)]*)\\)`, 'g'))].map((m) => m[1]);
     assert.deepEqual(uses, ['{ ids: group }'], `${name} is asked in groups`);
   }
+});
+
+const web = (p: string) => readFileSync(join(__dirname, '../../../../apps/web/src', p), 'utf8');
+
+test('the screens say it: groups with no answer, the bar cut, the file cut — in the three languages', () => {
+  const labels = web('pages/depot/Labels.tsx');
+  assert.equal([...labels.matchAll(/if \(refused\.length\) toast\(refusedText\(/g)].length, 2, 'sending and printing');
+  assert.match(labels, /all\.data\.total > rows\.length && .*depot\.labels\.barCut/);
+  assert.match(web('pages/confirmation/index.tsx'), /if \(all\.cut \|\| all\.total > all\.rows\.length\) toast\(t\('confirmation\.exportCut'/);
+  for (const l of ['fr', 'en', 'ar']) {
+    const d = JSON.parse(web(`locales/${l}/depot.json`)).labels;
+    assert.match(d.groupFail, /\{\{n\}\}.*\{\{msg\}\}/);
+    assert.match(d.barCut, /\{\{n\}\}.*\{\{total\}\}/);
+    assert.match(JSON.parse(web(`locales/${l}/confirmation.json`)).exportCut, /\{\{n\}\}/);
+  }
+});
+
+test('« Tous les vendeurs »: one shop cut = the list says it is cut', () => {
+  const part = (id: number, cut: boolean) => ({ seller: { id, name: `S${id}` }, out: { rows: [], total: 0, cut } }) as any;
+  const merged = (...cuts: boolean[]) => (FANOUT['confirmation.list'].merge(cuts.map((c, k) => part(k + 1, c)), { sub: 'nouvelles' }) as any).cut;
+  assert.equal(merged(false, true), true);
+  assert.equal(merged(false, false), false);
 });
 
 test('labels: 600 parcels, all of them answered', async () => {

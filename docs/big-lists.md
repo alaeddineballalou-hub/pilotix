@@ -71,7 +71,8 @@ shops.
 
 The limits are in one place, `packages/shared/src/groups.ts`; the server checks the same numbers. Test: `core/test/groups.test.ts`.
 
-- **Labels**: the page asks the companies' labels 250 parcels at a time (the server takes 300; ZR puts 250 in one file). A
+- **Labels**: the page asks the companies' labels in one request up to 300 parcels (the server's limit), over that
+  250 at a time (ZR puts 250 in one file). A
   refused group is said with its number of parcels; the other labels, and Pilotix's own, still print. Before, over 300
   nothing printed.
 - **Sending** the parcels waiting for their company's number: 500 at a time, one group after the other, each parcel once.
