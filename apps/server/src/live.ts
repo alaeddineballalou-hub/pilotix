@@ -9,7 +9,8 @@ import { CoreService } from './core.service';
 
 /**
  * Live updates: when anything changes in a shop, every logged-in screen of that shop (and only of that shop) gets a
- * small event and refreshes what it shows. With several server instances, add the Socket.IO Redis adapter — see README.
+ * small event and refreshes what it shows. With several copies of the website, each one serves the screens connected to
+ * it; an update made elsewhere (another copy, the worker) comes through Redis (liverelay.ts).
  */
 @WebSocketGateway({ path: '/live', cors: { origin: config.corsOrigins, credentials: true } })
 export class LiveGateway implements OnGatewayConnection, OnModuleInit, OnModuleDestroy {

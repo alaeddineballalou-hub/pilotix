@@ -4,6 +4,7 @@
 //   2. two copies of the website (ports 3064 and 3065) on the same database and a Redis database of their own: each
 //      thing is first asked on copy B (so B keeps it), changed on copy A, then asked again on B within a second — far
 //      below the 10 to 30 s the caches keep
+//   3. S-05a, the same two copies: a change made on A reaches a screen connected to B, once (and one on A, once)
 //   DATABASE_URL=… REDIS_URL=… JWT_SECRET=… MAILS_DIR=… node scripts/cacheclear-test.mjs   (after npm run seed:demo, with
 //   scripts/smtp-sink.cjs running: the control room's login asks for a code by e-mail)
 import { spawn } from 'node:child_process';
@@ -248,6 +249,30 @@ if (!process.env.REDIS_URL || !process.env.DATABASE_URL) {
     const shut = await soon(counts, (x) => x.status === 401);
     check(shut.ok, 'an account switched off on A: refused on B at once', shut.x);
 
+    // S-05a: a change made on one copy reaches the screens connected to the other
+    const { io } = require(createRequire(join(ROOT, 'apps/web/package.json')).resolve('socket.io-client'));
+    const screen = async (api) => {
+      const s = io(api.replace(/\/api$/, ''), { path: '/live', auth: { token: admin }, transports: ['websocket'], reconnection: false });
+      const got = [];
+      s.on('event', (e) => got.push(e));
+      undo.push(async () => s.close());
+      for (let i = 0; i < 50 && !s.connected; i++) await sleep(100);
+      if (!s.connected) throw new Error('a screen did not connect');
+      return got;
+    };
+    const onA = await screen(A);
+    const onB = await screen(B);
+    await sleep(500); // each has joined its shop
+    const order = (await must(A, '/rpc/orders.list', admin, {})).rows[0];
+    for (const [who, api] of [['A', A], ['B', B]]) {
+      onA.length = onB.length = 0;
+      await must(api, '/rpc/orders.note', admin, { id: order.id, note: `Copie ${who}` });
+      const mine = (l) => l.filter((e) => e.type === 'orderNote' && e.id === order.id).length;
+      for (let i = 0; i < 40 && !(mine(onA) && mine(onB)); i++) await sleep(50);
+      await sleep(300); // (a second one would have come)
+      check(mine(onA) === 1 && mine(onB) === 1, `a note written on ${who}: told once to the screen on A and once to the one on B`, [onA, onB]);
+    }
+
     // the control room: a setting every shop sees, a shop's limit, someone of the team
     const run = Date.now().toString(36);
     const add = async (role) => {
@@ -296,5 +321,5 @@ if (!process.env.REDIS_URL || !process.env.DATABASE_URL) {
   }
 }
 
-console.log(failed ? `\n✗ ${failed} check(s) failed` : '\n✓ S-03b: a change on one copy is seen at once on the others');
+console.log(failed ? `\n✗ ${failed} check(s) failed` : '\n✓ S-03b, S-05a: a change on one copy is seen at once on the others');
 process.exit(failed ? 1 : 0);

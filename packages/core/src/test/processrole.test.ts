@@ -58,10 +58,12 @@ test('processrole: S-11b — the website and the worker as one (live updates, th
   // the relay is in the website's module and in the worker's
   assert.match(main, /@Module\(\{ imports: \[CoreModule, LiveModule, LiveRelayModule, ApiModule, McpModule, JobsModule\], providers: \[LimitsKeeper\] \}\)/);
   const relay = read('apps/server/src/liverelay.ts');
-  // unset = nothing runs; the worker publishes; only the website gives the updates to its screens
+  // unset = nothing runs; every process publishes its own updates, never one it heard (S-05a); only the website gives
+  // the others' updates to its screens
   assert.match(relay, /if \(role === 'all'\) return \(\) => \{\};/);
   assert.match(relay, /if \(role === 'all' \|\| !config\.redisUrl\) return;/);
-  assert.match(relay, /if \(role === 'worker'\) \{\s+const gone = core\.onLive/);
+  assert.match(relay, /const gone = core\.onLive\(\(shopId, e\) => \{\s+if \(!heard\) pub\.publish\(LIVE_CHANNEL, encodeLive\(shopId, e, me\)\)/);
+  assert.match(relay, /if \(!d \|\| d\.from === me\) return;/);
   assert.match(relay, /if \(channel === LIVE_CHANNEL && role === 'web'\)/);
   const doctor = read('apps/server/src/doctor.ts');
   const report = doctor.slice(doctor.indexOf('export async function serverDoctor'));

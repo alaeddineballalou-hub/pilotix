@@ -1,6 +1,7 @@
 // S-11b: the website and the worker (PROCESS_ROLE=web / worker, S-11a) as one for the screens and the Doctor.
 //   1. in-process (built server, no Redis): the Doctor judged from both processes (combinedDoctor), the live relay with a
 //      bus of its own (a worker's update reaches the website's listeners, nothing with PROCESS_ROLE unset, junk dropped)
+//      S-05a: with 2 copies of the website, an update made on one reaches the other's listeners once, never passed on
 //   2. two processes on the same database and Redis (a database of its own in Redis: never the server on port 3000's
 //      queue): a worker and a website on port 3060. The website runs no job and its Doctor shows the worker's job runs
 //      (none « late »); an update published by a worker reaches a screen of the website over Socket.IO; « Résolu » on
@@ -82,6 +83,7 @@ step('the Doctor judged from both processes');
 
 step('the live relay (a bus of its own)');
 {
+  let said = 0;
   class FakeBus {
     constructor(hub) {
       this.hub = hub;
@@ -90,6 +92,10 @@ step('the live relay (a bus of its own)');
       hub.add(this);
     }
     async publish(ch, msg) {
+      if (ch === relay.LIVE_CHANNEL && ++said > 200) {
+        console.log('✗ an update heard is passed on again: it never ends');
+        process.exit(1);
+      }
       for (const b of this.hub) if (b.channels.has(ch)) b.ev.emit('message', ch, msg);
       return 1;
     }
@@ -123,7 +129,7 @@ step('the live relay (a bus of its own)');
   webCore.listen();
   const resolved = { web: [], worker: [] };
   const offW = await relay.wireRelay(workerCore, 'worker', new FakeBus(hub), new FakeBus(hub), (m) => resolved.worker.push(m));
-  await relay.wireRelay(webCore, 'web', new FakeBus(hub), new FakeBus(hub), (m) => resolved.web.push(m));
+  const offWeb = await relay.wireRelay(webCore, 'web', new FakeBus(hub), new FakeBus(hub), (m) => resolved.web.push(m));
   workerCore.emitLive(7, { type: 'orders' });
   workerCore.emitLive(8, { type: 'inbox', privateInbox: true, data: { to: [3], quiet: [] } });
   await sleep(20);
@@ -134,7 +140,7 @@ step('the live relay (a bus of its own)');
   const bus = new FakeBus(hub);
   for (const junk of ['{', JSON.stringify({ shop: 0, e: { type: 'orders' } }), JSON.stringify({ shop: 1.5, e: { type: 'orders' } }), JSON.stringify({ shop: 3, e: { type: 'hack' } }), JSON.stringify({ shop: 3 })]) await bus.publish(relay.LIVE_CHANNEL, junk);
   await sleep(20);
-  check(webCore.got.length === 3 && webCore.got[2][0] === 9, 'the website’s own update stays local (once), junk is dropped', webCore.got);
+  check(webCore.got.length === 3 && webCore.got[2][0] === 9, 'the website’s own update is done once here, junk is dropped', webCore.got);
   await bus.publish(doc.DOCTOR_CMD_CHANNEL, JSON.stringify({ id: 'jobs', from: 'web' }));
   await sleep(20);
   check(resolved.worker.length === 1 && resolved.web.length === 1, '« Résolu » is heard by both processes (each one leaves its own aside)', resolved);
@@ -142,6 +148,28 @@ step('the live relay (a bus of its own)');
   workerCore.emitLive(7, { type: 'orders' });
   await sleep(20);
   check(webCore.got.length === 3, 'stopped: no more updates sent');
+  // S-05a: two copies of the website
+  const secondCore = fakeCore();
+  secondCore.listen();
+  const offSecond = await relay.wireRelay(secondCore, 'web', new FakeBus(hub), new FakeBus(hub), () => null);
+  const n = webCore.got.length;
+  said = 0;
+  webCore.emitLive(11, { type: 'order', id: 5 });
+  await sleep(20);
+  check(webCore.got.length === n + 1 && secondCore.got.length === 1 && secondCore.got[0][0] === 11 && secondCore.got[0][1].id === 5, 'two copies: an update made on one reaches the screens of both, once each', [webCore.got.slice(n), secondCore.got]);
+  check(said === 1, 'said once, never passed on (no loop)', said);
+  secondCore.emitLive(12, { type: 'orders' });
+  await sleep(20);
+  check(webCore.got.length === n + 2 && secondCore.got.length === 2, 'and the other way', [webCore.got.slice(n), secondCore.got]);
+  const TYPES = ['order', 'orderNote', 'orders', 'presence', 'chat', 'sav', 'stock', 'settings', 'inbox', 'rdv', 'lead'];
+  const lost = TYPES.filter((type) => relay.decodeLive(relay.encodeLive(5, { type }))?.e.type !== type);
+  check(!lost.length, 'every type of update passes (a new lead too)', lost);
+  check(relay.decodeLive(JSON.stringify({ shop: 5, e: { type: 'toString' } })) === null, 'a type that is none of them is dropped');
+  offWeb();
+  offSecond();
+  webCore.emitLive(11, { type: 'orders' });
+  await sleep(20);
+  check(secondCore.got.length === 2, 'stopped: nothing more is said');
   // PROCESS_ROLE unset: nothing is wired
   const allCore = fakeCore();
   const allBus = new FakeBus(hub);

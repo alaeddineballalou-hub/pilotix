@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import IORedis from 'ioredis';
 import type { LiveEvent, ProcessRole } from '@pilotix/core';
@@ -12,6 +13,8 @@ import { DOCTOR_CMD_CHANNEL, resolveFromPeer } from './doctor';
  *  - a job's live update (`CoreService.emitLive` in the worker: a new order from a sheet, a parcel moved by the courier
  *    sync…) goes through Redis to the website, which sends it to the shop's screens over Socket.IO (live.ts), as if it
  *    happened there;
+ *  - S-05a: with 2+ copies of the website, a change made on one copy goes the same way to the screens connected to the
+ *    others. A copy never does its own word twice, and never passes on what it hears (no loop);
  *  - « Résolu » pressed in the Doctor (doctor.ts › dismissDoctor) is done in the other process too.
  *
  * PROCESS_ROLE unset (`all`): nothing here runs, the live updates stay in the process as before.
@@ -25,15 +28,18 @@ export interface Bus {
   on(event: 'message', fn: (channel: string, message: string) => void): unknown;
 }
 
-const LIVE_TYPES = new Set<LiveEvent['type']>(['order', 'orderNote', 'orders', 'presence', 'chat', 'sav', 'stock', 'settings', 'inbox', 'rdv']);
+/** Every type of `LiveEvent`: one missing here does not compile. */
+const EVERY_TYPE: Record<LiveEvent['type'], true> = { order: true, orderNote: true, orders: true, presence: true, chat: true, sav: true, stock: true, settings: true, inbox: true, rdv: true, lead: true };
+const LIVE_TYPES = new Set(Object.keys(EVERY_TYPE));
 
-export function encodeLive(shopId: number, e: LiveEvent): string {
-  return JSON.stringify({ shop: shopId, e });
+/** `from`: the process that says it (its own word comes back to it too, and is left aside). */
+export function encodeLive(shopId: number, e: LiveEvent, from?: string): string {
+  return JSON.stringify({ from, shop: shopId, e });
 }
 
 /** A message read back: a shop (a whole number above 0) and an event of a known type; anything else is dropped. */
-export function decodeLive(raw: string): { shop: number; e: LiveEvent } | null {
-  let m: { shop?: unknown; e?: unknown };
+export function decodeLive(raw: string): { from?: string; shop: number; e: LiveEvent } | null {
+  let m: { from?: unknown; shop?: unknown; e?: unknown };
   try {
     m = JSON.parse(raw);
   } catch {
@@ -43,13 +49,13 @@ export function decodeLive(raw: string): { shop: number; e: LiveEvent } | null {
   const e = m?.e as LiveEvent | undefined;
   if (typeof shop !== 'number' || !Number.isSafeInteger(shop) || shop <= 0) return null;
   if (!e || typeof e !== 'object' || !LIVE_TYPES.has(e.type)) return null;
-  return { shop, e };
+  return { from: typeof m.from === 'string' ? m.from : undefined, shop, e };
 }
 
 /**
- * Wires one process. worker: every live update is published (it has no screens of its own). web: the worker's updates
- * are given to this process's listeners (the Socket.IO gateway). Both: « Résolu » from the other process is done here.
- * Returns what to stop.
+ * Wires one process. Every live update made here is published. web: those of the worker and of the other copies of the
+ * website are given to this process's listeners (the Socket.IO gateway); the worker has no screens and listens to none.
+ * Both: « Résolu » from the other process is done here. Returns what to stop.
  */
 export async function wireRelay(
   core: Pick<CoreService, 'onLive' | 'emitLive'>,
@@ -57,19 +63,24 @@ export async function wireRelay(
   pub: Bus,
   sub: Bus,
   onResolve: (raw: string) => unknown = (raw) => resolveFromPeer(raw, role),
+  me: string = randomUUID(),
 ): Promise<() => void> {
   if (role === 'all') return () => {};
-  let off = () => {};
-  if (role === 'worker') {
-    const gone = core.onLive((shopId, e) => {
-      pub.publish(LIVE_CHANNEL, encodeLive(shopId, e)).catch(() => null);
-    });
-    off = () => void gone();
-  }
+  // an update heard from another process is being given to the listeners here (emitLive calls them at once, never later)
+  let heard = false;
+  const gone = core.onLive((shopId, e) => {
+    if (!heard) pub.publish(LIVE_CHANNEL, encodeLive(shopId, e, me)).catch(() => null);
+  });
   sub.on('message', (channel, message) => {
     if (channel === LIVE_CHANNEL && role === 'web') {
       const d = decodeLive(message);
-      if (d) core.emitLive(d.shop, d.e);
+      if (!d || d.from === me) return;
+      heard = true;
+      try {
+        core.emitLive(d.shop, d.e);
+      } finally {
+        heard = false;
+      }
     } else if (channel === DOCTOR_CMD_CHANNEL) {
       Promise.resolve(onResolve(message)).catch(() => null);
     }
@@ -77,7 +88,7 @@ export async function wireRelay(
   // never awaited: with Redis away at the start the subscription waits for it (ioredis subscribes again at each
   // reconnection) and the process starts anyway (S-11b review: the website must never hang on it)
   Promise.resolve(sub.subscribe(...(role === 'web' ? [LIVE_CHANNEL, DOCTOR_CMD_CHANNEL] : [DOCTOR_CMD_CHANNEL]))).catch(() => null);
-  return off;
+  return () => void gone();
 }
 
 @Injectable()
@@ -98,7 +109,7 @@ export class LiveRelay implements OnModuleInit, OnModuleDestroy {
     this.pub.on('error', (e) => this.log.warn(`redis (publish): ${e.message}`));
     this.sub.on('error', (e) => this.log.warn(`redis (listen): ${e.message}`));
     this.off = await wireRelay(this.core, role, this.pub, this.sub);
-    this.log.log(`PROCESS_ROLE=${role}: ${role === 'web' ? "the worker's live updates reach the screens here" : 'live updates sent to the website'} (Redis)`);
+    this.log.log(`PROCESS_ROLE=${role}: ${role === 'web' ? 'the live updates of the worker and of the other copies reach the screens here' : 'live updates sent to the website'} (Redis)`);
   }
 
   onModuleDestroy() {

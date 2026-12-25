@@ -79,7 +79,8 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   CI, and the live server until S-11e2 is deployed); `web` = the website only (its Doctor still reads the backlog); `worker` = the jobs only, no HTTP
   port (`main.ts › bootstrapWorker`, Doctor key `pilotix:doctor:worker`). Any other word stops the start.
 - The two processes as one (S-11b, `liverelay.ts`, `doctor.ts › doctorView`): the worker publishes every live update on
-  Redis `pilotix:live` and the website gives it to its screens (Socket.IO); each Doctor reads the other's copy (the
+  Redis `pilotix:live` and the website gives it to its screens (Socket.IO); with 2+ copies of the website each one
+  publishes its own too and gives the others' to its screens, once (S-05a); each Doctor reads the other's copy (the
   worker writes its own every 10 s) and judges from both: the jobs, failed runs and courier sync from the worker, the
   errors of both; « Résolu » goes to the other process on `pilotix:doctor:cmd`. Unset = nothing of this runs.
   The worker's copy also carries its last watch (robot, outside and data checks), shown by the website's Doctor; the
