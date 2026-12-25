@@ -36,11 +36,18 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 const SQUEEZE = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest', '.txt']);
-export function openWebBox({ web: WEB, apiHost: API_HOST = '127.0.0.1', apiPort: API_PORT }) {
+export function openWebBox({ web: WEB, apiHost: API_HOST = '127.0.0.1', apiPort: API_PORT, squeezeApi = false }) {
   const box = createServer((req, res) => {
     const url = new URL(req.url, ORIGIN);
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/')) {
       const p = httpRequest({ host: API_HOST, port: API_PORT, path: req.url, method: req.method, headers: { ...req.headers, host: `${API_HOST}:${API_PORT}` } }, (r) => {
+        // squeezeApi: the answers compressed too, as the live web box does (off by default: the older measures ran without)
+        if (squeezeApi && /json/.test(r.headers['content-type'] || '') && !r.headers['content-encoding'] && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+          const { 'content-length': _size, ...headers } = r.headers;
+          res.writeHead(r.statusCode, { ...headers, 'content-encoding': 'gzip' });
+          r.pipe(createGzip()).pipe(res);
+          return;
+        }
         res.writeHead(r.statusCode, r.headers);
         r.pipe(res);
       });
