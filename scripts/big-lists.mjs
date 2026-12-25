@@ -75,12 +75,14 @@ async function get(name, input, size, parts) {
   let first = 0;
   const texts = [];
   for (let page = 1; ; page++) {
-    const r = await post(`/rpc/${name}`, { ...input, page, pageSize: parts ? PART : size }, tok);
+    // a selection in parts: each part sends only its own orders' numbers
+    const cut = parts && input.ids ? { ids: input.ids.slice((page - 1) * PART, page * PART), page: 1 } : { page };
+    const r = await post(`/rpc/${name}`, { ...input, ...cut, pageSize: parts ? PART : size }, tok);
     if (!r.ok) throw new Error(`${name}: ${r.status} ${r.text.slice(0, 200)}`);
     first ||= performance.now() - t0;
     texts.push(r.text);
     ids.push(...r.j.rows.map((o) => o.id));
-    if (!parts || ids.length >= Math.min(size, r.j.total) || !r.j.rows.length) break;
+    if (!parts || ids.length >= (input.ids?.length ?? Math.min(size, r.j.total)) || !r.j.rows.length) break;
   }
   const ms = performance.now() - t0;
   let gz = 0;
@@ -97,7 +99,7 @@ async function measure(label, name, input, size) {
     for (let k = 0; k < SAMPLES + 1; k++) { const r = await get(name, input, size, parts); if (k) got.push(r); }
     const at = parts ? 'parts' : 'one';
     row[at] = { ms: med(got.map((x) => x.ms)), max: Math.max(...got.map((x) => x.ms)), first: med(got.map((x) => x.first)), raw: got[0].raw, gz: got[0].gz, rows: got[0].ids.length };
-    if (parts) row.same = JSON.stringify(ids) === JSON.stringify(got[0].ids);
+    if (parts) row.same = JSON.stringify(ids) === JSON.stringify(got[0].ids) ? 'yes' : JSON.stringify([...ids].sort()) === JSON.stringify([...got[0].ids].sort()) ? 'same rows, another order' : 'NO';
     ids = got[0].ids;
   }
   server.push(row);
@@ -187,7 +189,7 @@ try {
 const ms = (v) => `${Math.round(v)} ms`;
 const kb = (v) => `${Math.round(v / 1024)} KB`;
 if (server.length) console.log(`\n| Request | One request | Size (sent, gzip) | In parts of ${PART}: all of it | first part | Same rows, same order |\n|---|---|---|---|---|---|`);
-for (const r of server) console.log(`| ${r.label} | **${ms(r.one.ms)}** (max ${ms(r.one.max)}) | ${kb(r.one.raw)} (${kb(r.one.gz)}) | ${r.parts ? `${ms(r.parts.ms)} (max ${ms(r.parts.max)})` : '—'} | ${r.parts ? ms(r.parts.first) : '—'} | ${r.parts ? (r.same ? 'yes' : 'NO') : '—'} |`);
+for (const r of server) console.log(`| ${r.label} | **${ms(r.one.ms)}** (max ${ms(r.one.max)}) | ${kb(r.one.raw)} (${kb(r.one.gz)}) | ${r.parts ? `${ms(r.parts.ms)} (max ${ms(r.parts.max)})` : '—'} | ${r.parts ? ms(r.parts.first) : '—'} | ${r.parts ? r.same : '—'} |`);
 if (phone.length) {
   console.log(`\n| Phone | First cards shown | Print button shown | The list | All downloads | Memory kept |\n|---|---|---|---|---|---|`);
   for (const p of phone) console.log(`| ${p.what}, ${p.n} orders, ${p.net} | ${ms(p.cards)} | ${p.bar ? ms(p.bar) : '—'} | ${kb(p.bytes)} | ${kb(p.all)} | ${(p.heap / 2 ** 20).toFixed(1)} MB |`);
