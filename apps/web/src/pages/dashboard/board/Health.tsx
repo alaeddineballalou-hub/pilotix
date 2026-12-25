@@ -1,8 +1,10 @@
 // "Les équipes": one card per team area (Confirmation, Suivi, Dépôt, Livreurs, SAV) with the number it is judged on
 // first (against its target and the period before), the one after, what is late now and who to help first — each card
 // opens that area's board.
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRpc } from '../../../lib/query';
+import { boardAt, Fresh } from '../../../ui/Fresh';
 import { Icon } from '../../../ui/kit';
 import { AreaKey, AREAS, coachOf, fmt, toneOf } from './defs';
 import { Meter, TrendChip } from './parts';
@@ -19,25 +21,32 @@ const HEADLINE: Record<AreaKey, [string, string]> = {
 
 export function TeamHealth({ areas, range, title, className = '' }: { areas: AreaKey[]; range: { from: string; to: string }; title?: string; className?: string }) {
   const { t } = useTranslation();
+  // one « À jour il y a … » for all the cards: the one read the longest ago
+  const [read, setRead] = useState<Partial<Record<AreaKey, number | null>>>({});
+  const onRead = useCallback((a: AreaKey, at: number | null) => setRead((x) => (x[a] === at ? x : { ...x, [a]: at })), []);
+  const ats = areas.flatMap((a) => read[a] ?? []);
   if (!areas.length) return null;
   return (
     <section className={`tb-health ${className}`.trim()} aria-labelledby="tb-health-h">
       <div className="tb-ch">
         <h3 id="tb-health-h">{title ?? t('dashboard.tb.health')}</h3>
         <span>{t('dashboard.tb.healthSub')}</span>
+        <Fresh at={ats.length ? Math.min(...ats) : null} className="tb-fresh" />
       </div>
       <div className="tb-hgrid">
         {areas.map((a) => (
-          <HealthCard key={a} area={a} range={range} />
+          <HealthCard key={a} area={a} range={range} onRead={onRead} />
         ))}
       </div>
     </section>
   );
 }
 
-function HealthCard({ area, range }: { area: AreaKey; range: { from: string; to: string } }) {
+function HealthCard({ area, range, onRead }: { area: AreaKey; range: { from: string; to: string }; onRead: (area: AreaKey, at: number | null) => void }) {
   const { t } = useTranslation();
   const q = useRpc('stats.board', { ...range, area }, { refetchInterval: 120_000 });
+  const at = boardAt(q);
+  useEffect(() => onRead(area, at), [area, at, onRead]);
   const def = AREAS[area];
   const [k1, k2] = HEADLINE[area];
   const b = q.data;

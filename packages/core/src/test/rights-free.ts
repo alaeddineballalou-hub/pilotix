@@ -52,7 +52,7 @@ export const FREE_ACTIONS: readonly string[] = [
   // the problems report: one's own errors, « Pas moi » on one's own line, saying what happened (from several pages),
   // the seller's decision (faults.ts checks each)
   'faults.contest', 'faults.decide', 'faults.mine', 'faults.order', 'faults.report',
-  'delivery.labels', 'delivery.livreurs', 'delivery.overweight', 'delivery.routeSheet', 'delivery.stopdesks',
+  'delivery.labels', 'delivery.livreurs', 'delivery.overweight', 'delivery.readAge', 'delivery.routeSheet', 'delivery.stopdesks',
   'delivery.sync', 'delivery.tournee',
   'dellal.conversation', 'dellal.inbox', 'dellal.lahja.add', 'dellal.lahja.list', 'dellal.lahja.remove',
   'dellal.stats', 'dellal.test', 'dellal.voice.read',

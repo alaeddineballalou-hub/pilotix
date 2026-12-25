@@ -5,6 +5,11 @@
     "less": "Moins de colonnes"
   },
   "loading": "Chargement…",
+  "fresh": {
+    "now": "À jour à l’instant",
+    "ago": "À jour il y a {{d}}",
+    "s": "{{n}} s"
+  },
   "error": "Une erreur est survenue",
   "retry": "Réessayer",
   "today": "aujourd'hui",

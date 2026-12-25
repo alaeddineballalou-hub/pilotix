@@ -30,6 +30,16 @@
   "title": "Delivery follow-up",
   "sync": "Update from the couriers",
   "syncDone": "{{checked}} parcels checked with the couriers · {{changed}} status(es) updated",
+  "read": {
+    "now": "Couriers’ statuses read just now",
+    "ago": "Couriers’ statuses read {{d}} ago",
+    "one0": "read just now",
+    "one": "read {{d}} ago",
+    "never": "not read yet",
+    "live": "also tells Pilotix at each change",
+    "label": "Last reading",
+    "help": "Pilotix reads the couriers’ statuses every 5 minutes, or every 30 minutes for those that tell Pilotix at each change (their open alerts: every 5 minutes)."
+  },
   "syncFail": "Update failed: {{msg}}",
   "syncProblems": "{{count}} problem(s) with the couriers: {{list}}",
   "kpiSub": {

@@ -15,6 +15,10 @@ html:root[data-theme="dark"] { --tb-or-ink: #F5B04A; }
 .tb-ht { flex: 1 1 260px; min-width: 0; }
 .tb-ht h2 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.2; }
 .tb-cap { margin: 2px 0 0; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+/* « À jour il y a 12 s » (ui/Fresh.tsx) */
+.tb-fresh { font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tb-cht { flex: 1; min-width: 0; }
+.tb-cht .tb-fresh { display: block; margin-top: 2px; }
 .tb-teams { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
 .tb-teams::-webkit-scrollbar { display: none; }
 .tb-teams button { flex: none; height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -330,7 +334,7 @@ i.lt { width: 14px; height: 0; border-top: 2px dashed var(--muted); }
   .tb-set > summary small { display: none; }
   .tb-set > summary b { flex: 1; }
   .tb-health { padding: 14px 12px; }
-  .tb-health > .tb-ch > span { display: none; }
+  .tb-health > .tb-ch > span:not(.tb-fresh) { display: none; }
   .tb-hch .bji { display: none; }
   .tb-hgrid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   /* a phone: the area and its number on one line, the meter, then the rest */

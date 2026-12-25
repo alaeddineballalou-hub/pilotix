@@ -18,7 +18,7 @@ it differs from the code._
 
 Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot, L = livreur, M = marketer, SAV = sav, CM = cm. ✓ = a person with only that role passes the role check.
 
-1005 actions: 117 for every logged-in person, 296 for the administrator only, 592 for some roles; 471 ask a right.
+1006 actions: 117 for every logged-in person, 296 for the administrator only, 593 for some roles; 471 ask a right.
 
 ## Actions
 
@@ -421,6 +421,7 @@ Columns: V = vendeur, AM = agent_manager, C = confirmation, S = suivi, D = depot
 | `delivery.livreurs` | ✓ |  |  | ✓ | ✓ |  |  |  |  | — |
 | `delivery.overweight` | ✓ | ✓ |  | ✓ |  |  |  |  |  | — |
 | `delivery.preview` |  |  |  |  |  |  |  |  |  | — |
+| `delivery.readAge` | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | — |
 | `delivery.removeCompany` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.removeStopdesk` |  |  |  |  |  |  |  |  |  | — |
 | `delivery.routeSheet` | ✓ |  |  | ✓ | ✓ | ✓ |  |  |  | — |

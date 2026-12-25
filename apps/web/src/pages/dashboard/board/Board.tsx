@@ -9,6 +9,7 @@ import { useRpc } from '../../../lib/query';
 import { useSession } from '../../../lib/session';
 import { useIsPhone } from '../../../lib/useMedia';
 import { ErrorBox, Help, Icon, Loading } from '../../../ui/kit';
+import { boardAt, Fresh } from '../../../ui/Fresh';
 import { Sheet } from '../../../ui/Sheet';
 import { AnyPeriod, inputsOf, rangeOf, useStored } from '../util';
 import { AreaDef, AreaKey, AREAS, coachOf, fmt, outOf, teamRef, toneOf, Vals } from './defs';
@@ -45,11 +46,14 @@ export function Board({ area, extra, range, compact }: { area: AreaKey; extra?: 
     <div className={`tb tb-${area}${compact ? ' compact' : ''}`}>
       {compact ? (
         <header className="tb-chead">
+          <div className="tb-cht">
           <h2>
             <Icon name="users" />
             <span className="tb-chn">{t('dashboard.tb.myTeam')}</span>
             {b && b.teams.length === 1 && b.teams[0].id !== 'me' && <small>· {b.teams[0].id === 'none' ? t('dashboard.tb.noManager') : b.teams[0].name}</small>}
           </h2>
+          <Fresh at={boardAt(q)} className="tb-fresh" />
+          </div>
           <a className="tb-open" href={`#/dashboard/${area}`}>
             {t('dashboard.tb.openBoard')} <Icon name="chevr" />
           </a>
@@ -64,6 +68,7 @@ export function Board({ area, extra, range, compact }: { area: AreaKey; extra?: 
               <span className="tb-capvs"> · {t('dashboard.tb.vs', { range: dayRange(b.prevRange.from, b.prevRange.to) })}</span>
             </p>
           )}
+          <Fresh at={boardAt(q)} className="tb-fresh" />
         </div>
         <PeriodDates inline value={per.period} onChange={per.setPeriod} custom={per.custom} onCustom={per.setCustom} />
         {showTeams && b && (

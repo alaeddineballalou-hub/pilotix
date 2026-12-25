@@ -492,6 +492,9 @@ export async function board(ctx: Ctx, i: z.infer<typeof BoardInput>) {
 
   return {
     area: i.area,
+    /** when these numbers were read, and how long the server may give them again (boardCache): « À jour il y a … » */
+    readAt: new Date(now).toISOString(),
+    keptMs: boardCache.ttlMs,
     range: R,
     prevRange: P,
     teams: teams.map(({ id, name, managerName, agentIds }) => ({ id, name, managerName, size: agentIds.length })),

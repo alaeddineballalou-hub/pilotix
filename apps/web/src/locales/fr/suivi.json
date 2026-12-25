@@ -30,6 +30,16 @@
   "title": "Suivi des livraisons",
   "sync": "Mettre à jour depuis les sociétés",
   "syncDone": "{{checked}} colis vérifiés chez les sociétés · {{changed}} statut(s) mis à jour",
+  "read": {
+    "now": "Statuts des sociétés lus à l’instant",
+    "ago": "Statuts des sociétés lus il y a {{d}}",
+    "one0": "lue à l’instant",
+    "one": "lue il y a {{d}}",
+    "never": "pas encore lue",
+    "live": "prévient aussi Pilotix à chaque changement",
+    "label": "Dernière lecture",
+    "help": "Pilotix lit les statuts chez les sociétés de livraison toutes les 5 minutes, ou toutes les 30 minutes pour celles qui préviennent Pilotix à chaque changement (leurs alertes ouvertes : toutes les 5 minutes)."
+  },
   "syncFail": "Mise à jour impossible : {{msg}}",
   "syncProblems": "{{count}} problème(s) avec les sociétés : {{list}}",
   "kpiSub": {

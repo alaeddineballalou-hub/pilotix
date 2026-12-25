@@ -5,6 +5,11 @@
     "less": "Fewer columns"
   },
   "loading": "Loading…",
+  "fresh": {
+    "now": "Updated just now",
+    "ago": "Updated {{d}} ago",
+    "s": "{{n}} s"
+  },
   "error": "Something went wrong",
   "retry": "Retry",
   "today": "today",

@@ -32,6 +32,7 @@ import { store } from '../../lib/store';
 import { CopyCode } from '../../ui/CopyCode';
 import { useIsPhone } from '../../lib/useMedia';
 import { useViewMode, ViewSwitch } from '../../ui/ViewSwitch';
+import { CourierRead } from './CourierRead';
 import { Reorder } from './Reorder';
 import { AlertClock, AlertTries, CancelSheet, ClaimAnswer, ClockChip, TriesChip, ParcelAction, ParcelCards, ParcelPage, MotifChip, SavedChip, SavedTag, type PClaim, type PSaved } from './PhoneSuivi';
 import { Traiter } from './Traiter';
@@ -902,6 +903,7 @@ export function List({ tab, combined }: { tab: ListTab; combined?: CombinedSuivi
         {!phone && <ViewSwitch mode={mode} onChange={setMode} />}
       </div>
       {!agency && !combined && tab === 'enlivraison' && <p className="muted small sv-help">{t('suivi.help.enlivraisonStore')}</p>}
+      {!agency && !combined && tab === 'enlivraison' && <CourierRead />}
       {combined?.bar}
       <SuiviFilters f={agencyFilters} set={setFilter} combined={!!combined} />
       {tab === 'traites' && <ClairCounters tab="resolus" counts={q.data?.buckets} value={saved} onPick={pickSaved} />}
@@ -1364,6 +1366,7 @@ export function ClairList({ tab, allSellers }: { tab: ClairTab; allSellers?: { c
         {/* no « Alerte suivante » button (the owner, 27 Nov 2026): an alert is opened from its line; one treated still
             opens the next (nextAlert) */}
       </div>
+      {!agency && !allSellers && scope !== 'all' && (tab === 'alertes_new' || tab === 'alertes_encours') && <CourierRead />}
       {/* a phone: the counters first, under the title (seen without scrolling); a computer: as the design, under the filters */}
       {phone && <ClairCounters tab={tab} counts={q.data?.buckets} value={bucket} onPick={setBucket} />}
       <ClairFilters f={f} set={setFilter} phone={phone} all={!!allSellers} />

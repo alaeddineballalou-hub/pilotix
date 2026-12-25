@@ -477,6 +477,15 @@ export async function hookSeen(ctx: Ctx, companyId: number): Promise<HookSeen> {
   return { lastAt: v.lastAt ?? null, day: v.day ?? null, today: v.day === today ? (v.today ?? 0) : 0, badKeyAt: v.badKeyAt ?? null };
 }
 
+// ---------------------------------------------------------------- when each company was last read
+// « Statuts lus il y a … » in Suivi (ledger S-10b, docs/late-numbers.md): written when all the company's parcels on the
+// road were read, never by a webhook or one parcel. A company away, refusing Pilotix's keys or answering for no parcel
+// writes nothing: its last reading gets older, and the screen says it.
+const readKey = (companyId: number) => `courierRead:${companyId}`;
+const LAST_SYNC_KEY = 'courier_last_sync';
+const saveMark = (db: Db, key: string, value: unknown) =>
+  db.query(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, JSON.stringify(value)]);
+
 // ---------------------------------------------------------------- status sync
 /** A company's finished parcels it has not paid yet (WATCH_SQL), its last news under WATCH_DAYS old: these ids, or the
  *  next WATCH_BATCH in turn (a cursor per company in the settings, back to the start once all were read). */
@@ -526,7 +535,13 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
   parcels.push(...ended);
   // (a delivered parcel can be both: read once for its weight, and followed for a correction)
   for (const w of watched) if (!endedIds.has(num(w.id))) parcels.push(w);
-  if (!parcels.length) return { company: c.name, checked: 0, changed: 0, fees: 0 };
+  const readAt = new Date(ctx.now()).toISOString();
+  const readAll = !onlyIds && !scenario && !isDemo(ctx);
+  if (!parcels.length) {
+    // nothing on the road: nothing can be late
+    if (readAll) await saveMark(ctx.db, readKey(c.id), readAt);
+    return { company: c.name, checked: 0, changed: 0, fees: 0 };
+  }
   let answers: TrackResult[];
   let items: TrackItem[] = [];
   if (isDemo(ctx)) {
@@ -842,6 +857,7 @@ async function syncCompany(ctx: Ctx, c: CompanyRow, onlyIds?: number[], scenario
       url: '#/depot/prepares',
     }).catch(() => 0);
   }
+  if (readAll && !away && answers.some((a) => !a.error)) await saveMark(ctx.db, readKey(c.id), readAt);
   return { company: c.name, checked: parcels.length, changed, fees: feesChanged, failed: errors.length, errors: errors.slice(0, 20), ...(away ? { away } : {}), ...(swaps.length ? { swaps } : {}) };
 }
 
@@ -1974,6 +1990,9 @@ export const deliveryProcs = {
       }
     }
     if (out.some((x) => x.changed)) ctx.emit({ type: 'orders' });
+    // Réglages › « Dernière mise à jour »: every company asked, at least one answered
+    if (!i.companyId && out.some((x) => !x.error))
+      await saveMark(ctx.db, LAST_SYNC_KEY, { at: new Date(ctx.now()).toISOString(), checked: out.reduce((s, x) => s + x.checked, 0), changed: out.reduce((s, x) => s + x.changed, 0) });
     // ZR's answers to the modification requests (applied to the orders), and how far it is with the pickup bags
     // each step's failure is returned (shown to the suivi) instead of being dropped
     const steps: { step: string; error: string }[] = [];
@@ -2010,6 +2029,17 @@ export const deliveryProcs = {
       ...(oldNotes ? { oldNotes } : {}),
       ...(reopened?.healed.length || reopened?.refused.length || reopened?.errors.length ? { reopened } : {}),
     };
+  }),
+
+  /** How long ago each company's parcels were all read (seconds, on the server's clock: a phone's may be wrong); null:
+   *  not yet. `live`: it also calls Pilotix at each change (webhook). The demo's companies are simulated: never late. */
+  'delivery.readAge': proc([...ORDER_TEAM], z.object({}), async (ctx) => {
+    const list = (await companies(ctx.db)).filter((c) => c.active && KINDS[c.kind]?.api && (isDemo(ctx) || c.hasKeys));
+    const at = new Map((await ctx.db.query('SELECT key, value FROM settings WHERE key = ANY($1)', [list.map((c) => readKey(c.id))])).map((r: any) => [r.key, Date.parse(String(r.value))]));
+    return list.map((c) => {
+      const t = isDemo(ctx) ? ctx.now() : at.get(readKey(c.id));
+      return { company: c.name, live: !!String((c.settings as any).webhook_id ?? ''), seconds: t === undefined ? null : Math.max(0, Math.round((ctx.now() - t) / 1000)) };
+    });
   }),
 
   /** One parcel read again from its company now (« J’ai fait le swap dans ZR »): its status, and a swap made in the
