@@ -224,8 +224,8 @@
    "words": "CDN: measure Cloudflare and page speed (in 3 steps)"
   },
   "S-10": {
-   "hash": "2e6cd0822f88",
-   "words": "Eventual consistency: show which numbers can be a little late"
+   "hash": "2ecdea289e9a",
+   "words": "Eventual consistency: show which numbers can be a little late (in 3 steps)"
   },
   "S-05": {
    "hash": "23470c710052",
@@ -1050,6 +1050,18 @@
   "S-02e": {
    "hash": "8e3c7112df7a",
    "words": "Very heavy landing page photos get a lighter copy, so they open faster; others unchanged"
+  },
+  "S-10a": {
+   "hash": "07b79f5a7f43",
+   "words": "A list of which numbers can be late, and by how much; money, stock, statuses stay exact"
+  },
+  "S-10b": {
+   "hash": "55cf14560807",
+   "words": "Screens with late numbers say « à jour il y a … »: first Dashboard, Accueil and Suivi"
+  },
+  "S-10c": {
+   "hash": "7c890c506037",
+   "words": "A night check, read only: do the late numbers match the real ones? Result in the Doctor"
   }
  },
  "decisions": {
