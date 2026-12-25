@@ -54,8 +54,8 @@ export const LATE_NUMBERS: readonly LateNumber[] = [
     what: 'Meta Ads: spend, views, clicks, and every cost or profit counted from them',
     where: 'Marketing › Publicité',
     seconds: DAY,
-    note: 'read every night for the last 3 days; every 15 minutes where Pilote auto runs; at once with « Actualiser ». The orders beside them are exact',
-    source: [{ job: 'meta-sync', every: DAY }, { job: 'ads-pilot', every: 15 * MIN }],
+    note: 'read every night for the last 3 days; where Pilote auto runs (every 15 minutes), again once the last reading is 30 minutes old; at once with « Actualiser ». The orders beside them are exact',
+    source: [{ job: 'meta-sync', every: DAY }, { job: 'ads-pilot', every: 15 * MIN }, { code: ['packages/core/src/modules/ads.ts', 'SYNC_EVERY_MS = 30 * 60_000'] }],
     shown: ['apps/web/src/pages/ads/index.tsx', "t('ads.stamp'"],
   },
   {
@@ -121,10 +121,10 @@ export const LATE_NUMBERS: readonly LateNumber[] = [
     shown: null,
   },
   {
-    what: 'The chats and comments that Meta did not send by itself, and the comments deleted on Instagram (so the numbers waiting)',
+    what: 'The chat messages that Meta did not send by itself, and the comments deleted on Instagram (so the numbers waiting)',
     where: 'Dellal, CM AI agent',
     seconds: 3 * MIN,
-    note: 'usually Meta sends each one at once; the deleted comments are asked a few at a time, so later',
+    note: 'usually Meta sends each message at once; the deleted comments are asked a few at a time, so later, and only those of the last 3 days',
     source: [{ job: 'dellal-catchup', every: 3 * MIN }, { job: 'cm-sweep', every: 3 * MIN }],
     shown: null,
   },
