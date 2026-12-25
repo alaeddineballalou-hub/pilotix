@@ -48,7 +48,8 @@ answer may be kept → `no-store`. The routes' own rules are not touched.
 
 ## Not measured yet
 
-- **S-02b**: how much Cloudflare really answers by itself on the live site. The measure is ready (below), no number yet.
+- **S-02b**: how much Cloudflare really answers by itself on the live site. The measure is ready (below); its first night, 25 Dec 2026, measured
+  nothing (Cloudflare's robot check, 403): the owner is asked for the number of Cloudflare's own page (decision D52).
 
 ## S-02b1 — the measure (24 Dec 2026)
 

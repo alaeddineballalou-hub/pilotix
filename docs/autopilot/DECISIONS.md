@@ -750,3 +750,17 @@ The next run applies it.
 - Options: A) start now: « P3 done » means every P3 row done except P3-04 and P3-04b (recommended)  B) wait until Node 22 is
   on the PC
 - Answer: A — start now: « P3 done » means every P3 row done except P3-04 and P3-04b. « Start now », 24 Dec 2026 (the owner, in the autopilot’s chat)
+
+### D52 — How much does Cloudflare answer by itself: will you read one number for us?
+- Status: open
+- Holds: S-02b2, S-02b, S-02
+- Why it needs you: Cloudflare stops the robot's nightly check with its « are you a human? » page (25 Dec 2026: nothing
+  measured). The number is on your own Cloudflare page, and only you can open it.
+- In simple words: Cloudflare keeps copies of our pictures and files near the customers, so pages open faster and our
+  server works less. We want to know how much it really keeps. With A, you open Cloudflare, choose the site pilotix.online,
+  then Caching, then Overview, choose the last 7 days, and write here the percentage you see. It takes about two minutes and
+  changes nothing. With B, we stop looking for this number: the site works the same, we just do not know if it could do
+  better.
+- Options: A) read the percentage on Cloudflare › Caching › Overview (last 7 days) and write it here (recommended)
+  B) do without this number: S-02b is closed as « not measured »
+- Answer:
