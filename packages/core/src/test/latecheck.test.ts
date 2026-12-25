@@ -91,7 +91,7 @@ test('a screen that miscounts is found, with its number and the orders’', asyn
   assert.ok((await without(/^SELECT id, name FROM profiles$/, (r) => num(r.id) !== caller)).includes('Dashboard › Confirmation · livrées'));
 
   // each number of « Période », and the parcours of Vue d'ensemble, on its own
-  for (const [key, what] of [['received', 'reçues'], ['received_todo', 'reçues, à appeler'], ['confirmed', 'confirmées'], ['cancelled', 'annulées'], ['shipped', 'expédiées'], ['shipped_road', 'expédiées, en route'], ['delivered', 'livrées'], ['returns', 'retours'], ['cash', 'argent des livrées'], ['cash_products', 'argent des produits']])
+  for (const [key, what] of [['received', 'reçues'], ['received_todo', 'reçues, à appeler'], ['confirmed', 'confirmées'], ['cancelled', 'annulées'], ['shipped', 'expédiées'], ['shipped_road', 'expédiées, en route'], ['delivered', 'livrées'], ['returned', 'colis revenus'], ['returns', 'retours'], ['cash', 'argent des livrées'], ['cash_products', 'argent des produits']])
     assert.deepEqual(await names(spoiled((s) => /AS cash_products/.test(s), (rows) => rows.map((r) => ({ ...r, [key]: num(r[key]) + 1 })))), [`Accueil › Période · ${what}`]);
   for (const [key, what] of [['called', 'appelées'], ['confirmed', 'confirmées'], ['shipped', 'expédiées'], ['delivered', 'livrées']])
     assert.deepEqual(await names(spoiled((s) => /AS called/.test(s) && /::int AS called/.test(s), (rows) => rows.map((r) => ({ ...r, [key]: num(r[key]) + 1 })))), [`Vue d’ensemble · parcours des reçues, ${what}`]);
@@ -101,6 +101,11 @@ test('a screen that miscounts is found, with its number and the orders’', asyn
     assert.deepEqual(await names(spoiled((s) => /AS due_n/.test(s), (rows) => rows.map((r) => ({ ...r, [key]: num(r[key]) + 1 })))), [`Accueil › Maintenant · ${what}`]);
   for (const [key, what] of [['shipped', 'expédiées'], ['returned', 'retournées'], ['delivered', 'livrées'], ['in_hand', 'en route'], ['in_hand_value', 'valeur en route'], ['uncashed', 'argent dehors'], ['uncashed_n', 'colis à encaisser'], ['cashed', 'argent encaissé'], ['cashed_n', 'colis encaissés'], ['to_bring', 'à rapporter'], ['pickup', 'à ramasser'], ['pickup_value', 'valeur à ramasser']])
     assert.deepEqual(await names(spoiled((s) => /AS pickup_value/.test(s), (rows) => rows.map((r) => ({ ...r, [key]: num(r[key]) + (num(r.k) === company || num(r.k) === livreur ? 1 : 0) })))).then((x) => [...new Set(x)].sort()), [`Livreurs · ${what}`, `Sociétés de livraison · ${what}`]);
+
+  for (const [key, what] of [['treated', 'traitées'], ['confirmed', 'confirmées'], ['delivered', 'livrées'], ['returned', 'retournées']])
+    assert.deepEqual(await names(spoiled((s) => /^WITH ev AS/.test(s), (rows) => rows.map((r, i) => (i ? r : { ...r, [key]: num(r[key]) + 5 })))), [`Assistant IA relié › Agents · ${what}`]);
+  for (const [key, what] of [['hand', 'en main'], ['bring', 'à rapporter'], ['un_n', 'colis à encaisser'], ['un', 'argent à verser']])
+    assert.deepEqual(await names(spoiled((s) => /AS un_n/.test(s), (rows) => rows.map((r, i) => (i ? r : { ...r, [key]: num(r[key]) + 5 })))), [`Dashboard › Livreurs · ${what}`]);
 
   // a confirmation not counted
   const conf = await names(spoiled((s) => /^SELECT DISTINCT ON \(e\.order_id, e\.user_id\) e\.order_id AS o, e\.user_id AS u, e\.to_value AS s/.test(s), (rows) => rows.filter((r) => r !== rows.find((x) => x.s === 'confirmed'))));

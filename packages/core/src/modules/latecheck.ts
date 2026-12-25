@@ -7,7 +7,7 @@
 // companies a table must list read from their own tables); shared with the screens: the groups of statuses, the carts' marks
 // (CART_CAME) and the start of the Algiers day. The period: the last `LATE_CHECK_DAYS` whole Algiers days, today left out.
 //
-// Not compared: speeds, on-time rates, reasons, upsell, calls and ignored alerts (rules of their own: no plain count of the
+// Not compared: speeds, on-time rates, reasons, upsell, calls, treated and ignored alerts (rules of their own: no plain count of the
 // orders to put beside them); what is « late » or « old » now (a callback, an alert, a parcel at the depot or with a livreur, an
 // SAV ticket) and the parcels and tickets that nobody has; a livreur's or a company's own share and what is left after it (pay
 // and fee rules); the rates (a division of two numbers compared here); the period before; in Vue d'ensemble the
@@ -229,7 +229,7 @@ export async function checkLateNumbers(db: Db, o: { now?: number } = {}): Promis
     compare('Accueil › Maintenant · colis à encaisser', 'n', one(live.moneyDueCount), all('dueN'));
 
     const period: any = await statsProcs['stats.overview'].run(ctx, range);
-    for (const [name, v, k, unit] of [['reçues', 'received', 'received', 'n'], ['confirmées', 'confirmed', 'confirmed', 'n'], ['expédiées', 'shipped', 'shipped', 'n'], ['livrées', 'delivered', 'delivered', 'n'], ['argent des livrées', 'cashed', 'revenue', 'da'], ['argent des produits', 'cashedProducts', 'products', 'da'], ['reçues, à appeler', 'receivedTodo', 'rTodo', 'n'], ['expédiées, en route', 'shippedOnRoad', 'shippedRoad', 'n']] as const)
+    for (const [name, v, k, unit] of [['reçues', 'received', 'received', 'n'], ['confirmées', 'confirmed', 'confirmed', 'n'], ['expédiées', 'shipped', 'shipped', 'n'], ['livrées', 'delivered', 'delivered', 'n'], ['argent des livrées', 'cashed', 'revenue', 'da'], ['argent des produits', 'cashedProducts', 'products', 'da'], ['colis revenus', 'returned', 'backAt', 'n'], ['reçues, à appeler', 'receivedTodo', 'rTodo', 'n'], ['expédiées, en route', 'shippedOnRoad', 'shippedRoad', 'n']] as const)
       compare(`Accueil › Période · ${name}`, unit, one(period[v]), all(k));
     // these two come from what was done in the period (the history), one time per order. « Retours »: an SAV exchange's
     // parcel coming back counts too, as the screen has it.
