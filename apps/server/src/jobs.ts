@@ -14,7 +14,7 @@ import { MailQueueModule, queueMail } from './mailqueue';
 import { pilotCoachMail, qualityAlertMail, reminderMail } from './mails';
 import { syncTurnstile } from './turnstile';
 import { sendOffsite } from './offsite';
-import { runReconcile } from './reconcile';
+import { runLateCheck, runReconcile } from './reconcile';
 import { runWatch } from './watchers';
 
 /**
@@ -255,8 +255,9 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           return { shops: r.shops, keys: r.keys };
         }
         if (job.name === 'courier-watch') return watchNow(this.core, null);
-        // P2-08: each shop's stock and money compared (read only), told in the Doctor
-        if (job.name === 'reconcile') return runReconcile(this.core);
+        // P2-08: each shop's stock and money compared (read only), told in the Doctor; then its boards and stats with its
+        // orders (S-10c)
+        if (job.name === 'reconcile') return { ...(await runReconcile(this.core)), screens: await runLateCheck(this.core) };
         if (job.name === 'doctor-watch') {
           // the bug detector: the test robot, the outside services, the data checker, the judge, the red alerts
           await runWatch(this.core);

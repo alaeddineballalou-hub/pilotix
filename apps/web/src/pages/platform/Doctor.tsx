@@ -485,6 +485,7 @@ const DEMO_ACTIONS: Record<string, ('solve' | 'ignore')[]> = {
   certs: ['solve', 'ignore'],
   dataIssues: ['solve', 'ignore'],
   reconcile: ['solve', 'ignore'],
+  lateNumbers: ['solve', 'ignore'],
   diskSoon: ['solve', 'ignore'],
 };
 
@@ -708,6 +709,7 @@ function demoReport(hidden: Record<string, 'solve' | 'ignore'> = {}): ServerDoct
     { id: 'wal', level: 'ok', area: 'outside', params: { min: 2, risk: 0 } },
     { id: 'dataIssues', level: 'warn', area: 'data', params: { count: 3, shops: 1 }, list: [{ label: 'Maison Sara · stock négatif', n: 3, unit: 'n' }] },
     { id: 'reconcile', level: 'warn', area: 'data', params: { count: 3, shops: 1 }, list: [{ label: 'Maison Sara · 11/2026 · encaissées mais dans aucun versement (2) : PX1042, PX1038', n: 9_800, unit: 'da' }, { label: 'Maison Sara · stock différent de ses mouvements (1) : Robe Rouge (Dépôt principal) : stock 12, mouvements 10 [PX1017]', n: 2, unit: 'n' }] },
+    { id: 'lateNumbers', level: 'ok', area: 'data', params: { shops: 4 } },
     { id: 'diskSoon', level: 'warn', area: 'trends', params: { days: 6.5, pct: 91.4 } },
   ];
   const sorted = doctorSort(

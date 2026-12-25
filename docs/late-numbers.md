@@ -42,6 +42,7 @@ jobs rest until someone opens it or an order comes in). A page left open also wa
 | Each store’s rows in the database | Control room › Serveur | 30 min |  | not yet | `dbsize.ts` |
 | A Pro marketer’s results | the public page of the Pro marketers | 6 h | and the page itself is kept 1 minute | not yet | `pro.ts`, `api.ts` |
 | The stock and the money compared with their movements (the differences found) | Control room › Doctor | 1 day | it only looks: the stock and the money themselves are exact | not yet | job `reconcile` (1 day) |
+| The team boards and the stats compared with the orders (the differences found) | Control room › Doctor | 1 day | over the last 30 whole days, by the same job, right after the stock and the money; read only | not yet | job `reconcile` (1 day) |
 | The Doctor’s own checks (outside services, orders with a wrong total…) | Control room › Doctor | 30 min | the job runs every 10 minutes, the check of the orders one time in three | not yet | `watchers.ts`, job `doctor-watch` (10 min) |
 
 ## Changes that take a few seconds to be seen

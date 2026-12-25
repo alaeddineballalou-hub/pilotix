@@ -13,7 +13,7 @@ import { billDoctorItem, browserSampleOk, dbWeek, DoctorAction, DoctorBreaker, D
 import IORedis from 'ioredis';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import { maskPersonal, onBreaker, readBill, reconcileItem, type BreakerEvent, type ProcessRole } from '@pilotix/core';
+import { maskPersonal, onBreaker, lateItem, readBill, reconcileItem, type BreakerEvent, type ProcessRole } from '@pilotix/core';
 import { config } from './config';
 import type { CoreService } from './core.service';
 import { turnstileStatus } from './turnstile';
@@ -26,7 +26,7 @@ import { shieldGate, shieldItem } from './shields';
 import { readTrapRows, trapItem } from './trap';
 import { examItem } from './securityexam';
 import { keyChangeItem, keyChangeState } from './keychange';
-import { readReconcile } from './reconcile';
+import { readLateCheck, readReconcile } from './reconcile';
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -1315,6 +1315,8 @@ export const DISMISSABLE: Record<string, DoctorAction[]> = {
   dataIssues: ['solve', 'ignore'],
   // P2-08: the night's comparison of the stock and the money
   reconcile: ['solve', 'ignore'],
+  // S-10c: the night's comparison of the boards and the stats with the orders
+  lateNumbers: ['solve', 'ignore'],
   diskSoon: ['solve', 'ignore'],
   memoryLeak: ['solve', 'ignore'],
   errorsAfterUpdate: ['solve', 'ignore'],
@@ -1559,6 +1561,9 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   // P2-08: the stock and the money compared last night (reconcile.ts); an unreadable database is said elsewhere
   const night = await readReconcile(core).catch(() => undefined);
   if (night !== undefined) items.push(reconcileItem(night, now));
+  // S-10c: the team boards and the stats compared with the orders, the same night
+  const screens = await readLateCheck(core).catch(() => undefined);
+  if (screens !== undefined) items.push(lateItem(screens, now));
 
   // what the owner hid: « Ignorer » for 7 days, « Résolu » while the alert stays the same; what can be hidden says so
   const muted: DoctorMuted[] = [];

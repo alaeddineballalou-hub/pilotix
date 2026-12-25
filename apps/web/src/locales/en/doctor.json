@@ -509,6 +509,26 @@
       "short": "Stock and money compared",
       "info": "The comparison runs once a night, at 3:20."
     },
+    "lateNumbers": {
+      "title": "{{count}} screen number(s) different from the orders in {{shops}} shop(s)",
+      "why": "Compared last night, over the last 30 days: the team boards and the statistics, with the orders themselves. What does not match (the screen, then the orders):",
+      "fix": "The orders are right, it is the screen that counts wrong. Nothing was changed: give the line to Claude.",
+      "short": "Screens and orders compared",
+      "okTitle": "Boards and statistics match in the {{shops}} shops"
+    },
+    "lateNumbersOld": {
+      "title": "Screens and orders not compared for {{hours}} h",
+      "why": "The night comparison did not run. What it said the last time:",
+      "fix": "Look at the task « Stock and money compared » below (it does this one too), then give its error to Claude.",
+      "short": "Screens and orders compared"
+    },
+    "lateNumbersWaiting": {
+      "title": "Screens and orders: first comparison tonight",
+      "why": "The comparison runs once a night, at 3:20.",
+      "fix": "Nothing to do.",
+      "short": "Screens and orders compared",
+      "info": "The comparison runs once a night, at 3:20."
+    },
     "dataIssues": {
       "title": "{{count}} inconsistent record(s) in {{shops}} shop(s)",
       "why": "Traces a bug left in the data (last 30 days):",

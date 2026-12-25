@@ -205,6 +205,14 @@ export const LATE_NUMBERS: readonly LateNumber[] = [
     shown: null,
   },
   {
+    what: 'The team boards and the stats compared with the orders (the differences found)',
+    where: 'Control room › Doctor',
+    seconds: DAY,
+    note: 'over the last 30 whole days, by the same job, right after the stock and the money; read only',
+    source: [{ job: 'reconcile', every: DAY }],
+    shown: null,
+  },
+  {
     what: 'The Doctor’s own checks (outside services, orders with a wrong total…)',
     where: 'Control room › Doctor',
     seconds: 30 * MIN,

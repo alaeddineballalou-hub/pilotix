@@ -509,6 +509,26 @@
       "short": "Stock et argent comparés",
       "info": "La comparaison tourne une fois par nuit, à 3 h 20."
     },
+    "lateNumbers": {
+      "title": "{{count}} chiffre(s) d’écran différent(s) des commandes dans {{shops}} boutique(s)",
+      "why": "Comparés cette nuit, sur les 30 derniers jours : les tableaux des équipes et les statistiques, avec les commandes elles-mêmes. Ce qui ne tombe pas juste (l’écran, puis les commandes) :",
+      "fix": "Les commandes sont justes, c’est l’écran qui compte mal. Rien n’a été changé : donnez la ligne à Claude.",
+      "short": "Écrans et commandes comparés",
+      "okTitle": "Tableaux et statistiques justes dans les {{shops}} boutiques"
+    },
+    "lateNumbersOld": {
+      "title": "Écrans et commandes plus comparés depuis {{hours}} h",
+      "why": "La comparaison de la nuit n’a pas tourné. Ce qu’elle disait la dernière fois :",
+      "fix": "Regardez la tâche « Stock et argent comparés » plus bas (elle fait aussi celle-ci), puis donnez son erreur à Claude.",
+      "short": "Écrans et commandes comparés"
+    },
+    "lateNumbersWaiting": {
+      "title": "Écrans et commandes : première comparaison cette nuit",
+      "why": "La comparaison tourne une fois par nuit, à 3 h 20.",
+      "fix": "Rien à faire.",
+      "short": "Écrans et commandes comparés",
+      "info": "La comparaison tourne une fois par nuit, à 3 h 20."
+    },
     "dataIssues": {
       "title": "{{count}} donnée(s) incohérente(s) dans {{shops}} boutique(s)",
       "why": "Des traces qu’un bug a laissées dans les données (30 derniers jours) :",

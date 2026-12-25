@@ -476,7 +476,7 @@ check((await req('/platform/doctor/watch', {})).status === 401, 'no token: refus
 
 // ---------------------------------------------------------------- « Résolu » / « Ignorer »
 step('control room Doctor: « Résolu » and « Ignorer » on the alerts no page can fix');
-const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'reconcile', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate', 'wal', 'errorsNew', 'trap', 'securityExam', 'securityExamStale', 'bill'];
+const DISMISSABLE = ['restarted', 'errors', 'courierSync', 'jobs', 'jobBacklog', 'jobFails', 'courierDelay', 'dbSlow', 'dbPoolFull', 'silentShops', 'config', 'redisOff', 'robot', 'browser', 'socialLinks', 'certs', 'backup', 'dataIssues', 'reconcile', 'lateNumbers', 'diskSoon', 'memoryLeak', 'errorsAfterUpdate', 'wal', 'errorsNew', 'trap', 'securityExam', 'securityExamStale', 'bill'];
 // the list above is written by hand on purpose (a second look at every new button); it must say the same as the server's
 // own list, so a new alert with buttons fails here at once, not on the day that alert first turns orange (ledger CI-01:
 // « securityExam » was left out and CI went red only when the real nightly exam turned orange, 14 Dec 2026)
@@ -563,9 +563,11 @@ const SERVER_IDS = ['cpu', 'memory', 'disk', 'restarted', 'dbPing', 'dbConnectio
   // DATA_KEY being changed (keychange.ts, R-11b)
   'dataKey', 'dataKeyDone',
   // the stock and the money compared each night (core reconcile.ts, P2-08)
-  'reconcile', 'reconcileOld', 'reconcileWaiting'];
+  'reconcile', 'reconcileOld', 'reconcileWaiting',
+  // the team boards and the stats compared with the orders, the same night (core latecheck.ts, S-10c)
+  'lateNumbers', 'lateNumbersOld', 'lateNumbersWaiting'];
 // the ids the code can give (read from its source): none may be missing from the lists above
-const src = readFileSync(join(ROOT, 'packages/core/src/modules/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/watchers.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/keychange.ts'), 'utf8') + readFileSync(join(ROOT, 'packages/core/src/modules/reconcile.ts'), 'utf8');
+const src = readFileSync(join(ROOT, 'packages/core/src/modules/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/doctor.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/watchers.ts'), 'utf8') + readFileSync(join(ROOT, 'apps/server/src/keychange.ts'), 'utf8') + readFileSync(join(ROOT, 'packages/core/src/modules/reconcile.ts'), 'utf8') + readFileSync(join(ROOT, 'packages/core/src/modules/latecheck.ts'), 'utf8');
 const inCode = new Set([...src.matchAll(/\bid: (?:[^,{}]*\? )?'([a-zA-Z]+)'(?: : '([a-zA-Z]+)')?/g)].flatMap((m) => [m[1], m[2]].filter(Boolean)));
 for (const id of inCode) check(SHOP_IDS.includes(id) || SERVER_IDS.includes(id), `id "${id}" of the code is known to this test`);
 const has = (o, path) => path.split('.').reduce((x, k) => (x && typeof x === 'object' ? x[k] : undefined), o) !== undefined;

@@ -36,6 +36,14 @@ return fees are inside that amount; a shop that is locked (unpaid) or archived; 
 real content written by « Recommander », an SAV exchange or a swap in its history, for its own pieces only (its product's total
 is still compared).
 
+**Amber only, never sent: the boards and the stats compared with the orders each night (S-10c, 25 Dec 2026).** The same job,
+right after, read only (`core/modules/latecheck.ts`): over the last 30 whole Algiers days, what Dashboard, Accueil and Vue
+d’ensemble show (received, confirmed, delivered, returned, money, by member and by day) and their « now » numbers, against
+the same counted straight from the orders. A difference is one line (`lateNumbers`): the screen, its number, the orders’
+number. The orders are right, the screen counts wrong: look at `board.ts` / `stats.ts`. Amber when a night is missed
+(`lateNumbersOld`, 50 h) or a shop could not be read. Not compared: speeds, on-time rates, reasons, upsell, calls, and the
+20 s memory of the boards (it lives in the website’s process; `nocache.test.ts` holds it).
+
 ## Tested on staging (2 Dec 2026)
 
 `scripts/alerts-test.mjs` on local staging (`scripts/staging-local.sh --keep`, demo shop, mails to the test mailbox):
