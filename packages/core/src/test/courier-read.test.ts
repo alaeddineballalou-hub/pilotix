@@ -126,6 +126,7 @@ test('nothing on the road: nothing can be late; a company switched off is not sa
   await db.query(`UPDATE orders SET company_id = NULL WHERE company_id = $1`, [zr]);
   await call('delivery.sync', await at(2000, 'down'), {});
   assert.deepEqual(await seconds(2000), [0]);
+  assert.equal((await lastSync()).at, new Date(T0 + 2000 * 1000).toISOString(), 'Réglages: nobody had anything to ask, still said');
   await db.query('UPDATE delivery_companies SET active = false');
   assert.deepEqual(await age(2000), []);
 });
