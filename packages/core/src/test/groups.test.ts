@@ -1,7 +1,7 @@
 // R-04a: labels, sending and « Exporter » over the limit of one request — groups one after the other, a refused group
 // hides nothing, no parcel is sent twice, and a cut list says it is cut. R-04b: the ticked lists (« Envoyer » in
 // Commandes, « Société… » in Dépôt) the same. R-04c: company, delivery status with its « Annuler », bags the same.
-import { askInGroups, inGroups, LABELS_GROUP, REQUEST_LIMITS } from '@pilotix/shared';
+import { askForBags, askInGroups, inGroups, LABELS_GROUP, REQUEST_LIMITS } from '@pilotix/shared';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -82,10 +82,10 @@ test('the server takes exactly these limits, and the pages ask within them', asy
   assert.match(web('pages/orders/index.tsx'), /REQUEST_LIMITS\.company,\s+\(group\) => rpc\('orders\.assignCompany'/);
   assert.match(web('pages/orders/index.tsx'), /REQUEST_LIMITS\.follow,\s+\(group\) => rpc\('orders\.setFollow'/);
   assert.match(web('lib/undo.ts'), /askInGroups\(ids, REQUEST_LIMITS\.undo, \(group\) => rpc\('orders\.undoMany', \{ ids: group \}\)\)/);
-  // a bag: the next groups name the bags already made, and nothing more is asked after a group with no answer
-  assert.deepEqual(uses('pages/depot/Bags.tsx', 'pickup.createMany'), ['bags.size ? { ids: group, bags: [...bags.keys(']);
-  assert.match(web('pages/depot/Bags.tsx'), /askInGroups\(\s+ids,\s+REQUEST_LIMITS\.bags,/);
-  assert.match(web('pages/depot/Bags.tsx'), /\{ stop: true \}/);
+  // a bag: the page asks through the function tested below, one « Annuler » holds every group, a lost group is said
+  assert.match(web('pages/depot/Bags.tsx'), /await askForBags\(ids, \(i\) => rpc\('pickup\.createMany', i\)\)/);
+  assert.match(web('pages/orders/index.tsx'), /const changed = answers\.flatMap\(\(r\) => r\.changed\)/);
+  assert.match(web('lib/undo.ts'), /answers\.flatMap\(\(r\) => r\.refused\)\[0\]\?\.why \?\? refused\[0\]\?\.error/);
 });
 
 const web = (p: string) => readFileSync(join(__dirname, '../../../../apps/web/src', p), 'utf8');
@@ -99,7 +99,6 @@ test('the ticked lists: a group with no answer is said and stays ticked, the oth
   }
   // (company and delivery status: the same helper; the bags: the groups that answered)
   assert.match(web('pages/orders/index.tsx'), /ok\(answers, done\);\s+clear\(done\);/);
-  assert.match(web('pages/depot/Bags.tsx'), /asked\.push\(\.\.\.group\)/);
   assert.match(web('pages/depot/Bags.tsx'), /done\(asked\)/);
   // the two lists untick only what they are told to
   assert.match(web('pages/orders/OrderTable.tsx'), /const clear = \(ids\?: number\[\]\) => .*!ids\.includes\(id\)/);
@@ -265,34 +264,29 @@ test('bags: over 500 ticked, one bag per company, never one per group', async ()
   };
   const depot = await as(EMAILS.depot, server as any);
   await assert.rejects(call('pickup.createMany', depot, { ids }), 'one request is refused');
-  // as the page asks (Bags.tsx › BagBulk)
-  const press = async (list: number[]) => {
-    const bags = new Set<number>();
-    const r = await askInGroups(list, REQUEST_LIMITS.bags, async (g) => {
-      const x = (await call('pickup.createMany', depot, bags.size ? { ids: g, bags: [...bags] } : { ids: g })) as any;
-      for (const m of x.made) bags.add(m.bag.id);
-      return x;
-    }, { stop: true });
-    return { ...r, bags: [...bags] };
-  };
+  // the page's own function (Bags.tsx › BagBulk)
+  const press = (list: number[]) => askForBags<any>(list, (i) => call('pickup.createMany', depot, i) as Promise<any>);
   const r = await press([...ids, ids[0]]);
   assert.deepEqual(r.refused, []);
-  assert.equal(r.bags.length, 1, 'one bag');
+  assert.equal(r.made.length, 1, 'one bag');
   assert.deepEqual(calls, [['bagCreate', undefined, 500], ['bagAdd', 'bag-r04c', 500], ['bagAdd', 'bag-r04c', 200]]);
-  assert.deepEqual(r.answers.map((x) => [x.made[0].added, x.made[0].failed.length, x.skipped]), [[500, 0, 0], [500, 0, 0], [0, 200, 0]]);
+  assert.deepEqual([r.made[0].added, r.made[0].failed.length, r.skipped, r.answered], [1000, 200, 0, 3]);
+  assert.deepEqual(r.done, ids);
+  const bagId = r.made[0].bag.id;
   const inBag = await db.query('SELECT bag_id, count(*)::int AS n FROM pickup_bag_parcels WHERE order_id = ANY($1) GROUP BY 1', [ids]);
-  assert.deepEqual(inBag.map((x: any) => [Number(x.bag_id), Number(x.n)]), [[r.bags[0], 1000]]);
-  assert.equal(r.answers.at(-1).made[0].bag.parcels, 1000);
+  assert.deepEqual(inBag.map((x: any) => [Number(x.bag_id), Number(x.n)]), [[bagId, 1000]]);
+  assert.equal(r.made[0].bag.parcels, 1000);
   // no answer for the first group: the next ones are not asked, no bag is made
-  await db.query('DELETE FROM pickup_bag_parcels WHERE bag_id = $1', [r.bags[0]]);
+  await db.query('DELETE FROM pickup_bag_parcels WHERE bag_id = $1', [bagId]);
   calls.length = 0;
   down = true;
   const lost = await press(ids);
   assert.deepEqual(lost.refused, [{ count: 1200, error: 'ZR injoignable' }]);
+  assert.deepEqual([lost.made, lost.done, lost.answered], [[], [], 0]);
   assert.equal(calls.length, 1);
   // a bag that is gone is refused, never replaced by a new one
-  await db.query('UPDATE pickup_bags SET deleted_at = now() WHERE id = $1', [r.bags[0]]);
-  await assert.rejects(call('pickup.createMany', depot, { ids: ids.slice(0, 5), bags: r.bags }), /Sac introuvable/);
+  await db.query('UPDATE pickup_bags SET deleted_at = now() WHERE id = $1', [bagId]);
+  await assert.rejects(call('pickup.createMany', depot, { ids: ids.slice(0, 5), bags: [bagId] }), /Sac introuvable/);
   assert.equal(calls.length, 1);
 });
 

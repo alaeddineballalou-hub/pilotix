@@ -59,3 +59,30 @@ export async function askInGroups<T, R>(list: readonly T[], size: number, ask: (
   }
   return { answers, refused: [...refused].map(([error, count]) => ({ count, error })) };
 }
+
+/** Ticked parcels put in bags (`pickup.createMany`), one bag per company for the whole press: each group names the bags
+ *  the groups before made, and after a group with no answer nothing more is asked (its bag is not known, a second one
+ *  would be made). `done`: the parcels of the groups that answered. */
+export async function askForBags<M extends { bag: { id: number }; added: number; failed: unknown[] }>(
+  ids: readonly number[],
+  ask: (i: { ids: number[]; bags?: number[] }) => Promise<{ made: M[]; skipped: number }>,
+): Promise<{ made: M[]; skipped: number; done: number[]; answered: number; refused: GroupsRefused }> {
+  const bags = new Map<number, M>();
+  const done: number[] = [];
+  let skipped = 0;
+  const { answers, refused } = await askInGroups(
+    ids,
+    REQUEST_LIMITS.bags,
+    async (group) => {
+      const r = await ask(bags.size ? { ids: group, bags: [...bags.keys()] } : { ids: group });
+      for (const m of r.made) {
+        const b = bags.get(m.bag.id);
+        bags.set(m.bag.id, b ? { ...m, added: b.added + m.added, failed: [...b.failed, ...m.failed] } : m);
+      }
+      skipped += r.skipped;
+      done.push(...group);
+    },
+    { stop: true },
+  );
+  return { made: [...bags.values()], skipped, done, answered: answers.length, refused };
+}

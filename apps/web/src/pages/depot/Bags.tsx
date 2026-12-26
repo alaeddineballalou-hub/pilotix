@@ -1,6 +1,6 @@
 // « Dispatchées »: the pickup bags (sacs de ramassage) of the companies that take them from Pilotix (ZR Express). The
 // parcels handed over go in a bag made here; its label is printed from here; the company says how many it has processed.
-import { askInGroups, REQUEST_LIMITS } from '@pilotix/shared';
+import { askForBags } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -290,35 +290,21 @@ export function BagBulk({ ids, done }: { ids: number[]; done: (ids: number[]) =>
         const w = label.prepare();
         setBusy(true);
         try {
-          const asked: number[] = [];
-          const bags = new Map<number, Out<'pickup.createMany'>['made'][number]>();
-          const { answers, refused } = await askInGroups(
-            ids,
-            REQUEST_LIMITS.bags,
-            async (group) => {
-              const r = await rpc('pickup.createMany', bags.size ? { ids: group, bags: [...bags.keys()] } : { ids: group });
-              for (const m of r.made) {
-                const b = bags.get(m.bag.id);
-                bags.set(m.bag.id, b ? { bag: m.bag, added: b.added + m.added, failed: [...b.failed, ...m.failed] } : m);
-              }
-              asked.push(...group);
-              return r;
-            },
-            { stop: true },
-          );
-          if (refused.length) toast(refusedText(t, refused, answers.length), 'bad', answers.length ? 9000 : undefined);
+          const { made, skipped, done: asked, answered, refused } = await askForBags(ids, (i) => rpc('pickup.createMany', i));
+          // (said last: only a few messages stay on the screen)
+          const sayRefused = () => refused.length && toast(refusedText(t, refused, answered), 'bad', answered ? 9000 : undefined);
           qc.invalidateQueries();
-          const made = [...bags.values()];
           if (!made.length) {
             w?.close();
-            if (answers.length) toast(t('depot.bags.bulkNone'), 'bad', 7000);
+            if (answered) toast(t('depot.bags.bulkNone'), 'bad', 7000);
+            sayRefused();
             return;
           }
           for (const m of made) toast(t('depot.bags.made', { count: m.added, bag: m.bag.tracking ?? '' }), 'ok');
           const failed = made.flatMap((m) => m.failed);
           if (failed.length) toast(`${t('depot.bags.refusedN', { count: failed.length })} : ${failed.map((f) => `${f.ref} ${f.error}`).join(' · ')}`, 'bad', 9000);
-          const skipped = answers.reduce((n, r) => n + r.skipped, 0);
           if (skipped) toast(t('depot.bags.skippedN', { count: skipped }), 'bad', 7000);
+          sayRefused();
           done(asked);
           const first = made[0];
           const names = await rpc('pickup.overview', {});
