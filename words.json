@@ -1094,6 +1094,10 @@
   "R-14": {
    "hash": "19ccfd20ce07",
    "words": "A new lead from a Meta form shows at once on the open Leads screen, no refresh needed"
+  },
+  "R-15": {
+   "hash": "25949398dc4c",
+   "words": "One person gets one reply at a time: no double private message or double Dellal answer"
   }
  },
  "decisions": {
