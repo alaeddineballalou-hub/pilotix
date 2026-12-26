@@ -383,7 +383,7 @@ test('the box’s seal in docker-compose.yml: no network has the server and any 
   assert.deepEqual(nets('spybrowser'), ['spy'], 'the box: its own network only');
   assert.deepEqual(nets('spyreader'), ['spy'], 'the reader: the box’s network only');
   assert.deepEqual(nets('spyguard'), ['spy', 'spyout'], 'the guard: the box’s network and its way out');
-  for (const s of ['server', 'postgres', 'redis', 'web']) assert.deepEqual(nets(s), ['default'], `${s}: never a spy network`);
+  for (const s of ['server', 'server2', 'worker', 'postgres', 'redis', 'web']) assert.deepEqual(nets(s), ['default'], `${s}: never a spy network`);
   assert.match(block('spy'), /^    internal: true$/m, 'the box’s network has no way out');
   assert.match(block('spy'), /com\.docker\.network\.bridge\.gateway_mode_ipv4: isolated/, 'no address of this machine on it');
   assert.match(block('spy'), /com\.docker\.network\.bridge\.name: pxspy/, 'its bridge has the name deploy/install.sh checks');
