@@ -39,4 +39,16 @@ wrong 'Compilation failed' "$GET Received status code 429 from server: Too Many 
 wrong '   > Could not find org.jdom:jdom2:9.9.9.' > "$T/last"; check 'a library that does not exist: one try, red' 1 1
 wrong "   > $GET Received status code 403 from server: Forbidden" > "$T/last"; check 'forbidden (403): one try, red' 1 1
 wrong "   > $GET Received status code 429 from server: Too Many Requests" > "$T/1"; wrong 'Compilation failed' > "$T/last"; check 'refused, then code that does not compile: stops there' 2 1
+printf '1\nFAILURE: Build completed with 2 failures.\n\n1: Task failed with an exception.\n-----------\n* What went wrong:\nExecution failed for task :app:compileDebugJavaWithJavac.\n> Compilation failed\n\n* Try:\n> x\n\n2: Task failed with an exception.\n-----------\n* What went wrong:\n%s Received status code 429 from server: Too Many Requests\n\n* Try:\n> x\n' "$GET" > "$T/last"; check 'a refusal beside code that does not compile: one try, red' 1 1
+wrong "   > Could not find org.jdom:jdom2:9.9.9.
+   > $GET Received status code 429 from server: Too Many Requests" > "$T/last"; check 'a refusal beside a library that does not exist: one try, red' 1 1
+for no in 'repo.maven.apache.org: Name or service not known' 'repo.maven.apache.org: Temporary failure in name resolution' 'java.net.UnknownHostException: repo.maven.apache.org' 'Premature end of Content-Length delimited message body'; do
+  wrong "   > $no" > "$T/1"; good > "$T/last"; check "no answer ($no), then good" 2 0
+done
+
+# the pauses the workflow gets, and that they are really waited (a made-up sleep writes them down)
+mkdir "$T/bin"; printf '#!/usr/bin/env bash\necho "$1" >> "$T/slept"\n' > "$T/bin/sleep"; chmod +x "$T/bin/sleep"
+echo 0 > "$T/count"; wrong "   > $GET Received status code 429 from server: Too Many Requests" > "$T/last"
+PATH="$T/bin:$PATH" GRADLEW="$T/gradlew" bash scripts/app-build.sh > "$T/out" 2>&1
+if [ "$(paste -sd' ' "$T/slept")" = '60 180 300' ]; then echo 'ok   the pauses: 60, 180, 300 s'; else echo "FAIL the pauses: $(cat "$T/slept")"; bad=1; fi
 exit $bad

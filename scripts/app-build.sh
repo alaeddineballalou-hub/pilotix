@@ -15,13 +15,17 @@ LOG=$(mktemp)
 trap 'rm -f "$LOG"' EXIT
 
 # only the reason Gradle gives for stopping (or the wrapper's, which takes Gradle itself): a download refused then
-# found elsewhere, higher in the log, is not the reason
+# found elsewhere, higher in the log, is not the reason. A real error beside a refusal is a real error: no new try
 refused() {
-  sed -n '/^\* What went wrong:/,/^\* Try:/p; /^Exception in thread "main"/,$p' "$LOG" | grep -qE \
+  local why
+  why=$(sed -n '/^\* What went wrong:/,/^\* Try:/p; /^Exception in thread "main"/,$p' "$LOG")
+  if grep -qE 'Compilation (failed|error)|Could not find ' <<< "$why"; then return 1; fi
+  grep -qE \
     -e 'Received status code (408|429|5[0-9][0-9]) from server' \
     -e 'Server returned HTTP response code: (408|429|5[0-9][0-9]) for URL' \
     -e '(Read|[Cc]onnect(ion)?) timed out|Connection (reset|refused)|Remote host terminated the handshake' \
-    -e 'Temporary failure in name resolution|UnknownHostException|Downloading from .* failed: timeout'
+    -e 'Temporary failure in name resolution|Name or service not known|UnknownHostException' \
+    -e 'Premature end of Content-Length|Downloading from .* failed: timeout' <<< "$why"
 }
 
 for ((n = 0; ; n++)); do
