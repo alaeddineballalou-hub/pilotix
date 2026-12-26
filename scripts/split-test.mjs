@@ -433,7 +433,7 @@ if (process.env.REDIS_URL) {
       const clock = Date.now;
       const told = async () => (await c.t.platform.query("SELECT value FROM platform.settings WHERE key = 'doctor_alerted'"))[0]?.value ?? {};
       const before = await told();
-      const mails = () => readdirSync(process.env.MAILS_DIR).filter((f) => /T.che.*arr.t/i.test(JSON.stringify(readFileSync(join(process.env.MAILS_DIR, f), 'utf8')))).length;
+      const mails = () => readdirSync(process.env.MAILS_DIR).filter((f) => f.endsWith('.json')).filter((f) => /T.che.*arr.t/i.test(JSON.stringify(readFileSync(join(process.env.MAILS_DIR, f), 'utf8')))).length;
       try {
         config.processRole = 'web';
         await r.set(doc.WORKER_DOCTOR_KEY, JSON.stringify({ v: 1, at: clock() }));

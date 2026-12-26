@@ -69,7 +69,7 @@ net
           m.at = new Date().toISOString();
           n++;
           // whole or not there at all: written under another name, then renamed. A test reading the mailbox at that very
-          // moment met an empty file and stopped (ledger CI-02)
+          // moment could meet an empty file and stop (ledger CI-02)
           const file = `${dir}/${String(n).padStart(4, '0')}.json`;
           fs.writeFileSync(`${file}.part`, JSON.stringify(m, null, 2));
           fs.renameSync(`${file}.part`, file);

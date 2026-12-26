@@ -86,7 +86,7 @@ jobs:
           (cd apps/web && VITE_API_URL=https://pilotix.online VITE_BASE=/ VITE_DEMO=0 npx vite build) > web-build.log 2>&1 & W=$!
           (cd mobile && npm ci --ignore-scripts --no-audit --no-fund && npx cap sync android && cd android && ./gradlew assembleDebug --no-daemon) > app-build.log 2>&1 & A=$!
           # the end of a build that failed, in the log and on the run's page (the log needs a login; ledger CI-02)
-          say() { tail -60 "$2"; echo "::error title=$1 did not build::$(tail -25 "$2" | sed 's/%/%25/g' | tr -d '\r' | awk '{printf "%s%%0A", $0}')"; }
+          say() { tail -60 "$2"; echo; echo "::error title=$1 did not build::$(tail -25 "$2" | sed 's/%/%25/g' | tr -d '\r' | awk '{printf "%s%%0A", $0}')"; }
           OK=0
           wait $S || { say 'The server' server-build.log; OK=1; }
           wait $W || { say 'The website' web-build.log; OK=1; }

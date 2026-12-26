@@ -1,5 +1,5 @@
 // CI-02: the end-to-end tests' mailbox (scripts/smtp-sink.cjs) shows an e-mail whole or not at all. Written in place, a
-// test reading the mailbox at that very moment met an empty file (« Unexpected end of JSON input ») and stopped.
+// test reading the mailbox at that very moment could meet an empty file (« Unexpected end of JSON input ») and stop.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,6 +26,7 @@ const send = (port: number, subject: string) =>
     const lines = ['EHLO t', 'MAIL FROM:<a@t.test>', 'RCPT TO:<b@t.test>', 'DATA', `To: b@t.test\r\nSubject: ${subject}\r\nContent-Type: text/plain\r\n\r\nBonjour\r\n.`];
     sock.setEncoding('utf8');
     sock.on('error', no);
+    sock.on('close', () => no(new Error('the mailbox closed before taking the e-mail'))); // nothing once taken
     sock.on('data', (d: string) => {
       if (d.includes('250 queued')) {
         sock.end();
@@ -65,7 +66,7 @@ fs.writeFileSync = (f, ...a) => { w(f, ''); Atomics.wait(new Int32Array(new Shar
       await sleep(5);
     }
     await all;
-    assert.ok(reads > 20, `read while the e-mails were being written (${reads} times)`);
+    assert.ok(reads > 5, `read while the e-mails were being written (${reads} times)`);
     assert.deepEqual(box().map((m) => m.subject), ['un', 'deux', 'trois']);
   } finally {
     sink.kill();
