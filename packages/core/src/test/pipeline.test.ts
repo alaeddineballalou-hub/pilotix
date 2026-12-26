@@ -220,6 +220,37 @@ test('a Meta form’s lead becomes a lead (never an order), its answers read fro
   assert.equal(bad?.status, 'fix');
 });
 
+test('a new lead from a Meta form tells the open screens, once, when it is saved (R-14)', async () => {
+  await db.query(`INSERT INTO lead_forms (form_id, page_id, name, questions) VALUES ('svc-live', '', 'Formation live', '[]') ON CONFLICT DO NOTHING`);
+  const heard: { type: string; id?: number; inTx: boolean }[] = [];
+  let open = 0;
+  const watched: Db = {
+    query: (sql, params) => db.query(sql, params),
+    tx: async (fn) => {
+      open++;
+      try {
+        return await db.tx(fn);
+      } finally {
+        open--;
+      }
+    },
+  };
+  const ctx: Ctx = { ...admin, db: watched, emit: (e) => heard.push({ type: e.type, id: e.id, inTx: open > 0 }) };
+  const send = (id: string, phone: string) =>
+    ingestLead(ctx, { id, formId: 'svc-live', fieldData: [{ name: 'full_name', values: ['Meriem Live'] }, { name: 'phone_number', values: [phone] }] });
+  const p = ph();
+  const r = await send('990101', p);
+  assert.equal(r?.status, 'created');
+  const made = Number((await db.query('SELECT svc_lead_id FROM leads WHERE id = $1', [r!.leadId]))[0].svc_lead_id);
+  assert.deepEqual(heard, [{ type: 'lead', id: made, inTx: false }], 'one update, for this lead, after the transaction');
+  // Meta sends the same lead again, the same person fills the form again, a number nobody can read: no new lead to show
+  heard.length = 0;
+  assert.equal(await send('990101', p), null);
+  assert.equal((await send('990102', p))?.status, 'dup');
+  assert.equal((await send('990103', '12'))?.status, 'fix');
+  assert.deepEqual(heard, []);
+});
+
 test('the Accueil: how many wait at each step, the new ones by the colour they came with', async () => {
   const h = await call('pipeline.home', samira, { days: 7 });
   assert.ok(h.steps.filtre > 0 && h.steps.qualifie >= 0 && h.steps.rdv >= 1 && h.steps.lost >= 1);

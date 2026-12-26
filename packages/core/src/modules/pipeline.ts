@@ -1124,7 +1124,7 @@ export async function leadFromMeta(
   const phone = normalizePhone(String(row.phone ?? ''));
   if (!phone) return { status: 'fix', problem: 'phone' };
   const formAnswers = (Array.isArray(row.answers) ? row.answers : []).map((a: any) => ({ key: String(a?.key ?? ''), label: String(a?.label ?? ''), value: String(a?.value ?? '') }));
-  return ctx.db.tx(async (tx) => {
+  const out = await ctx.db.tx(async (tx) => {
     await lockPhone(tx, ctx, phone);
     const open = await openLeadOf(tx, phone);
     if (open) return { status: 'dup' as const, svcLeadId: open.id };
@@ -1147,5 +1147,8 @@ export async function leadFromMeta(
     );
     return { status: 'created' as const, svcLeadId: made.id };
   });
+  // the open Leads screens read again, once the lead is saved (never from inside the transaction)
+  if (out.status === 'created') ctx.emit({ type: 'lead', id: out.svcLeadId });
+  return out;
 }
 
