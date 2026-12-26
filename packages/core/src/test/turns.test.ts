@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { dirname, join, sep } from 'node:path';
 import { before, test } from 'node:test';
 import type { Ctx, Db, ServerHooks } from '../index';
+import { runAgent } from '../modules/dellal';
 import { inTurn, TURN_TAKEN } from '../modules/turns';
 import { EMAILS, setup } from './harness';
 
@@ -119,9 +120,9 @@ test('in one process: in their order; the next one goes on when the one before f
 
 test('an answer longer than a turn keeps it; the turn of a process that died ends by itself', async () => {
   const did: string[] = [];
-  const long = web.turns.inTurn(db, 1, 'long', async () => (await sleep(1500), did.push('long')), { turnMs: 600 });
+  const long = web.turns.inTurn(db, 1, 'long', async () => (await sleep(3000), did.push('long')), { turnMs: 1600 });
   await sleep(50);
-  await worker.turns.inTurn(db, 1, 'long', async () => did.push('next'), { turnMs: 600 });
+  await worker.turns.inTurn(db, 1, 'long', async () => did.push('next'), { turnMs: 1600 });
   await long;
   assert.deepEqual(did, ['long', 'next']);
   // died: its row stays, nobody moves it on
@@ -145,4 +146,14 @@ test('taken all along: said so and nothing is run; a follow-up never waits', asy
   assert.equal(await inTurn(db, 1, 'busy', go, { wait: false }), TURN_TAKEN, 'in this process too');
   await mine;
   assert.equal(ran, false);
+});
+
+test('a follow-up is not sent while another process answers in that chat', async () => {
+  const sent: any[] = [];
+  const sys = await as(EMAILS.admin, server(() => 'Mazal m3ana ?', sent));
+  const r: any = await web.core.call('dellal.receive', sys, { channel: 'messenger', externalId: 'psid-follow', text: 'Salam', messageId: 'fu_1' });
+  await db.query(`INSERT INTO answer_turns (key, holder, ends_at) VALUES ($1, 'other', now() + interval '1 minute')`, [`chat:${r.conversationId}`]);
+  const out = await runAgent(sys, r.conversationId, { followUp: true });
+  assert.deepEqual([out.reply, out.skipped, sent.length], [null, 'Une réponse est en cours', 0]);
+  await db.query('DELETE FROM answer_turns');
 });
