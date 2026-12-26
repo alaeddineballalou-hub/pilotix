@@ -1098,6 +1098,10 @@
   "R-15": {
    "hash": "25949398dc4c",
    "words": "One person gets one reply at a time: no double private message or double Dellal answer"
+  },
+  "CI-02": {
+   "hash": "0e7f616aeabf",
+   "words": "Pilotix CI went red once on 26 Dec (multi-shop test): find out why, fix it or undo S-01"
   }
  },
  "decisions": {
