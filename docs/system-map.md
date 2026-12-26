@@ -225,6 +225,7 @@ Other timers: login counters are saved every 30 s (`limits.ts`), and `core.servi
   - Shop "schema names" (`public` = shop #1, `shop_<id>`) survive only as identifiers (`tenancy.ts`).
   - Old one-schema-per-shop databases are converted by `TENANTIZE_SQL`, which runs `px_tenantize()`.
   - Platform-wide tables are in the `platform` schema.
+- **Who writes which table**: [table-writers.md](table-writers.md), written from the code; a test fails when it differs.
 - **Database steps**:
   - Shop steps are recorded in `schema_migrations(name, applied_at)`.
   - Platform steps are recorded in `platform.migrations(name, applied_at)` by `migratePlatform()`.
