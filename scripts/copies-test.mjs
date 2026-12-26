@@ -67,11 +67,14 @@ try {
   const wrong = (c, key, n) => {
     for (let i = 0; i < n; i++) c.limits.failedLogin(key);
   };
+  // (Redis channels are one for the whole server: a real server beside this script listens on this one too)
+  const listeners = async () => Number((await r.pubsub('NUMSUB', a.cacheclear.CACHE_CLEAR_CHANNEL))[1]);
+  const others = await listeners();
   for (const c of [a, b]) {
     await c.limits.keepLimits(REDIS);
     c.cacheclear.wireCacheClear(quiet, open(), open());
   }
-  await until(async () => Number((await r.pubsub('NUMSUB', a.cacheclear.CACHE_CLEAR_CHANNEL))[1]) >= 2);
+  check(await until(async () => (await listeners()) >= others + 2), 'both copies listen to each other');
   const mail = 'mail:someone@pilotix.test:203.0.113';
   wrong(b, mail, 5);
   await until(async () => (await r.keys('pilotix:ll:*')).length === 1);
@@ -90,7 +93,7 @@ try {
   const heard = [];
   const spy = open();
   await spy.subscribe(a.cacheclear.CACHE_CLEAR_CHANNEL);
-  spy.on('message', (_c, m) => heard.push(m));
+  spy.on('message', (_c, m) => JSON.parse(m).c?.k === 'login' && heard.push(m));
   a.limits.clearLogin(mail);
   await until(() => heard.length > 0);
   await sleep(100);
