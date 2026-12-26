@@ -102,7 +102,7 @@ try {
 
   step('the next copy that starts goes on from the lines of one that stopped');
   await a.doc.stopKeepingDoctor();
-  check(!(await r.get(leaseKey(1))) && eq(messages(await b.doc.doctorView()), all), 'stopped: its place is free, its lines are still in the report');
+  check(!(await r.get(leaseKey(1)))?.endsWith(':1') && eq(messages(await b.doc.doctorView()), all), 'stopped: it holds no place, its lines are still in the report');
   const c = copy(3, REDIS);
   await c.doc.keepDoctor(REDIS, undefined, undefined, EVERY);
   await c.doc.saveDoctor();
@@ -115,6 +115,7 @@ try {
   await r.flushdb();
   const old1 = copy(6, REDIS);
   old1.state.record('error', 'API', 'before the update');
+  old1.state.breaker({ service: 'api.down.com', kind: 'open', at: Date.now(), until: Date.now() + 120_000 });
   await old1.doc.keepDoctor(REDIS, undefined, undefined, 60_000);
   await old1.doc.saveDoctor();
   await r.pexpire(leaseKey(1), 700); // killed: its lease ends a little later
@@ -132,6 +133,9 @@ try {
   check(second && eq(v1, oneEach) && eq(messages(first1), oneEach) && !(await r.exists(placeKey(2), leaseKey(2))), 'first in the second place, then in the first one with the lines of both, once: an older version finds them all', [second, v1, messages(first1), await r.keys('*')]);
   check(eq(messages(await new1.doc.doctorView()), oneEach) && first1.history30().every((h) => h.count === 1), 'its own report too', messages(await new1.doc.doctorView()));
 
+  const calls = (x) => x.breakerList().map((s) => [s.service, s.state, s.days.reduce((n, d) => n + d.n, 0)]);
+  check(eq(calls(old1.state), [['api.down.com', 'open', 1]]) && eq(calls(new1.state), [['api.down.com', 'closed', 1]]), 'an outside service stopped by the old one is called again by the new one, its stop still counted once', [calls(old1.state), calls(new1.state)]);
+
   step('a copy that lost its place to a new one: nothing counted twice');
   await r.del(leaseKey(1)); // Redis away for it longer than its lease
   const new2 = copy(8, REDIS);
@@ -145,8 +149,15 @@ try {
   const [w1, w2] = [await new1.doc.doctorView(), await new2.doc.doctorView()];
   check(taken && eq(messages(w1), three) && eq(messages(w2), three), 'the new holder has the lines written there, the other one keeps only what came after', [taken, messages(w1), messages(w2)]);
   check(w1.history30().find((h) => h.message === 'before the update')?.count === 2, 'the 30-day counts too', w1.history30());
-  await new1.doc.stopKeepingDoctor();
+  // Redis emptied, and a new copy first: the old one's lines are nowhere else
   await new2.doc.stopKeepingDoctor();
+  await new1.doc.saveDoctor();
+  const kept = messages(new1.state);
+  await r.multi().flushdb().set(leaseKey(1), 'web:new:1', 'PX', 60_000).set(leaseKey(2), 'web:new:1', 'PX', 60_000).exec();
+  await sleep(3 * EVERY);
+  await new1.doc.saveDoctor();
+  check(kept.length > 0 && eq(messages(new1.state), kept) && (await r.exists(placeKey(3))) === 1, 'Redis emptied and its place taken: its lines are kept', [kept, messages(new1.state)]);
+  await new1.doc.stopKeepingDoctor();
   await r.flushdb();
   await b.doc.keepDoctor(REDIS, undefined, undefined, EVERY);
   await b.doc.saveDoctor();
@@ -155,11 +166,16 @@ try {
 
   step('a place lost, or none free');
   const mine = 'web:elsewhere:9';
+  const dead = new c.doc.DoctorState();
+  dead.record('error', 'API', 'left in the next place');
+  await r.set(placeKey(3), JSON.stringify(dead.snapshot()));
   await r.set(leaseKey(2), mine); // another copy took it while Redis was away for this one
   const theirs = await r.get(placeKey(2));
   c.state.record('error', 'API', 'after the loss');
   await c.doc.saveDoctor();
-  check((await r.get(placeKey(2))) === theirs && (await r.get(leaseKey(3)))?.endsWith(':3') && (await json(placeKey(3)))?.seen.some((s) => s.message === 'after the loss'), 'never written over the new holder’s: it takes another place, nothing is lost');
+  const third = await json(placeKey(3));
+  check((await r.get(placeKey(2))) === theirs && (await r.get(leaseKey(3)))?.endsWith(':3') && ['after the loss', 'left in the next place'].every((m) => third?.seen.some((s) => s.message === m)), 'never written over the new holder’s: it takes another place with the lines left there, nothing is lost', third?.seen);
+  check((await a.places.savePlace(r, 2, 'web:me:1', 1000, '{}', 1000)) === false && (await r.get(placeKey(2))) === theirs, 'a place held by another is never written, even when it was lost a moment before');
   for (let n = 1; n <= a.places.DOCTOR_PLACES; n++) await r.set(leaseKey(n), mine);
   const before = await r.mget(...[1, 2, 3].map(placeKey));
   c.state.record('error', 'API', 'no place');
@@ -208,6 +224,29 @@ try {
   await d.doc.dismissDoctor(core, 'browser', 'solve', 'test');
   await sleep(5);
   check(eq(k0, [['just killed', 1]]) && eq(k1, [[], []]) && !messages(await e.doc.doctorView()).length, 'a copy killed a moment ago, which cannot hear: gone from the report too, and for good', [k0, k1, messages(await e.doc.doctorView())]);
+  // the same error again after the click, on a live copy, while the killed one still seems alive
+  await r.set(placeKey(6), JSON.stringify(killed.snapshot()), 'PX', 3_600_000);
+  await r.set(leaseKey(6), 'web:killed:1', 'PX', 2500);
+  await sleep(5);
+  await d.doc.dismissDoctor(core, 'errors', 'solve', 'test');
+  await sleep(5);
+  e.state.record('error', 'API', 'just killed');
+  await e.doc.saveDoctor();
+  const later = [];
+  for (const x of [d, e]) later.push((await x.doc.doctorView()).newErrorsItem().level);
+  check(eq(later, ['bad', 'bad']) && eq(messages(await d.doc.doctorView()), [['just killed', 1]]), 'the same error after the click: it came back, on both', [later, messages(await d.doc.doctorView())]);
+  // once its lease has ended its saved lines are done for good, not only while the « Résolu » is remembered
+  await until(async () => !(await r.get(leaseKey(6))), 4000);
+  await d.doc.dismissDoctor(core, 'errors', 'solve', 'test');
+  await r.set(placeKey(6), JSON.stringify(killed.snapshot(Date.now())), 'PX', 3_600_000);
+  await r.set(leaseKey(6), 'web:killed:1', 'PX', 600);
+  await sleep(5);
+  await d.doc.dismissDoctor(core, 'errors', 'solve', 'test');
+  const cleaned = await until(async () => (await json(placeKey(6)))?.seen.length === 0, 6000);
+  await r.rename('pilotix:doctor:solved', 'solved-aside'); // 10 minutes later
+  const after10 = messages(await d.doc.doctorView());
+  await r.rename('solved-aside', 'pilotix:doctor:solved');
+  check(cleaned && !after10.length, 'its lines are done for good once its lease has ended', after10);
   await r.del(placeKey(5), placeKey(6));
   // a stopped copy that starts again reads its lines without what was solved meanwhile
   await r.set(placeKey(3), JSON.stringify({ ...killed.snapshot(), at: Date.now() - 60_000 }));
@@ -233,7 +272,7 @@ try {
   await e.doc.saveDoctor();
   const l2 = [await level(d), await level(e)];
   const own = e.state.newErrorKeys().length;
-  await e.doc.dismissDoctor(core, 'errorsNew', 'solve', 'test');
+  await d.doc.dismissDoctor(core, 'errorsNew', 'solve', 'test'); // E does not know by itself that it is one: it is told which
   check(own === 0 && eq(l2, ['bad', 'bad']) && eq([await level(d), await level(e)], ['ok', 'ok']), 'solved on D, seen again by E: it came back; « Résolu » ends it', [l2, await level(d), await level(e)]);
   sub.disconnect();
   if (keptRow) await pool.query("UPDATE platform.settings SET value = $1 WHERE key = 'doctor_dismissed'", [JSON.stringify(keptRow.value)]);

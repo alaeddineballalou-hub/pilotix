@@ -722,11 +722,11 @@ export class DoctorState {
   }
 
   /** « Résolu » on the errors: forget what was written (all of it, or the lines that match). */
-  clear(match?: (s: { level: 'error' | 'warn'; source: string; shop: string | null; message: string }) => boolean) {
+  clear(match?: (s: { level: 'error' | 'warn'; source: string; shop: string | null; message: string }) => boolean, now = Date.now()) {
     for (const [k, s] of this.seen) if (!match || match(s)) this.seen.delete(k);
     // S-15d: the 30-day groups stay (their counts are the history), marked « Résolu »: seen again, they came back
     // (a group holds all shops: the matcher sees its first shop; today's matchers read only the source or match all)
-    this.resolveHistory(match ? (h) => match({ level: h.level, source: h.source, shop: h.shops[0] ?? null, message: h.message }) : undefined);
+    this.resolveHistory(match ? (h) => match({ level: h.level, source: h.source, shop: h.shops[0] ?? null, message: h.message }) : undefined, now);
     this.changes++;
   }
 
@@ -1113,7 +1113,8 @@ async function ownPlaceOnce(state: DoctorState): Promise<boolean> {
     return true;
   }
   // lost (Redis was away longer than the lease): the lines written there are the new holder's, never counted twice
-  if (docPlace !== null && docLast) state.forget(docLast);
+  // (Redis emptied meanwhile: they are nowhere else, kept here)
+  if (docPlace !== null && docLast && holds(readJson(await r.get(docKey)), docLast)) state.forget(docLast);
   docLast = null;
   // none yet, or lost
   docPlace = await takePlace(r, copyId(), docTtl);
@@ -1153,6 +1154,12 @@ const readJson = (raw: string | null): unknown => {
   }
 };
 
+/** Are these saved lines, or more, in the place now? (every error group, counted at least as often) */
+function holds(place: unknown, lines: DoctorSnapshot): boolean {
+  const there = new Map((place as DoctorSnapshot | null)?.history?.map(([k, h]) => [k, h.count]));
+  return (lines.history ?? []).every(([k, h]) => (there.get(k) ?? 0) >= h.count);
+}
+
 /** S-05b: saved lines, without what a later « Résolu » forgot (their copy was killed, or away: it did not hear it). */
 function afterSolved(lines: unknown, solved: Solved[]): unknown {
   const at = (lines as DoctorSnapshot | null)?.at;
@@ -1160,7 +1167,7 @@ function afterSolved(lines: unknown, solved: Solved[]): unknown {
   if (!late.length) return lines;
   const old = new DoctorState();
   old.restore(lines);
-  for (const s of late) resolveLines(old, s.id, s.keys);
+  for (const s of late) resolveLines(old, s.id, s.keys, s.at);
   return old.snapshot();
 }
 
@@ -1191,13 +1198,14 @@ async function readDoctorOnce(state: DoctorState): Promise<boolean> {
     return false;
   }
   try {
-    if (raw) {
-      const lines = callsGoOn(docCopies ? afterSolved(JSON.parse(raw), await readSolved(docKeeper).catch(() => [])) : JSON.parse(raw));
+    if (raw && !docCopies) state.restore(callsGoOn(JSON.parse(raw)));
+    else if (raw) {
+      const lines = callsGoOn(afterSolved(JSON.parse(raw), await readSolved(docKeeper).catch(() => [])));
       state.restore(lines);
       // what was read, in the shape it is kept (an older version's copy may lack some lists)
       const read = new DoctorState();
       read.restore(lines);
-      docLast = docCopies ? read.snapshot() : null;
+      docLast = read.snapshot();
     }
   } catch {
     /* an unreadable copy: nothing to keep from it, it is written over */
@@ -1383,13 +1391,13 @@ export async function doctorView(now = Date.now()): Promise<DoctorState> {
 }
 
 /** « Résolu » on an alert that forgets lines (errors, courier sync, jobs, new errors, browser): true when it was one.
- *  `keys` (S-05b): the new errors the page showed. */
-export function resolveLines(state: DoctorState, id: string, keys?: string[]): boolean {
-  if (id === 'errors') state.clear();
-  else if (id === 'courierSync') state.clear((s) => /courier/i.test(s.source));
+ *  `keys` (S-05b): the new errors the page showed; `at`: when it was pressed (an error seen after that came back). */
+export function resolveLines(state: DoctorState, id: string, keys?: string[], at = Date.now()): boolean {
+  if (id === 'errors') state.clear(undefined, at);
+  else if (id === 'courierSync') state.clear((s) => /courier/i.test(s.source), at);
   else if (id === 'jobs') state.resetJobs();
-  else if (id === 'errorsNew') state.resolveNewErrors(undefined, keys);
-  else if (id === 'browser') state.clear((s) => s.source.startsWith('Navigateur'));
+  else if (id === 'errorsNew') state.resolveNewErrors(at, keys);
+  else if (id === 'browser') state.clear((s) => s.source.startsWith('Navigateur'), at);
   else return false;
   return true;
 }
@@ -1426,8 +1434,13 @@ async function resolveElsewhere(id: string, role: ProcessRole, keys?: string[], 
   } catch {
     return;
   }
-  const solved = await readSolved(r).catch((): Solved[] => [{ id, keys, at: t }]);
-  for (const s of await readSites(role)) if (!s.live) await changeFreePlace(r, s.n, copyId(), (lines) => afterSolved(lines, solved)).catch(() => null);
+  const onFree = async () => {
+    const solved = await readSolved(r);
+    for (const s of await readSites(role)) if (!s.live && s.at < t) await changeFreePlace(r, s.n, copyId(), (lines) => afterSolved(lines, solved)).catch(() => null);
+  };
+  await onFree().catch(() => null);
+  // a copy killed just before still holds its place: its lines are done once its lease has ended
+  setTimeout(() => void onFree().catch(() => null), docTtl + 1000).unref();
   const done = (x: unknown) => ((x as DoctorSnapshot | null)?.at ?? 0) >= t;
   while (Date.now() - t < wait) {
     await new Promise((ok) => setTimeout(ok, 100));
