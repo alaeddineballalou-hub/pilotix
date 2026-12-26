@@ -7,7 +7,7 @@
 // managers for the depot's own steps) or the administrator.
 // Never: a status given by the delivery company (it would give it again), an SAV ticket parcel or a swap, money
 // already in a caisse, a confirmation change once the parcel has left the depot, a parcel already in a pickup bag.
-import { API_COURIER_KINDS, CONF_STATUSES, FOLLOW_DEPOT_STEPS, type ConfStatus, CONF_CONFIRMED, FOLLOW_DELIVERED, FOLLOW_TO_PREPARE, isShopManager } from '@pilotix/shared';
+import { API_COURIER_KINDS, CONF_STATUSES, FOLLOW_DEPOT_STEPS, type ConfStatus, CONF_CONFIRMED, FOLLOW_DELIVERED, FOLLOW_TO_PREPARE, isShopManager, REQUEST_LIMITS } from '@pilotix/shared';
 import { z } from 'zod';
 import { Db, iso, num, numOrNull } from '../db';
 import { bad, Ctx, proc } from '../rpc';
@@ -383,7 +383,7 @@ export const undoProcs = {
   'orders.undo': proc(null, z.object({ id, eventId: id.optional() }), (ctx, i) => undoOrder(ctx, i.id, i.eventId ?? null)),
 
   /** « ↶ » after a change of many orders at once: each one's change by this person in the last 10 minutes goes back. */
-  'orders.undoMany': proc(null, z.object({ ids: z.array(id).min(1).max(300) }), async (ctx, { ids }) => {
+  'orders.undoMany': proc(null, z.object({ ids: z.array(id).min(1).max(REQUEST_LIMITS.undo) }), async (ctx, { ids }) => {
     const done: number[] = [];
     const refused: { id: number; why: string }[] = [];
     for (const oid of [...new Set(ids)]) {

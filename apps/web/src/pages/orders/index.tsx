@@ -239,19 +239,6 @@ export function OrderList(p: ListProps) {
   const extra = p.extra && rows ? p.extra(rows) : [];
 
   const followChoices = (FOLLOW_STATUSES as readonly FollowStatus[]).filter((s) => canSetFollow(session!.roles, s));
-  const doAll = async (fn: () => Promise<unknown>, ok?: string, clear?: () => void) => {
-    setBusy(true);
-    try {
-      await fn();
-      if (ok) toast(ok, 'ok');
-      clear?.();
-      qc.invalidateQueries();
-    } catch (e: any) {
-      toast(e?.message ?? String(e), 'bad');
-    } finally {
-      setBusy(false);
-    }
-  };
   const sending = useRef(false);
   /** The ticked orders to their companies: over the limit of one request, group after group. The orders of a group with
    *  no answer stay ticked. */
@@ -283,6 +270,30 @@ export function OrderList(p: ListProps) {
       qc.invalidateQueries();
     }
   };
+  /** One action on the ticked orders, like `sendAll`: group after group, `ok` once with every answer, and the orders of a
+   *  group with no answer stay ticked. */
+  const ticked = async <R,>(ids: number[], size: number, ask: (group: number[]) => Promise<R>, ok: (answers: R[], done: number[]) => void, clear: (ids: number[]) => void) => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    try {
+      const done: number[] = [];
+      const { answers, refused } = await askInGroups(ids, size, async (group) => {
+        const r = await ask(group);
+        done.push(...group);
+        return r;
+      });
+      if (refused.length) toast(refusedText(t, refused, answers.length), 'bad', answers.length ? 9000 : undefined);
+      if (answers.length) {
+        ok(answers, done);
+        clear(done);
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+      qc.invalidateQueries();
+    }
+  };
   const bulk = (ids: number[], sel: Order[], clear: (ids?: number[]) => void) => (
     <>
       {has('depot', 'suivi', 'confirmation') && (
@@ -293,7 +304,14 @@ export function OrderList(p: ListProps) {
           onChange={(e) => {
             const v = e.target.value;
             if (!v) return;
-            doAll(() => rpc('orders.assignCompany', { ids, companyId: v === 'none' ? null : Number(v) }), t('orders.bulk.assigned', { count: ids.length }), clear);
+            const companyId = v === 'none' ? null : Number(v);
+            void ticked(
+              ids,
+              REQUEST_LIMITS.company,
+              (group) => rpc('orders.assignCompany', { ids: group, companyId }),
+              (_, done) => toast(t('orders.bulk.assigned', { count: done.length }), 'ok'),
+              clear,
+            );
           }}
         >
           <option value="">{t('orders.bulk.company')}</option>
@@ -314,10 +332,17 @@ export function OrderList(p: ListProps) {
           onChange={(e) => {
             const s = e.target.value as FollowStatus;
             if (!s) return;
-            doAll(async () => {
-              const r = await rpc('orders.setFollow', { ids, status: s });
-              toastUndo(t('orders.bulk.changed', { count: r.changed.length }), r.changed, () => qc.invalidateQueries());
-            }, undefined, clear);
+            void ticked(
+              ids,
+              REQUEST_LIMITS.follow,
+              (group) => rpc('orders.setFollow', { ids: group, status: s }),
+              (answers) => {
+                // one message, one « Annuler », for every group
+                const changed = answers.flatMap((r) => r.changed);
+                toastUndo(t('orders.bulk.changed', { count: changed.length }), changed, () => qc.invalidateQueries());
+              },
+              clear,
+            );
           }}
         >
           <option value="">{t('orders.bulk.follow')}</option>

@@ -9,7 +9,7 @@ import type { BagAdded, BagInfo, LabelResult, TrackItem } from '../couriers/type
 import { Db, iso, isoOrNull, num, numOrNull } from '../db';
 import { bad, Ctx, notFound, proc, withActionLock } from '../rpc';
 import { addEvent } from './orders';
-import { PARCEL_TEAM } from '@pilotix/shared';
+import { PARCEL_TEAM, REQUEST_LIMITS } from '@pilotix/shared';
 
 const id = z.number().int().positive();
 const isDemo = (ctx: Ctx) => !ctx.server;
@@ -83,11 +83,12 @@ async function waitingOf(db: Db, companyId: number, onlyIds?: number[]) {
 
 /** Puts parcels in a bag: a new one (bagId null) or one already made. Returns what went in and what the courier refused. */
 /** One bag at a time per company: a double click on « Créer un sac », or two people at once, never make two bags. */
-function fill(ctx: Ctx, companyId: number, bagId: number | null, ids: number[] | null) {
-  return withActionLock(ctx.db, `bag:${companyId}`, ctx.session.profile.id, 'Un sac est déjà en cours pour cette société : attendez un instant', () => fillNow(ctx, companyId, bagId, ids));
+function fill(ctx: Ctx, companyId: number, bagId: number | null, ids: number[] | null, more = false) {
+  return withActionLock(ctx.db, `bag:${companyId}`, ctx.session.profile.id, 'Un sac est déjà en cours pour cette société : attendez un instant', () => fillNow(ctx, companyId, bagId, ids, more));
 }
 
-async function fillNow(ctx: Ctx, companyId: number, bagId: number | null, ids: number[] | null) {
+/** `more`: the next parcels of a bag this same press made — all of them refused is said, like in a new bag. */
+async function fillNow(ctx: Ctx, companyId: number, bagId: number | null, ids: number[] | null, more: boolean) {
   const company = (await bagCompanies(ctx, companyId))[0];
   if (!company) throw bad('Cette société ne fait pas de sacs de ramassage depuis Pilotix');
   const rows = await waitingOf(ctx.db, companyId, ids ?? undefined);
@@ -114,7 +115,7 @@ async function fillNow(ctx: Ctx, companyId: number, bagId: number | null, ids: n
   }
   const byTracking = new Map(rows.map((r: any) => [String(r.tracking), r]));
   const added = res.added.map((t) => byTracking.get(String(t))).filter(Boolean);
-  if (!added.length && !made) throw bad(res.failed[0]?.error || 'La société a refusé ces colis');
+  if (!added.length && !made && !more) throw bad(res.failed[0]?.error || 'La société a refusé ces colis');
   let newId = bag?.bag.id ?? 0;
   if (made) {
     const ins = await ctx.db.query(
@@ -196,14 +197,18 @@ export const pickupProcs = {
   /** Makes a new bag at the company with the given parcels (default: every parcel waiting for a bag). */
   'pickup.create': proc(['depot'], z.object({ companyId: id, ids: z.array(id).min(1).max(500).optional() }), async (ctx, i) => fill(ctx, i.companyId, null, i.ids ?? null)),
 
-  /** A selection of parcels (any companies): one new bag per company that makes bags; the others are counted. */
-  'pickup.createMany': proc(['depot'], z.object({ ids: z.array(id).min(1).max(500) }), async (ctx, { ids }) => {
+  /** A selection of parcels (any companies): one new bag per company that makes bags; the others are counted. Over the
+   *  limit of one request the page asks group after group: `bags` are the ones the groups before made, and a company that
+   *  has one there gets its parcels in it, never in a second bag. */
+  'pickup.createMany': proc(['depot'], z.object({ ids: z.array(id).min(1).max(REQUEST_LIMITS.bags), bags: z.array(id).max(50).optional() }), async (ctx, { ids, bags }) => {
+    const bagOf = new Map<number, number>();
+    for (const b of new Set(bags ?? [])) bagOf.set((await bagOr404(ctx.db, b)).bag.companyId, b);
     const rows = await ctx.db.query(`SELECT o.id, o.company_id FROM orders o WHERE o.id = ANY($1) AND o.company_id IS NOT NULL AND ${WAITING}`, [ids]);
     const able = new Set((await bagCompanies(ctx)).map((c) => c.id));
     const byCompany = new Map<number, number[]>();
     for (const r of rows) if (able.has(num(r.company_id))) byCompany.set(num(r.company_id), [...(byCompany.get(num(r.company_id)) ?? []), num(r.id)]);
     const made = [];
-    for (const [companyId, list] of byCompany) made.push(await fill(ctx, companyId, null, list));
+    for (const [companyId, list] of byCompany) made.push(await fill(ctx, companyId, bagOf.get(companyId) ?? null, list, bagOf.has(companyId)));
     return { made, skipped: ids.length - [...byCompany.values()].reduce((n, l) => n + l.length, 0) };
   }),
 

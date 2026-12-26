@@ -1,4 +1,4 @@
-import { CONF_MANAGERS, orderDiscount, DELIVERY_TEAM, isLivreurOnly, isShopManager, isShopOwner, ORDER_LIMITS, ORDER_STAFF, ORDER_TEAM, PARCEL_TEAM, type SwapOut } from '@pilotix/shared';
+import { CONF_MANAGERS, orderDiscount, DELIVERY_TEAM, isLivreurOnly, isShopManager, isShopOwner, ORDER_LIMITS, ORDER_STAFF, ORDER_TEAM, PARCEL_TEAM, REQUEST_LIMITS, type SwapOut } from '@pilotix/shared';
 import {
   API_COURIER_KINDS,
   canSetConf,
@@ -1890,7 +1890,7 @@ export async function setConf(ctx: Ctx, input: z.infer<typeof ConfInput>, opts: 
 }
 
 export const FollowInput = z.object({
-  ids,
+  ids: z.array(id).min(1).max(REQUEST_LIMITS.follow),
   status: z.enum(FOLLOW_STATUSES),
   note: z.string().max(ORDER_LIMITS.statusNoteMax).nullable().optional(),
   reason: z.string().max(200).nullable().optional(),
@@ -3202,7 +3202,7 @@ export const ordersProcs = {
     return { given: moved.length };
   }),
 
-  'orders.assignCompany': proc([...ORDER_TEAM], z.object({ ids, companyId: id.nullable(), livreurId: id.nullable().optional() }), (ctx, i) => assignCompanies(ctx, i)),
+  'orders.assignCompany': proc([...ORDER_TEAM], z.object({ ids: z.array(id).min(1).max(REQUEST_LIMITS.company), companyId: id.nullable(), livreurId: id.nullable().optional() }), (ctx, i) => assignCompanies(ctx, i)),
 
   'orders.note': proc(null, OrderNoteInput.extend({ id }), (ctx, i) => saveOrderNote(ctx, i.id, i)),
 

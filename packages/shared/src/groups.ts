@@ -7,6 +7,14 @@ export const REQUEST_LIMITS = {
   send: 500,
   /** `depot.dispatch`: parcels sent to « En dispatch », or to another company */
   dispatch: 500,
+  /** `orders.assignCompany`: orders given a company */
+  company: 500,
+  /** `orders.setFollow`: orders given a delivery status */
+  follow: 500,
+  /** `orders.undoMany`: orders of one « ↶ Annuler » */
+  undo: 300,
+  /** `pickup.createMany`: parcels put in bags */
+  bags: 500,
   /** `delivery.labels`: the companies' own labels */
   labels: 300,
   /** `confirmation.list`, `orders.list`: rows in one answer (« Exporter ») */
@@ -30,16 +38,23 @@ export function inGroups<T>(list: readonly T[], size: number): T[][] {
 export type GroupsRefused = { count: number; error: string }[];
 
 /** Asks group after group, never two at once. A group that fails is counted with its reason and the next ones are still
- *  asked; no group is asked a second time (its answer may be lost and its work done). */
-export async function askInGroups<T, R>(list: readonly T[], size: number, ask: (group: T[]) => Promise<R>): Promise<{ answers: R[]; refused: GroupsRefused }> {
+ *  asked; no group is asked a second time (its answer may be lost and its work done). `stop`: after a group that fails
+ *  the next ones are not asked, and are counted with it (they need its answer: the bag it made). */
+export async function askInGroups<T, R>(list: readonly T[], size: number, ask: (group: T[]) => Promise<R>, opts: { stop?: boolean } = {}): Promise<{ answers: R[]; refused: GroupsRefused }> {
   const answers: R[] = [];
   const refused = new Map<string, number>();
+  let stopped: string | null = null;
   for (const group of inGroups(list, size)) {
+    if (stopped !== null) {
+      refused.set(stopped, (refused.get(stopped) ?? 0) + group.length);
+      continue;
+    }
     try {
       answers.push(await ask(group));
     } catch (e) {
       const error = (e as Error)?.message || String(e);
       refused.set(error, (refused.get(error) ?? 0) + group.length);
+      if (opts.stop) stopped = error;
     }
   }
   return { answers, refused: [...refused].map(([error, count]) => ({ count, error })) };

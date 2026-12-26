@@ -1,11 +1,13 @@
 // « Dispatchées »: the pickup bags (sacs de ramassage) of the companies that take them from Pilotix (ZR Express). The
 // parcels handed over go in a bag made here; its label is printed from here; the company says how many it has processed.
+import { askInGroups, REQUEST_LIMITS } from '@pilotix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { backend, rpc } from '../../lib/backend';
 import type { Out } from '../../lib/backend';
 import { when } from '../../lib/format';
+import { refusedText } from '../../lib/refused';
 import { useRpc } from '../../lib/query';
 import { CopyCode } from '../../ui/CopyCode';
 import { Help, Icon } from '../../ui/kit';
@@ -268,8 +270,10 @@ export function BagsCard({ phone }: { phone?: boolean }) {
   );
 }
 
-/** Bulk bar of « Dispatchées »: the selected parcels in a new bag (one per company). */
-export function BagBulk({ ids, done }: { ids: number[]; done: () => void }) {
+/** Bulk bar of « Dispatchées »: the selected parcels in a new bag (one per company). Over the limit of one request: group
+ *  after group, the next groups in the bags already made; a group with no answer stops there (its bag is not known, a
+ *  second one would be made) and stays ticked with the ones after it. */
+export function BagBulk({ ids, done }: { ids: number[]; done: (ids: number[]) => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const label = useBagLabel();
@@ -286,19 +290,37 @@ export function BagBulk({ ids, done }: { ids: number[]; done: () => void }) {
         const w = label.prepare();
         setBusy(true);
         try {
-          const r = await rpc('pickup.createMany', { ids });
-          if (!r.made.length) {
+          const asked: number[] = [];
+          const bags = new Map<number, Out<'pickup.createMany'>['made'][number]>();
+          const { answers, refused } = await askInGroups(
+            ids,
+            REQUEST_LIMITS.bags,
+            async (group) => {
+              const r = await rpc('pickup.createMany', bags.size ? { ids: group, bags: [...bags.keys()] } : { ids: group });
+              for (const m of r.made) {
+                const b = bags.get(m.bag.id);
+                bags.set(m.bag.id, b ? { bag: m.bag, added: b.added + m.added, failed: [...b.failed, ...m.failed] } : m);
+              }
+              asked.push(...group);
+              return r;
+            },
+            { stop: true },
+          );
+          if (refused.length) toast(refusedText(t, refused, answers.length), 'bad', answers.length ? 9000 : undefined);
+          qc.invalidateQueries();
+          const made = [...bags.values()];
+          if (!made.length) {
             w?.close();
-            toast(t('depot.bags.bulkNone'), 'bad', 7000);
+            if (answers.length) toast(t('depot.bags.bulkNone'), 'bad', 7000);
             return;
           }
-          for (const m of r.made) toast(t('depot.bags.made', { count: m.added, bag: m.bag.tracking ?? '' }), 'ok');
-          const failed = r.made.flatMap((m) => m.failed);
+          for (const m of made) toast(t('depot.bags.made', { count: m.added, bag: m.bag.tracking ?? '' }), 'ok');
+          const failed = made.flatMap((m) => m.failed);
           if (failed.length) toast(`${t('depot.bags.refusedN', { count: failed.length })} : ${failed.map((f) => `${f.ref} ${f.error}`).join(' · ')}`, 'bad', 9000);
-          if (r.skipped) toast(t('depot.bags.skippedN', { count: r.skipped }), 'bad', 7000);
-          qc.invalidateQueries();
-          done();
-          const first = r.made[0];
+          const skipped = answers.reduce((n, r) => n + r.skipped, 0);
+          if (skipped) toast(t('depot.bags.skippedN', { count: skipped }), 'bad', 7000);
+          done(asked);
+          const first = made[0];
           const names = await rpc('pickup.overview', {});
           await label.open(first.bag.id, names.find((c) => c.companyId === first.bag.companyId)?.name ?? '', w);
           // the other companies' bags: their labels from the card
