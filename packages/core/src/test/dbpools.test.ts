@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { busyPageHtml, copiesThatFit, CUSTOMERS_BUSY, DB_POOLS, isPoolWaitTimeout, POOL_WAIT_TIMEOUT } from '../dbpools';
+import { busyPageHtml, connectionsOf, copiesThatFit, CUSTOMERS_BUSY, DB_POOLS, isPoolWaitTimeout, POOL_WAIT_TIMEOUT, TWO_COPIES } from '../dbpools';
 
 const ROOT = join(__dirname, '..', '..', '..', '..');
 const read = (f: string) => readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
@@ -24,6 +24,18 @@ test('dbpools: both pools fit in PostgreSQL’s connections on 2 server copies (
   // before R-08a (20 + 6): 3 copies
   assert.equal(copiesThatFit(20, 6), 3);
   assert.equal(copiesThatFit(0, 0), Infinity);
+});
+
+test('dbpools: 2 websites + the worker (S-05d) — too many with today’s pools, they fit with TWO_COPIES', () => {
+  const today = { team: DB_POOLS.team, customers: DB_POOLS.customers };
+  assert.equal(connectionsOf([today, today]), 87); // the live server: one website, one worker
+  assert.equal(connectionsOf([today, today, today]), 127);
+  assert.ok(connectionsOf([today, today, today]) > DB_POOLS.maxConnections);
+  const { website, worker } = TWO_COPIES;
+  assert.equal(connectionsOf([website, website, worker]), 91);
+  assert.ok(connectionsOf([website, website, worker]) <= DB_POOLS.maxConnections);
+  // the customers and the team never get fewer connections than the one website of today
+  assert.ok(2 * website.customers >= DB_POOLS.customers && 2 * website.team >= DB_POOLS.team);
 });
 
 test('dbpools: the live database keeps PostgreSQL’s default max_connections (the number copiesThatFit counts on)', () => {

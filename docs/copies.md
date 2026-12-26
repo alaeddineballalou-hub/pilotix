@@ -2,7 +2,53 @@
 
 With 2 or more copies of the website (S-05) a request can land on any of them. This page lists what a copy still keeps
 for itself: shared with the others, or left there on purpose with what it costs. The live server runs one website and
-one worker today. Tests: `scripts/copies-test.mjs`, `cacheclear-test.mjs`, `doctorcopies-test.mjs`, `split-test.mjs`.
+one worker today. Tests: `scripts/copies-test.mjs`, `cacheclear-test.mjs`, `doctorcopies-test.mjs`, `split-test.mjs`,
+`two-copies-test.mjs`.
+
+## Running 2 copies (S-05d) — on local staging only
+
+`bash scripts/staging-local.sh --two` starts 2 websites (ports 3101, 3102), the worker, and one address in front
+(http://localhost:3100, `scripts/spread.mjs`) that gives each request to the other copy. It runs the smoke test through
+that address, then `scripts/two-copies-test.mjs` (also in CI), which starts its own two copies and checks in the database:
+
+- the 8 critical journeys, written again as HTTP requests (`critical-journeys.mjs` calls the rules inside one process),
+  twice, so that every step runs on both copies. Each one turns red with the breakage planted for it there. « Shop A
+  never reads shop B » tries 5 actions by 6 doors; every action that takes an id is tried by `shopisolation.test.ts`, in one process;
+- a confirmation, a shipping and « Argent reçu » sent to both copies at the same moment: one effect;
+- one copy killed while orders come in, then started again: every order answered « saved » is there once, one cut in the
+  middle is there once or not at all, a login ended meanwhile is refused by the copy that comes back;
+- the database connections counted while both websites are pressed until their pools are full and the worker works 400
+  calls of a delivery company (how much of the worker's own pool is used depends on the moment: it is not always filled).
+
+**Database connections.** The worker is a third process: with today's pools (20 + 20 each) the three could ask for 127 of
+PostgreSQL's 100 connections. `dbpools.ts › TWO_COPIES` has sizes that fit, 91 in all, with nothing changed in PostgreSQL:
+
+| Process | `DB_POOL_MAX` | `DB_PUBLIC_POOL_MAX` |
+|---|---|---|
+| each website | 16 | 16 |
+| the worker | 16 | 4 |
+
+The live server (one website, one worker: 87 at most) keeps today's sizes. **S-01 must set these before a second website
+starts.** They are checked for fitting, not for speed: the load test of `docs/load.md` has not been run with them.
+
+**Not ready for the live server yet (S-01).** Socket.IO may fall back to `polling`, whose requests must all reach the same
+copy: `spread.mjs` does not do that, Caddy will have to. The live server's own sharing and health checks are S-01's too.
+
+### When to run 2 copies live (the trigger)
+
+Either one, then a decision for the owner (more memory, or a second server):
+
+1. **Processor above 70 % for 15 minutes at a busy hour.** Read in the Doctor, « Processeur »: an average of 5 minutes over
+   **all** the cores, so three readings in a row. One website process works on one core: on a server with N cores it
+   can be full while the Doctor shows about 100 ÷ N %. With 2 cores or more, also look at the website's own process
+   (`docker stats`: 100 % = one core); above 70 % there for 15 minutes counts the same.
+2. **API p95 above 200 ms because of the processor.** Read in the Doctor's API lines (S-15b: per day and per route). The
+   day's p95 is the upper edge of a time box (200, then 300 ms…): « above 200 » shows as 300 or more. A slow p95 with a calm processor is a slow query (S-06)
+   or a service outside: a second copy would not help.
+
+Measured so far, on local staging only (`docs/load.md`, 15 Dec 2026): one website holds 500 people at once without an
+error; at 1 000 its process peaks at 109 % of one core and the database is slow too. The live server's own numbers are
+read by the owner in the Doctor: the autopilot never reads them, so whether the trigger is reached today is not known here.
 
 ## Shared
 

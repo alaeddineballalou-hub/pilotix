@@ -244,6 +244,9 @@ jobs:
         run: |
           curl -fs http://localhost:3000/api/pro | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const d=JSON.parse(s);if(!Array.isArray(d.pros))process.exit(1);console.log('pros',d.pros.length)})"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/pro/MK-ZZZZ)" = "404"
+      # last: its orders and its parcels stay in the demo shop
+      - name: 2 copies of the website and the worker — the critical journeys over both, one copy killed and started again, the database connections (S-05d; ports 3090 to 3092)
+        run: node scripts/two-copies-test.mjs
       - if: failure()
         run: cat server.log; tail -50 mails.log
 

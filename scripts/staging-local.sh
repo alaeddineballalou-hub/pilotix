@@ -10,6 +10,10 @@
 #                                            50,000 orders over 12 months, 40 agents, 3 couriers (seed:load; owners
 #                                            owner@load-<n>.pilotix.test, password demo-pilotix). Sizes: LOAD_SHOPS,
 #                                            LOAD_ORDERS, LOAD_AGENTS, LOAD_COURIERS, LOAD_MONTHS
+#   bash scripts/staging-local.sh --two      2 copies of the website (ports 3101, 3102) and the worker, one address in front
+#                                            (http://localhost:3100, scripts/spread.mjs) that gives each request to the
+#                                            other copy; after the smoke test, the critical journeys over both and one copy
+#                                            stopped and started again (scripts/two-copies-test.mjs, ledger S-05d)
 #   STAGING_EXTERNAL=1 bash scripts/staging-local.sh   no Docker: PostgreSQL 16 (user/password pilotix/pilotix_staging,
 #                                            database pilotix) and Redis already listen on 55432 and 56379
 #
@@ -30,21 +34,31 @@ SMTP=2626
 DIR=.staging
 KEEP=0
 BIG=0
+TWO=0
+PIDS="server.pid copy-a.pid copy-b.pid worker.pid smtp.pid"
+
+# stops what an earlier or this run started (by the process numbers it wrote down)
+stop_all() {
+  local f
+  for f in $PIDS; do
+    if [ -f "$DIR/$f" ]; then kill "$(cat "$DIR/$f")" 2>/dev/null || true; rm -f "$DIR/$f"; fi
+  done
+}
 
 for a in "$@"; do
   case "$a" in
     --keep) KEEP=1 ;;
     --big) BIG=1 ;;
+    --two) TWO=1 ;;
     --fresh) docker rm -f "$PG" >/dev/null 2>&1 || true; docker volume rm "$VOL" >/dev/null 2>&1 || true ;;
     --down)
-      [ -f "$DIR/server.pid" ] && kill "$(cat "$DIR/server.pid")" 2>/dev/null || true
-      [ -f "$DIR/smtp.pid" ] && kill "$(cat "$DIR/smtp.pid")" 2>/dev/null || true
+      stop_all
       docker rm -f "$PG" "$RD" >/dev/null 2>&1 || true
       docker volume rm "$VOL" >/dev/null 2>&1 || true
       rm -rf "$DIR"
       echo "staging stopped and deleted"
       exit 0 ;;
-    *) echo "unknown option: $a (use --keep, --fresh, --down or --big)" >&2; exit 2 ;;
+    *) echo "unknown option: $a (use --keep, --fresh, --down, --big or --two)" >&2; exit 2 ;;
   esac
 done
 
@@ -89,8 +103,7 @@ step "install and build (shared, core, server)"
 npm run build -w @pilotix/shared >/dev/null && npm run build -w @pilotix/core >/dev/null && npm run build -w @pilotix/server >/dev/null
 
 step "empty database (the smoke test needs a fresh demo shop)"
-[ -f "$DIR/server.pid" ] && kill "$(cat "$DIR/server.pid")" 2>/dev/null || true
-[ -f "$DIR/smtp.pid" ] && kill "$(cat "$DIR/smtp.pid")" 2>/dev/null || true
+stop_all
 pgq -d postgres -qc "DROP DATABASE IF EXISTS pilotix WITH (FORCE)" -c "CREATE DATABASE pilotix OWNER pilotix" >/dev/null
 
 step "database steps (migrate)"
@@ -110,7 +123,22 @@ if curl -fs "http://localhost:$PORT/api/health" >/dev/null 2>&1; then
   echo "port $PORT is already used by another server: stop it first (bash scripts/staging-local.sh --down)"; exit 1
 fi
 node scripts/smtp-sink.cjs "$SMTP" "$MAILS_DIR" >"$DIR/mails.log" 2>&1 & echo $! >"$DIR/smtp.pid"
-node apps/server/dist/main.js >"$DIR/server.log" 2>&1 & echo $! >"$DIR/server.pid"
+if [ "$TWO" = 1 ]; then
+  # the pools of 3 processes that fit in PostgreSQL's 100 connections (core dbpools.ts › TWO_COPIES)
+  pools() { node -p "const p=require('./packages/core/dist/dbpools').TWO_COPIES.$1;p.team+' '+p.customers"; }
+  read -r WT WC <<<"$(pools website)"
+  read -r KT KC <<<"$(pools worker)"
+  PORT=3101 PROCESS_ROLE=web DB_POOL_MAX=$WT DB_PUBLIC_POOL_MAX=$WC node apps/server/dist/main.js >"$DIR/copy-a.log" 2>&1 & echo $! >"$DIR/copy-a.pid"
+  PORT=3102 PROCESS_ROLE=web DB_POOL_MAX=$WT DB_PUBLIC_POOL_MAX=$WC node apps/server/dist/main.js >"$DIR/copy-b.log" 2>&1 & echo $! >"$DIR/copy-b.pid"
+  PROCESS_ROLE=worker DB_POOL_MAX=$KT DB_PUBLIC_POOL_MAX=$KC node apps/server/dist/main.js >"$DIR/worker.log" 2>&1 & echo $! >"$DIR/worker.pid"
+  for p in 3101 3102; do
+    for i in $(seq 1 60); do curl -fs "http://localhost:$p/api/health" >/dev/null && break; sleep 1; done
+    curl -fs "http://localhost:$p/api/health" >/dev/null || { echo "the copy on $p did not start:"; tail -40 "$DIR"/copy-?.log; exit 1; }
+  done
+  COPIES=3101,3102 node scripts/spread.mjs >"$DIR/server.log" 2>&1 & echo $! >"$DIR/server.pid"
+else
+  node apps/server/dist/main.js >"$DIR/server.log" 2>&1 & echo $! >"$DIR/server.pid"
+fi
 for i in $(seq 1 60); do curl -fs "http://localhost:$PORT/api/health" >/dev/null && break; sleep 1; done
 curl -fs "http://localhost:$PORT/api/health" >/dev/null || { echo "server did not start:"; tail -40 "$DIR/server.log"; exit 1; }
 
@@ -118,13 +146,15 @@ step "smoke test"
 ok=0
 API="http://localhost:$PORT/api" bash scripts/smoke-test.sh && ok=1
 
-if [ "$KEEP" = 0 ]; then
-  kill "$(cat "$DIR/server.pid")" "$(cat "$DIR/smtp.pid")" 2>/dev/null || true
-  rm -f "$DIR/server.pid" "$DIR/smtp.pid"
+if [ "$TWO" = 1 ] && [ "$ok" = 1 ]; then
+  step "the critical journeys over 2 copies, one stopped and started again"
+  node scripts/two-copies-test.mjs || ok=0
 fi
+
+if [ "$KEEP" = 0 ]; then stop_all; fi
 echo
 if [ "$ok" = 1 ]; then
-  echo "STAGING OK in ${SECONDS}s: demo shop, smoke test passed$([ "$KEEP" = 1 ] && echo " — server still running on http://localhost:$PORT (password demo-pilotix)")"
+  echo "STAGING OK in ${SECONDS}s: demo shop, smoke test passed$([ "$TWO" = 1 ] && echo ", 2 copies of the website")$([ "$KEEP" = 1 ] && echo " — server still running on http://localhost:$PORT (password demo-pilotix)")"
 else
-  echo "STAGING FAILED after ${SECONDS}s: smoke test (server log: $DIR/server.log)"; exit 1
+  echo "STAGING FAILED after ${SECONDS}s: $([ "$TWO" = 1 ] && echo "smoke test or the journeys over 2 copies (logs: $DIR/copy-a.log, copy-b.log, worker.log)" || echo "smoke test (server log: $DIR/server.log)")"; exit 1
 fi

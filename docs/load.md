@@ -154,4 +154,5 @@ the waiting limit never came into play there). Runs 1–3 and the 20 s run each 
 one server copy opens at most 20 (team) + 20 (customers) = 40; with the 3 kept for the superuser and about 4 others
 (migrations 2, the night copy, a manual psql), **2 server copies fit (87), 3 do not (127)**. `copiesThatFit` in
 `dbpools.ts` computes it and `dbpools.test.ts` checks it against `deploy/docker-compose.yml`: S-05 must lower the
-pools or raise `max_connections` before a third copy.
+pools or raise `max_connections` before a third copy. The worker counts as a copy: 2 websites + the worker do not fit
+with today's pools. The sizes that do (91 of 100) are in [copies.md](copies.md) (S-05d).

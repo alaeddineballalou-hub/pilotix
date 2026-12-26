@@ -47,6 +47,23 @@ export function copiesThatFit(team: number = DB_POOLS.team, customers: number = 
   return per > 0 ? Math.max(0, Math.floor(room / per)) : Infinity;
 }
 
+/**
+ * S-05d: the pools for 2 copies of the website + the worker. With today's numbers the three would ask for 127 connections
+ * of PostgreSQL's 100 (`connectionsOf`), so the day a second website starts (S-01), each process gets these instead
+ * (DB_POOL_MAX, DB_PUBLIC_POOL_MAX): 91 in all, max_connections unchanged. Together the two websites have 32 + 32, more
+ * than the one of today (20 + 20). The worker keeps a few for the customers' saved messages (hookqueue.ts › intake).
+ * Not used on the live server: `scripts/staging-local.sh --two` and `scripts/two-copies-test.mjs` run with them.
+ */
+export const TWO_COPIES = {
+  website: { team: 16, customers: 16 },
+  worker: { team: 16, customers: 4 },
+} as const;
+
+/** The most connections PostgreSQL is asked for when these processes run together, its own and the others' included. */
+export function connectionsOf(processes: readonly { team: number; customers: number }[]): number {
+  return processes.reduce((n, p) => n + p.team + p.customers, DB_POOLS.reserved + DB_POOLS.others);
+}
+
 /** The error `pg-pool` gives when no connection was free within `connectionTimeoutMillis` (pg-pool 3.x, word for word). */
 export const POOL_WAIT_TIMEOUT = 'timeout exceeded when trying to connect';
 

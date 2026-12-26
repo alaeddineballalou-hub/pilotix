@@ -140,10 +140,11 @@ test:        npm test             (builds shared + core, runs core tests)
 build:       npm run build
 migrate:     npm run db:migrate   (staging / local only)
 seed:        npm run db:seed      (staging / local only)
-staging:     bash scripts/staging-local.sh [--keep | --fresh | --down | --big]   (local copy with the demo shop + smoke test, ~1 min;
+staging:     bash scripts/staging-local.sh [--keep | --fresh | --down | --big | --two]   (local copy with the demo shop + smoke test, ~1 min;
              Docker, Node 22, Git Bash on Windows; STAGING_EXTERNAL=1 to use a PostgreSQL 16 + Redis already running;
              --big adds the made-up shops load-1…load-5 × 50,000 orders for speed measures, LOAD_SHOPS / LOAD_ORDERS /
-             LOAD_AGENTS / LOAD_COURIERS / LOAD_MONTHS to change the sizes)
+             LOAD_AGENTS / LOAD_COURIERS / LOAD_MONTHS to change the sizes; --two runs 2 copies of the website + the worker
+             behind one address and the critical journeys over both, docs/copies.md)
 keys:        node scripts/keys-rehearsal.mjs   (after staging: changing JWT_SECRET, the e-mail key, the database password; docs/secrets.md)
 journey:     npm run test:journey  (create + confirm an order, checked in the database)
 journeys:    npm run test:journeys (the 8 critical journeys of CI, ~2 min; list and planted breakages: scripts/critical-journeys.mjs;
