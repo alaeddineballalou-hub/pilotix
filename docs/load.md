@@ -175,8 +175,7 @@ copies: each with `SECOND_COPY=1`'s pools (16 + 16; the worker 16 + 4), shared i
 | `/api/health`, slowest answer | 224 ms | 306 ms |
 
 The smaller pools hold: more work done, no error, under PostgreSQL's 100. Two copies help the agents most; at 1 000 the
-customers' slowest pages and orders stay slow (the database). `/api/health` answers far under the 5 s after which Caddy
-leaves a copy out.
+customers' slowest pages and orders stay slow (the database).
 
 **A first run with two copies is not in the table**: PostgreSQL itself crashed at its end (signal 11, on a plain count of
 Suivi's statuses) and restarted by itself; 9 errors were counted before that, their cause not found. It did not happen

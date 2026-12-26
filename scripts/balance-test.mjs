@@ -128,12 +128,13 @@ try {
   const frozen = Date.now();
   let out = 0;
   // one request at a time to each: out when 6 in a row answer at once
-  while (Date.now() - frozen < 40_000 && !out) {
+  while (Date.now() - frozen < 20_000 && !out) {
     const six = await Promise.all(Array.from({ length: 6 }, () => ask('/health', { ms: 1000 })));
     if (six.every((s) => s.status === 200)) out = Date.now();
     else await sleep(200);
   }
-  check(out && out - frozen < 15_000, `it gets nothing more after ${((out - frozen) / 1000).toFixed(1)} s`);
+  check(out && out - frozen < 15_000, out ? `it gets nothing more after ${((out - frozen) / 1000).toFixed(1)} s` : 'it gets nothing more within 20 s');
+  if (!out) throw new Error('the frozen copy still gets requests: no use going on');
   const alone = [];
   for (let i = 0; i < 10; i++) alone.push(await order(newPhone()));
   check(alone.every((s) => s.status < 300), 'orders go on with the other copy', alone.find((s) => s.status >= 300 || !s.status));

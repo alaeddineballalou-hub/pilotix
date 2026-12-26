@@ -3,7 +3,7 @@
 With 2 or more copies of the website (S-05) a request can land on any of them. This page lists what a copy still keeps
 for itself: shared with the others, or left there on purpose with what it costs. The live server runs one website and
 one worker today. Tests: `scripts/copies-test.mjs`, `cacheclear-test.mjs`, `doctorcopies-test.mjs`, `split-test.mjs`,
-`two-copies-test.mjs`, `balance-test.sh`.
+`two-copies-test.mjs`, `balance-test.sh`, `caddy-copies-test.sh`.
 
 ## Running 2 copies (S-05d) — on local staging only
 
@@ -36,8 +36,9 @@ Socket.IO may fall back to `polling`, whose requests must all reach the same cop
 ## Two copies on the real server (S-01) — ready, switched off
 
 **One switch, `SECOND_COPY` in `deploy/.env`** (0 or missing = one copy, today; any other word than 0 or 1 is refused).
-Turning it on is a decision for the owner, when the trigger below is reached: set `SECOND_COPY=1`, then run
-`sudo /opt/pilotix/deploy/install.sh`. The update's log says « Second copy: OK ». Back: `SECOND_COPY=0`, the same command.
+Turning it on is a decision for the owner, when the trigger below is reached: `sudo bash /opt/pilotix/deploy/second-copy.sh on`
+(it writes the line, then runs `install.sh`, whose log says « Second copy: OK »). Back: the same with `off`. Never write
+the line by hand: with another word, Docker refuses every command of the site, the night copy included.
 Off, Caddy's rules are the same as before, line for line.
 
 What it does (`deploy/docker-compose.yml › server2`, `deploy/Caddyfile › copies`):
@@ -46,22 +47,25 @@ What it does (`deploy/docker-compose.yml › server2`, `deploy/Caddyfile › cop
 - each process takes the smaller database pools above;
 - Caddy gives each request to the other copy in turn; a screen's live updates always go to the same copy (by the
   visitor's address: people behind one address share one copy, for live updates only);
-- each copy is asked `/api/health` every 2 s (5 s to answer, out after 2 failures, back at the first good answer).
+- each copy is asked `/api/health?up=1` every 2 s (5 s to answer, out after 2 failures, back at the first good answer):
+  is the program alive, without the database, so a busy database takes no copy out. Only this check takes a copy out:
+  Caddy's other way (`fail_duration`) also counts a visitor's broken upload, and one visitor could have stopped the site
+  (found by the review; `scripts/caddy-copies-test.sh`).
 
 What `scripts/balance-test.sh` checks (real images, real Caddy; workflow « Worker box ») — measured on this PC, 26 Dec 2026:
 
 | What happens to one copy | What people see |
 |---|---|
-| Killed while orders come in | The other one takes them, none refused; the slowest took 0.5 s. A request being worked at that very moment is answered as an error: its order is there once or not at all, never twice |
-| Frozen (its door open, no answer) | Requests sent to it wait until it is out: 8.6 s; then all go to the other one |
-| Started again | It takes its share by itself; screens connected all along stay connected |
+| Killed while orders come in | The other one takes them, none refused; the slowest took 2.3 s (5 s expected at worst, until it is out). A request being worked at that very moment is answered as an error: its order is there once or not at all, never twice |
+| Frozen (its door open, no answer) | New requests go to the other one after 8 to 9 s. A request already sent to it stays without an answer until the copy wakes up or stops: nothing moves it (the work may be done) |
+| Started again | It takes its share by itself. A « polling » screen that had moved goes back to it and reconnects by itself; a websocket stays where it is |
 
 Known limits:
 
 - An update still restarts both copies together: a few seconds without the site, as today.
 - Both copies are on one machine: the machine stopped = the site stopped. A second machine is another decision.
 - The second copy waits for the first one when it starts: started alone while the first is broken, it serves nobody.
-- A database too slow to answer `/api/health` in 5 s takes both copies out: people get an error at once instead of waiting.
+- Both copies stopped (an update): a request waits up to 10 s for one, then gets an error.
 - Not tried: the live server itself, its memory (one more website: a few hundred MB), Cloudflare in front of two copies.
 
 ### When to run 2 copies live (the trigger)

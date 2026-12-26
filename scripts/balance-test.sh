@@ -66,6 +66,14 @@ bash -euo pipefail "$DIR/gone.sh"
 check "$([ -z "$(boxes)" ] && echo 0 || echo 1)" "its box is taken away"
 check "$(is up server)" "the first copy still answers"
 
+# deploy/second-copy.sh writes the switch, keeps every other line, and refuses another word (its install.sh: a stand-in)
+mkdir -p "$DIR/sc/deploy"
+cp deploy/second-copy.sh "$DIR/sc/deploy/"
+echo 'echo "install $1 $(tr "\n" " " < deploy/.env)"' > "$DIR/sc/deploy/install.sh"
+printf 'DOMAIN=pilotix.invalid\nSECOND_COPY=yes\nA=1\n' > "$DIR/sc/deploy/.env"
+sc() { bash "$DIR/sc/deploy/second-copy.sh" "$@" 2>&1 | tail -1; }
+check "$([ "$(sc on)" = 'install pilotix.invalid DOMAIN=pilotix.invalid A=1 SECOND_COPY=1 ' ] && [ "$(sc off)" = 'install pilotix.invalid DOMAIN=pilotix.invalid A=1 SECOND_COPY=0 ' ] && ! bash "$DIR/sc/deploy/second-copy.sh" yes 2>/dev/null && echo 0 || echo 1)" "second-copy.sh on / off"
+
 echo "== 4. back to one copy (${SECONDS}s)"
 $C up -d server2 >/dev/null 2>&1
 check "$([ -n "$(boxes)" ] && echo 0 || echo 1)" "(two copies again)"

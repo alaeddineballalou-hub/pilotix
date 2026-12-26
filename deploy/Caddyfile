@@ -56,36 +56,39 @@
 
 # S-01 (docs/copies.md): the work shared between 2 copies of the server, server and server2 (deploy/docker-compose.yml).
 # One route for every door above, so a copy is asked « are you well? » once every 2 seconds, not once per door.
-#  - a copy that is stopped takes no connection (refused, or its name no longer found: 2 s at most): nothing of the
-#    request was sent, the other copy gets it. After a few of those it is left aside for 5 s (fail_duration);
-#  - a copy that hangs (no answer to /api/health within 5 s, twice) gets nothing more until it answers again;
-#  - a request cut in the middle is never sent again when it can write (Caddy repeats a GET only): the copy may have
-#    done the work (AGENTS.md §3.7).
+#  - a copy that is stopped takes no connection (refused, or its name no longer found: 1 s at most): nothing of the
+#    request was sent, it is tried again until the other copy gets it;
+#  - a copy that hangs (no answer to its check within 5 s, twice) gets no new request until it answers again. Only this
+#    check decides: never fail_duration / max_fails, which also count a visitor's broken upload as the copy's failure
+#    (one visitor could then take both copies out: scripts/caddy-copies-test.sh). « ?up=1 »: is the program alive, without
+#    asking the database, which is the same one for both copies;
+#  - a request cut in the middle is never sent to the other copy (lb_retry_match matches nothing): the first may have done
+#    the work (AGENTS.md §3.7).
 (wellness) {
-	health_uri /api/health
+	health_uri /api/health?up=1
 	health_interval 2s
 	health_timeout 5s
 	health_fails 2
-	lb_try_duration 5s
+	lb_try_duration 10s
 	lb_try_interval 100ms
-	fail_duration 5s
+	lb_retry_match {
+		expression `false`
+	}
 	transport http {
-		dial_timeout 2s
+		dial_timeout 1s
 	}
 }
 &(copies) {
 	# live updates: one person's requests always reach the same copy (Socket.IO's « polling » needs it; a websocket stays
-	# on its copy by itself). Left aside at the first failure, else the same copy would be chosen again
+	# on its copy by itself)
 	@live path /live*
 	reverse_proxy @live server:3000 server2:3000 {
 		lb_policy client_ip_hash
-		max_fails 1
 		import wellness
 		import told
 	}
 	reverse_proxy server:3000 server2:3000 {
 		lb_policy round_robin
-		max_fails 3
 		import wellness
 		import told
 	}

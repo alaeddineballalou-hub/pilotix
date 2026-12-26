@@ -11,6 +11,9 @@ on:
       - deploy/update.sh
       - scripts/balance-test.sh
       - scripts/balance-test.mjs
+      - scripts/caddy-copies-test.sh
+      - scripts/caddy-copies-test.mjs
+      - deploy/second-copy.sh
       - packages/core/src/dbpools.ts
       - apps/server/src/live.ts
       - apps/server/Dockerfile
@@ -52,5 +55,6 @@ jobs:
         with:
           node-version: 22
       # the test itself plays screens (socket.io-client) from the runner
+      - run: bash scripts/caddy-copies-test.sh
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: bash scripts/balance-test.sh

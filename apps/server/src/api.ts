@@ -655,8 +655,10 @@ class ApiController {
 
   @Public()
   @Get('health')
-  async health() {
-    await this.core.t.platform.query('SELECT 1');
+  async health(@Query('up') up?: string) {
+    // « ?up=1 » (S-01, deploy/Caddyfile › wellness): is this copy alive? Without the database: a busy one must not take
+    // both copies out
+    if (up !== '1') await this.core.t.platform.query('SELECT 1');
     return { ok: true, time: new Date().toISOString() };
   }
 

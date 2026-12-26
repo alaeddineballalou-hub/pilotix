@@ -91,6 +91,11 @@ test('second copy: off by default, the server’s image and settings, no jobs, n
   assert.match(caddy, /^\timport server-\{\$SECOND_COPY:0\}$/m);
   // « polling » screens: always the same copy
   assert.match(caddy, /@live path \/live\*\n\treverse_proxy @live server:3000 server2:3000 \{\n\t\tlb_policy client_ip_hash\n/);
+  // only the copy's own check takes it out (a visitor's broken upload must not), and a cut request is never sent again
+  const copies = caddy.slice(caddy.indexOf('\n(wellness) {'), caddy.indexOf('\n# The platform\'s site'));
+  assert.match(copies, /health_uri \/api\/health\?up=1\n/);
+  assert.match(copies, /lb_retry_match \{\n\t\texpression `false`\n\t\}/);
+  assert.doesNotMatch(copies, /fail_duration|max_fails|unhealthy_/);
   // a refused word never reaches Caddy, and the secrets / e-mail restarts take the second copy too
   assert.match(read('deploy/install.sh'), /case "\$SECOND" in "" \| 0 \| 1\) ;;/);
   assert.match(read('deploy/update.sh'), /up -d --no-build server2/);
