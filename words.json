@@ -1102,6 +1102,10 @@
   "CI-02": {
    "hash": "0e7f616aeabf",
    "words": "Pilotix CI went red once on 26 Dec (multi-shop test): find out why, fix it or undo S-01"
+  },
+  "CI-03": {
+   "hash": "2a5b6c80e0ca",
+   "words": "The Android phone test tries again when a download site is busy, instead of going red"
   }
  },
  "decisions": {
