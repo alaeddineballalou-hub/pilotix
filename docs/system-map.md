@@ -91,10 +91,12 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
 - The Doctor with 2+ copies of the website (S-05b, `doctorcopies.ts`, only with `PROCESS_ROLE=web`): each copy keeps its
   lines in a place of its own in Redis (`pilotix:doctor:state`, then `pilotix:doctor:state:2`…`:8`), written every 10 s
   and held by a 30 s lease (`pilotix:doctor:copy:<n>`). Every report reads all the places, « Résolu » reaches every copy
-  and the lines of one that stopped; those stay until they are too old (24 h, 30 days for the error groups) or until the
-  next copy that starts takes the place with them. The silent worker's alerts leave from one copy at a time (Redis
+  and the lines of one that stopped; those stay until they are too old (24 h, 30 days for the error groups) or until
+  another copy takes the place with them: one that starts, or, for the first place, one that runs (one website alone
+  always ends in the first place, the key an older version reads). A « Résolu » is kept 10 minutes
+  (`pilotix:doctor:solved`) for a copy that was killed and could not hear it. The silent worker's alerts leave from one copy at a time (Redis
   `pilotix:doctor:teller`, else `platform.settings › doctor_teller`), replaced 15 minutes after its last word. Known
-  limits: a place taken by a new copy while Redis was away for its holder counts its lines twice; a 9th copy keeps its
+  limits: a 9th copy keeps its
   lines in memory only; Redis and the database both away for 15 minutes, an alert may leave from each copy.
   `scripts/doctorcopies-test.mjs`.
 - The small memory caches (S-03b, `cacheclear.ts`, whatever the role): a change made in one process (`CoreService.invalidate`,

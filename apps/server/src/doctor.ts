@@ -21,7 +21,7 @@ import { turnstileStatus } from './turnstile';
 import { appBuildReport } from './appbuilds';
 import { apiDayOf, apiDays, currentRequestId, currentRequestWho } from './apistats';
 import { cacheReport } from './cachestats';
-import { changeFreePlace, copyId, freePlace, holdPlace, myTurnToTell, placeKey, readPlaces, savePlace, takePlace } from './doctorcopies';
+import { changeFreePlace, copyId, freePlace, holdPlace, leaseKey, movePlace, myTurnToTell, placeKey, readPlaces, readSolved, savePlace, takePlace, tellSolved, type Solved } from './doctorcopies';
 import { newerWatch, readSamples, robotReport, type Sample as WatchSample, watchCopy, watchFrom, watchItems, watchState } from './watchers';
 import { listCuts } from './cuts';
 import { shieldGate, shieldItem } from './shields';
@@ -654,6 +654,47 @@ export class DoctorState {
     this.changes++;
   }
 
+  /**
+   * S-05b: take out what a saved copy holds: another process has those lines now, only what came after stays here.
+   * (The jobs' lines stay: a website runs none.)
+   */
+  forget(snap: DoctorSnapshot) {
+    for (const g of snap.seen) {
+      const cur = this.seen.get(keyOf(g));
+      if (!cur) continue;
+      const had = [...g.times];
+      cur.times = cur.times.filter((t) => {
+        const i = had.indexOf(t);
+        if (i >= 0) had.splice(i, 1);
+        return i < 0;
+      });
+      if (!cur.times.length) this.seen.delete(keyOf(g));
+    }
+    for (const [, h] of snap.history ?? []) {
+      const cur = this.history.get(histKeyOf(h.level, h.source, h.message));
+      if (cur && (cur.count -= h.count) <= 0) this.history.delete(histKeyOf(h.level, h.source, h.message));
+    }
+    for (const [day, l] of snap.fails ?? []) {
+      const m = this.failDays.get(day);
+      for (const [job, n] of m ? l : []) {
+        const left = (m!.get(job) ?? 0) - n;
+        if (left > 0) m!.set(job, left);
+        else m!.delete(job);
+      }
+    }
+    for (const f of snap.failed ?? []) {
+      const cur = this.failedJobs.get(failedKey(f));
+      if (cur && (cur.count -= f.count) <= 0) this.failedJobs.delete(failedKey(f));
+    }
+    for (const [host, b] of snap.breakers ?? []) {
+      const cur = this.breakers.get(host);
+      if (!cur) continue;
+      for (const [day, n] of Object.entries(b.days)) if ((cur.days[day] = (cur.days[day] ?? 0) - n) <= 0) delete cur.days[day];
+      if (!Object.keys(cur.days).length) this.breakers.delete(host);
+    }
+    this.changes++;
+  }
+
   /** Forget what is older than 24 h (and, when full, the oldest groups). */
   private prune(now: number, full = false) {
     for (const [k, s] of this.seen) {
@@ -1036,6 +1077,7 @@ export function watchProcess() {
 export const DOCTOR_KEY = 'pilotix:doctor:state';
 /** S-11a: the worker process's own Doctor lines (PROCESS_ROLE=worker): never written over the website's (S-11b reads them). */
 export const WORKER_DOCTOR_KEY = 'pilotix:doctor:worker';
+const KEEP_LINES = (HIST_DAYS + 1) * D;
 let docKeeper: IORedis | null = null;
 let docTimer: NodeJS.Timeout | null = null;
 let docSaved = -1;
@@ -1044,6 +1086,8 @@ let docKey = DOCTOR_KEY;
 let docCopies = false;
 let docPlace: number | null = null;
 let docTtl = 0;
+/** what the place holds of this copy's lines (read there, or written there last) */
+let docLast: DoctorSnapshot | null = null;
 /** The saved copy was read (or there was none): only then may it be written over (S-15a review). */
 let docRead = false;
 
@@ -1051,9 +1095,9 @@ let docReading: Promise<boolean> | null = null;
 let docPlacing: Promise<boolean> | null = null;
 
 /** S-05b: this copy's place, held again or taken (false: Redis away, or every place held by others: tried again later). */
-function ownPlace(): Promise<boolean> {
+function ownPlace(state: DoctorState): Promise<boolean> {
   if (!docCopies) return Promise.resolve(true);
-  docPlacing ??= ownPlaceOnce()
+  docPlacing ??= ownPlaceOnce(state)
     .catch(() => false)
     .finally(() => {
       docPlacing = null;
@@ -1061,17 +1105,63 @@ function ownPlace(): Promise<boolean> {
   return docPlacing;
 }
 
-async function ownPlaceOnce(): Promise<boolean> {
+async function ownPlaceOnce(state: DoctorState): Promise<boolean> {
   const r = docKeeper;
   if (!r || r.status !== 'ready') return false;
-  if (docPlace !== null && (await holdPlace(r, docPlace, copyId(), docTtl))) return true;
-  // none yet, or lost (Redis was away longer than the lease, and a copy that started took it with its lines)
+  if (docPlace !== null && (await holdPlace(r, docPlace, copyId(), docTtl))) {
+    if (docPlace !== 1 && docRead) await moveToFirst(r, docPlace, state);
+    return true;
+  }
+  // lost (Redis was away longer than the lease): the lines written there are the new holder's, never counted twice
+  if (docPlace !== null && docLast) state.forget(docLast);
+  docLast = null;
+  // none yet, or lost
   docPlace = await takePlace(r, copyId(), docTtl);
   if (docPlace === null) return false;
   docKey = placeKey(docPlace);
   docRead = false;
   docSaved = -1;
   return true;
+}
+
+/**
+ * The first place is free (its copy stopped, or was killed by an update before this one started): this copy moves there,
+ * the lines of both as one. So one website alone always ends in the first place, the one an older version reads.
+ */
+async function moveToFirst(r: IORedis, from: number, state: DoctorState): Promise<void> {
+  const me = copyId();
+  if ((await r.set(leaseKey(1), me, 'PX', docTtl, 'NX')) !== 'OK') return;
+  const left = callsGoOn(afterSolved(readJson(await r.get(DOCTOR_KEY)), await readSolved(r).catch(() => [])));
+  const both = new DoctorState(state.version, { startedAt: state.startedAt });
+  both.restore(left);
+  const mine = state.snapshot();
+  both.restore(mine);
+  const lines = both.snapshot();
+  if (!(await movePlace(r, from, 1, me, JSON.stringify(lines), KEEP_LINES))) return;
+  state.restore(left);
+  docPlace = 1;
+  docKey = DOCTOR_KEY;
+  docLast = lines;
+  docSaved = -1;
+}
+
+const readJson = (raw: string | null): unknown => {
+  try {
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** S-05b: saved lines, without what a later « Résolu » forgot (their copy was killed, or away: it did not hear it). */
+function afterSolved(lines: unknown, solved: Solved[]): unknown {
+  const at = (lines as DoctorSnapshot | null)?.at;
+  const late = typeof at === 'number' ? solved.filter((s) => s.at > at) : [];
+  if (!late.length) return lines;
+  const old = new DoctorState();
+  old.restore(lines);
+  for (const s of late) resolveLines(old, s.id, s.keys);
+  return old.snapshot();
 }
 
 /** Reads the saved copy back once Redis answers; false while it does not (tried again at the next tick). */
@@ -1101,7 +1191,14 @@ async function readDoctorOnce(state: DoctorState): Promise<boolean> {
     return false;
   }
   try {
-    if (raw) state.restore(callsGoOn(JSON.parse(raw)));
+    if (raw) {
+      const lines = callsGoOn(docCopies ? afterSolved(JSON.parse(raw), await readSolved(docKeeper).catch(() => [])) : JSON.parse(raw));
+      state.restore(lines);
+      // what was read, in the shape it is kept (an older version's copy may lack some lists)
+      const read = new DoctorState();
+      read.restore(lines);
+      docLast = docCopies ? read.snapshot() : null;
+    }
   } catch {
     /* an unreadable copy: nothing to keep from it, it is written over */
   }
@@ -1119,6 +1216,7 @@ export async function keepDoctor(redisUrl: string, state: DoctorState = doctorSt
   docKey = key ?? DOCTOR_KEY;
   docCopies = !key && config.processRole === 'web';
   docPlace = null;
+  docLast = null;
   docTtl = 3 * every;
   docRead = false;
   docKeeper = new IORedis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1, connectTimeout: 2500, enableOfflineQueue: false });
@@ -1128,7 +1226,7 @@ export async function keepDoctor(redisUrl: string, state: DoctorState = doctorSt
   } catch {
     /* Redis away: in memory only until it answers (ioredis keeps trying) */
   }
-  if (await ownPlace()) await readDoctor(state);
+  if (await ownPlace(state)) await readDoctor(state);
   docTimer = setInterval(() => void saveDoctor(state), every);
   docTimer.unref?.();
 }
@@ -1136,15 +1234,18 @@ export async function keepDoctor(redisUrl: string, state: DoctorState = doctorSt
 /** Written only when something changed since the last time; kept 31 days (S-15d: the error groups of 30 days; the rest is 24 h). */
 export async function saveDoctor(state: DoctorState = doctorState): Promise<void> {
   if (!docKeeper || docKeeper.status !== 'ready') return;
-  if (!(await ownPlace()) || !(await readDoctor(state))) return;
+  if (!(await ownPlace(state)) || !(await readDoctor(state))) return;
   const changes = state.changes;
   if (changes === docSaved) return;
   try {
     // S-11b: the worker's copy also carries its last watch (robot, outside, data), which the website's Doctor shows
     const snap = config.processRole === 'worker' ? { ...state.snapshot(), watch: watchCopy() } : state.snapshot();
-    const keep = (HIST_DAYS + 1) * D;
-    if (docPlace === null) await docKeeper.set(docKey, JSON.stringify(snap), 'PX', keep);
-    else if (!(await savePlace(docKeeper, docPlace, copyId(), docTtl, JSON.stringify(snap), keep))) return; // lost just now: another place next time
+    if (!docCopies) await docKeeper.set(docKey, JSON.stringify(snap), 'PX', KEEP_LINES);
+    else {
+      // lost just now: another place next time
+      if (docPlace === null || !(await savePlace(docKeeper, docPlace, copyId(), docTtl, JSON.stringify(snap), KEEP_LINES))) return;
+      docLast = snap;
+    }
     docSaved = changes;
   } catch {
     /* next minute */
@@ -1158,6 +1259,7 @@ export async function stopKeepingDoctor(state: DoctorState = doctorState): Promi
   // the next copy that starts goes on from its lines
   if (docPlace !== null && docKeeper?.status === 'ready') await freePlace(docKeeper, docPlace, copyId()).catch(() => null);
   docPlace = null;
+  docLast = null;
   docCopies = false;
   docKeeper?.disconnect();
   docKeeper = null;
@@ -1233,7 +1335,13 @@ export async function readWorkerDoctor(role: ProcessRole = config.processRole): 
 /** S-05b: every copy of the website but this process (none: PROCESS_ROLE unset, or Redis away). */
 async function readSites(role: ProcessRole) {
   if (role === 'all' || !docKeeper || docKeeper.status !== 'ready') return [];
-  return readPlaces(docKeeper, docPlace).catch(() => []);
+  const r = docKeeper;
+  const [places, solved] = await Promise.all([readPlaces(r, docPlace).catch(() => []), readSolved(r).catch(() => [])]);
+  // `at`: when the copy wrote them; one that is gone calls no outside service any more
+  return places.map((p) => {
+    const lines = afterSolved(p.lines, solved);
+    return { ...p, at: (p.lines as DoctorSnapshot | null)?.at ?? 0, lines: p.live ? lines : callsGoOn(lines) };
+  });
 }
 
 /** S-11e1: the worker writes its copy every 10 s when something changed (a job runs every 30 s): silent this long = stopped. */
@@ -1305,31 +1413,26 @@ export async function resolveFromPeer(raw: string, role: ProcessRole = config.pr
 
 /**
  * S-11b: « Résolu » sent to the other processes, then the report waits (2 s at most) until their copies are written
- * again, so the page shown right after the click no longer has the lines it forgot. S-05b: the lines of a website that
- * stopped are done here, nobody else would.
+ * again, so the page shown right after the click no longer has the lines it forgot. S-05b: it is also kept a while for a
+ * website that was killed and cannot hear it (afterSolved), and done at once on the lines of one that stopped before.
  */
 async function resolveElsewhere(id: string, role: ProcessRole, keys?: string[], wait = 2000) {
   const r = docKeeper;
   if (role === 'all' || !r || r.status !== 'ready') return;
   const t = Date.now();
   try {
+    await tellSolved(r, { id, keys, at: t });
     await r.publish(DOCTOR_CMD_CHANNEL, JSON.stringify({ id, from: role, by: copyId(), keys }));
   } catch {
     return;
   }
-  for (const s of await readSites(role))
-    if (!s.live)
-      await changeFreePlace(r, s.n, copyId(), (lines) => {
-        const old = new DoctorState();
-        old.restore(lines);
-        resolveLines(old, id, keys);
-        return old.snapshot();
-      }).catch(() => null);
+  const solved = await readSolved(r).catch((): Solved[] => [{ id, keys, at: t }]);
+  for (const s of await readSites(role)) if (!s.live) await changeFreePlace(r, s.n, copyId(), (lines) => afterSolved(lines, solved)).catch(() => null);
   const done = (x: unknown) => ((x as DoctorSnapshot | null)?.at ?? 0) >= t;
   while (Date.now() - t < wait) {
     await new Promise((ok) => setTimeout(ok, 100));
     const [worker, sites] = await Promise.all([role === 'web' ? readWorkerDoctor(role) : null, readSites(role)]);
-    if ((role !== 'web' || done(worker)) && sites.every((s) => !s.live || done(s.lines))) return;
+    if ((role !== 'web' || done(worker)) && sites.every((s) => !s.live || s.at >= t)) return;
   }
 }
 

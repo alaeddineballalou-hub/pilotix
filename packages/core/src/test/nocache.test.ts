@@ -211,6 +211,7 @@ const KEPT: Record<string, string[]> = {
     'apps/server/src/cachestats.ts#days',
     'apps/server/src/doctor.ts#breakers',
     'apps/server/src/doctor.ts#couriers',
+    'apps/server/src/doctor.ts#docLast',
     'apps/server/src/doctor.ts#docPlacing',
     'apps/server/src/doctor.ts#docReading',
     'apps/server/src/doctor.ts#failDays',
@@ -470,7 +471,7 @@ test('each cache keeps for its time of CACHE_MS and counts its reads', () => {
 });
 
 /** The files that talk to Redis (queues, counters, words between the copies). None keeps a shop's money, stock or statuses there. */
-const REDIS = ['apistats', 'appbuilds', 'bothlock', 'cacheclear', 'cachestats', 'doctor', 'hookqueue', 'jobs', 'limits', 'liverelay', 'mailqueue', 'queuewait', 'ratelimit', 'zrshare'];
+const REDIS = ['apistats', 'appbuilds', 'bothlock', 'cacheclear', 'cachestats', 'doctor', 'doctorcopies', 'hookqueue', 'jobs', 'limits', 'liverelay', 'mailqueue', 'queuewait', 'ratelimit', 'zrshare'];
 test('no new file talks to Redis without its line', () => {
   const found = HOMES.flatMap(files).filter((f) => /from ['"](ioredis|bullmq)['"]|(require|import)\(['"](ioredis|bullmq)['"]\)/.test(readFileSync(join(ROOT, f), 'utf8')));
   assert.deepEqual(found.sort(), REDIS.map((n) => `apps/server/src/${n}.ts`).sort(), 'a new file keeping answers in Redis is a cache too: never money, stock or statuses');
