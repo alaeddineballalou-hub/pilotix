@@ -3,7 +3,7 @@
 With 2 or more copies of the website (S-05) a request can land on any of them. This page lists what a copy still keeps
 for itself: shared with the others, or left there on purpose with what it costs. The live server runs one website and
 one worker today. Tests: `scripts/copies-test.mjs`, `cacheclear-test.mjs`, `doctorcopies-test.mjs`, `split-test.mjs`,
-`two-copies-test.mjs`.
+`two-copies-test.mjs`, `balance-test.sh`.
 
 ## Running 2 copies (S-05d) — on local staging only
 
@@ -28,11 +28,41 @@ PostgreSQL's 100 connections. `dbpools.ts › TWO_COPIES` has sizes that fit, 91
 | each website | 16 | 16 |
 | the worker | 16 | 4 |
 
-The live server (one website, one worker: 87 at most) keeps today's sizes. **S-01 must set these before a second website
-starts.** They are checked for fitting, not for speed: the load test of `docs/load.md` has not been run with them.
+The live server (one website, one worker: 87 at most) keeps today's sizes. `SECOND_COPY=1` (below) gives these to each
+process by itself (`dbpools.ts › poolsFor`). Their speed: `docs/load.md`, « S-01 ».
 
-**Not ready for the live server yet (S-01).** Socket.IO may fall back to `polling`, whose requests must all reach the same
-copy: `spread.mjs` does not do that, Caddy will have to. The live server's own sharing and health checks are S-01's too.
+Socket.IO may fall back to `polling`, whose requests must all reach the same copy: `spread.mjs` does not do that, Caddy does.
+
+## Two copies on the real server (S-01) — ready, switched off
+
+**One switch, `SECOND_COPY` in `deploy/.env`** (0 or missing = one copy, today; any other word than 0 or 1 is refused).
+Turning it on is a decision for the owner, when the trigger below is reached: set `SECOND_COPY=1`, then run
+`sudo /opt/pilotix/deploy/install.sh`. The update's log says « Second copy: OK ». Back: `SECOND_COPY=0`, the same command.
+Off, Caddy's rules are the same as before, line for line.
+
+What it does (`deploy/docker-compose.yml › server2`, `deploy/Caddyfile › copies`):
+
+- a second box of the website starts, once the first one answers (the database steps are the first one's); no jobs in it;
+- each process takes the smaller database pools above;
+- Caddy gives each request to the other copy in turn; a screen's live updates always go to the same copy (by the
+  visitor's address: people behind one address share one copy, for live updates only);
+- each copy is asked `/api/health` every 2 s (5 s to answer, out after 2 failures, back at the first good answer).
+
+What `scripts/balance-test.sh` checks (real images, real Caddy; workflow « Worker box ») — measured on this PC, 26 Dec 2026:
+
+| What happens to one copy | What people see |
+|---|---|
+| Killed while orders come in | The other one takes them, none refused; the slowest took 0.5 s. A request being worked at that very moment is answered as an error: its order is there once or not at all, never twice |
+| Frozen (its door open, no answer) | Requests sent to it wait until it is out: 8.6 s; then all go to the other one |
+| Started again | It takes its share by itself; screens connected all along stay connected |
+
+Known limits:
+
+- An update still restarts both copies together: a few seconds without the site, as today.
+- Both copies are on one machine: the machine stopped = the site stopped. A second machine is another decision.
+- The second copy waits for the first one when it starts: started alone while the first is broken, it serves nobody.
+- A database too slow to answer `/api/health` in 5 s takes both copies out: people get an error at once instead of waiting.
+- Not tried: the live server itself, its memory (one more website: a few hundred MB), Cloudflare in front of two copies.
 
 ### When to run 2 copies live (the trigger)
 

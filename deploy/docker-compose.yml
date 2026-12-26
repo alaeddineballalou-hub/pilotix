@@ -57,6 +57,9 @@ services:
       # what this box runs: the website only. Going back to one box without an update: SERVER_ROLE=all in deploy/.env, then
       # « docker compose … up -d server worker » (the jobs run here again and the worker rests: never both)
       PROCESS_ROLE: ${SERVER_ROLE:-web}
+      # S-01: 1 = a second copy of the website (« server2 » below); each process then takes fewer database connections
+      # (packages/core/src/dbpools.ts › poolsFor)
+      SECOND_COPY: ${SECOND_COPY:-0}
       PORT: "3000"
       DATABASE_URL: postgres://pilotix:${POSTGRES_PASSWORD}@postgres:5432/pilotix
       REDIS_URL: redis://redis:6379
@@ -112,6 +115,28 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
 
+  # S-01: the second copy of the website, for the day one is not enough (docs/copies.md says when, and it is a decision).
+  # None today. SECOND_COPY=1 in deploy/.env, then deploy/install.sh: it starts and Caddy shares the requests
+  # (deploy/Caddyfile › copies); back to 0 the same way, its box goes away. The same image and settings; it does no
+  # database step (« server » does them) and waits until « server » answers. Never the jobs, whatever SERVER_ROLE says.
+  server2:
+    <<: *logs
+    build: *server-build
+    restart: unless-stopped
+    init: true
+    command: ["node", "apps/server/dist/main.js"]
+    environment:
+      <<: *server-env
+      PROCESS_ROLE: web
+      WAITS_FOR_SITE: http://server:3000/api/health
+    deploy:
+      replicas: ${SECOND_COPY:-0}
+    volumes: ["/opt/pilotix-backups:/backups:ro", "media:/data/media", "spysock:/run/spy:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+      server: { condition: service_started }
+
   # the background jobs (courier sync, planned posts, reminders, the night's work, received messages: apps/server/src/jobs.ts,
   # hookqueue.ts) in a box of their own: a heavy one never slows the agents' screens. The server's image and settings, no
   # door open. The database steps are the server's alone: this box waits until the site answers (steps done), then starts.
@@ -147,6 +172,7 @@ services:
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN}
+      SECOND_COPY: ${SECOND_COPY:-0}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes: [caddydata:/data, caddyconfig:/config]
     depends_on: [server]

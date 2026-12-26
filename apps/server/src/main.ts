@@ -110,6 +110,8 @@ async function bootstrapWorker() {
 
 async function bootstrap() {
   if (config.processRole === 'worker') return bootstrapWorker();
+  // S-01: the second copy of the website starts once the first one answers (the database steps are done)
+  await waitForSite(config.waitsForSite, (m) => new Logger('Pilotix').log(m), undefined, 'second copy');
   // the saved secrets (couriers' keys, tokens): sealed as they are written, opened as they are read (DATA_KEY)
   const sealing = startSecretBox(process.env.DATA_KEY, process.env.DATA_KEY_OLD);
   // the Doctor (control room) keeps every error and warning the server writes

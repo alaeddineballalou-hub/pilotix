@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { busyPageHtml, connectionsOf, copiesThatFit, CUSTOMERS_BUSY, DB_POOLS, isPoolWaitTimeout, POOL_WAIT_TIMEOUT, TWO_COPIES } from '../dbpools';
+import { busyPageHtml, connectionsOf, copiesThatFit, CUSTOMERS_BUSY, DB_POOLS, isPoolWaitTimeout, POOL_WAIT_TIMEOUT, poolsFor, secondCopy, TWO_COPIES } from '../dbpools';
 
 const ROOT = join(__dirname, '..', '..', '..', '..');
 const read = (f: string) => readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
@@ -38,6 +38,17 @@ test('dbpools: 2 websites + the worker (S-05d) — too many with today’s pools
   assert.ok(2 * website.customers >= DB_POOLS.customers && 2 * website.team >= DB_POOLS.team);
 });
 
+test('dbpools: SECOND_COPY (S-01) — unset or 0: today’s pools; 1: the sizes that fit; anything else stops the start', () => {
+  const today = { team: DB_POOLS.team, customers: DB_POOLS.customers };
+  for (const off of [undefined, '', ' ', '0']) assert.equal(secondCopy(off), false);
+  assert.equal(secondCopy('1'), true);
+  for (const bad of ['2', 'yes', 'true', '01']) assert.throws(() => secondCopy(bad), /SECOND_COPY/);
+  for (const role of ['web', 'worker', 'all'] as const) assert.deepEqual(poolsFor(role, false), today);
+  assert.deepEqual(poolsFor('web', true), TWO_COPIES.website);
+  assert.deepEqual(poolsFor('all', true), TWO_COPIES.website);
+  assert.deepEqual(poolsFor('worker', true), TWO_COPIES.worker);
+});
+
 test('dbpools: the live database keeps PostgreSQL’s default max_connections (the number copiesThatFit counts on)', () => {
   const compose = read('deploy/docker-compose.yml');
   const set = /max_connections\s*=\s*(\d+)/.exec(compose);
@@ -66,8 +77,9 @@ test('dbpools: the busy page reloads by itself after Retry-After, in French and 
 
 test('dbpools: the server uses these numbers — the waiting limit on the customers’ pool only, the busy answer from the filter', () => {
   const config = read('apps/server/src/config.ts');
-  assert.match(config, /DB_POOL_MAX \|\| DB_POOLS\.team/);
-  assert.match(config, /DB_PUBLIC_POOL_MAX \?\? DB_POOLS\.customers/);
+  assert.match(config, /pools = poolsFor\(processRole\(process\.env\.PROCESS_ROLE\), secondCopy\(process\.env\.SECOND_COPY\)\)/);
+  assert.match(config, /DB_POOL_MAX \|\| pools\.team/);
+  assert.match(config, /DB_PUBLIC_POOL_MAX \?\? pools\.customers/);
   assert.match(config, /DB_PUBLIC_WAIT_MS \?\? DB_POOLS\.customersWaitMs/);
   const svc = read('apps/server/src/core.service.ts');
   assert.match(svc, /readonly pool = openPool\(\);/); // the team's pool: no waiting limit

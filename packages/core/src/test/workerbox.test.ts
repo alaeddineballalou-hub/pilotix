@@ -72,3 +72,27 @@ test('workerbox: an update stops the jobs before the switch; a restart takes bot
   const deploy = read('.github/workflows/deploy.yml');
   assert.ok(deploy.indexOf("grep -q '^Worker: NOT STARTED'") > deploy.indexOf('The server took the version that was checked'));
 });
+
+// S-01: the second copy of the website. At work, with the real boxes and Caddy: scripts/balance-test.sh
+test('second copy: off by default, the server’s image and settings, no jobs, no database step, one switch for all', () => {
+  const s = block('server2');
+  assert.match(s, /^    build: \*server-build$/m);
+  assert.match(s, /^      <<: \*server-env$/m);
+  assert.match(s, /^      PROCESS_ROLE: web$/m);
+  assert.match(s, /^      replicas: \$\{SECOND_COPY:-0\}$/m);
+  assert.match(s, /^    command: \["node", "apps\/server\/dist\/main\.js"\]$/m);
+  assert.match(s, /^      WAITS_FOR_SITE: http:\/\/server:3000\/api\/health$/m);
+  assert.doesNotMatch(s, /ports:/);
+  const volumes = (x: string) => /^    volumes: (\[.*\])$/m.exec(x)?.[1];
+  assert.equal(volumes(s), volumes(block('server')));
+  // the pools (server-env: the server, the second copy, the worker) and Caddy read the same switch
+  for (const b of ['server', 'web']) assert.match(block(b), /^      SECOND_COPY: \$\{SECOND_COPY:-0\}$/m, b);
+  const caddy = read('deploy/Caddyfile');
+  assert.match(caddy, /^\timport server-\{\$SECOND_COPY:0\}$/m);
+  // « polling » screens: always the same copy
+  assert.match(caddy, /@live path \/live\*\n\treverse_proxy @live server:3000 server2:3000 \{\n\t\tlb_policy client_ip_hash\n/);
+  // a refused word never reaches Caddy, and the secrets / e-mail restarts take the second copy too
+  assert.match(read('deploy/install.sh'), /case "\$SECOND" in "" \| 0 \| 1\) ;;/);
+  assert.match(read('deploy/update.sh'), /up -d --no-build server2/);
+  assert.match(read('deploy/set-email.sh'), /up -d server2 >/);
+});

@@ -112,6 +112,8 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   update's log. Back to one box without an update: `SERVER_ROLE=all` in `deploy/.env`, then `docker compose … up -d server
   worker` (the worker rests). Going back to an older version: `update.sh` takes the worker's box away. Tested with real
   containers in `scripts/workerbox-test.sh`.
+- A second copy of the website (S-01), off: `SECOND_COPY=1` in `deploy/.env` starts `server2` and Caddy shares the
+  requests between the two (`docs/copies.md`, `scripts/balance-test.sh`).
 - ZR's limits and a silent worker (S-11e1): with two processes, both take their ZR turns from the same buckets in Redis
   (`zrshare.ts`, `pilotix:zr:*`; ZR counts the server's address as one), alone in memory while Redis is away; the red
   alerts, sent by the worker, leave from the website once the worker is silent for 20 minutes (`watchers.ts ›

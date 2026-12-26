@@ -1,5 +1,5 @@
-# S-11e2: the server's and the worker's boxes with the real images (deploy/docker-compose.yml, scripts/workerbox-test.sh),
-# when the files that make them change.
+# S-11e2: the server's and the worker's boxes with the real images (deploy/docker-compose.yml, scripts/workerbox-test.sh);
+# S-01: 2 copies of the website behind the real Caddy rules (scripts/balance-test.sh), when the files that make them change.
 name: Worker box
 
 on:
@@ -7,7 +7,12 @@ on:
     branches: [main, 'preview/**']
     paths:
       - deploy/docker-compose.yml
+      - deploy/Caddyfile
       - deploy/update.sh
+      - scripts/balance-test.sh
+      - scripts/balance-test.mjs
+      - packages/core/src/dbpools.ts
+      - apps/server/src/live.ts
       - apps/server/Dockerfile
       - apps/server/src/main.ts
       - apps/server/src/config.ts
@@ -34,3 +39,18 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/workerbox-test.sh
+
+  two:
+    name: Two copies behind Caddy (real images)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # the test itself plays screens (socket.io-client) from the runner
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: bash scripts/balance-test.sh

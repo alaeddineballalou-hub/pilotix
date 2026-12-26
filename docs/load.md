@@ -156,3 +156,29 @@ one server copy opens at most 20 (team) + 20 (customers) = 40; with the 3 kept f
 `dbpools.ts` computes it and `dbpools.test.ts` checks it against `deploy/docker-compose.yml`: S-05 must lower the
 pools or raise `max_connections` before a third copy. The worker counts as a copy: 2 websites + the worker do not fit
 with today's pools. The sizes that do (91 of 100) are in [copies.md](copies.md) (S-05d).
+
+## S-01 — one copy against two, with the smaller pools (26 Dec 2026)
+
+Same PC, same made-up data (5 × 50,000 orders), 1 000 at once straight away, 40 s each, worker running beside. Two
+copies: each with `SECOND_COPY=1`'s pools (16 + 16; the worker 16 + 4), shared in turn by `scripts/spread.mjs`. One run each.
+
+| | One copy (20 + 20) | Two copies (16 + 16 each) |
+|---|---|---|
+| Requests per second | 117 | 145 |
+| Errors | 0 % | 0 % |
+| Orders placed by the customers | 817 | 1 465 |
+| Landing page p50 / p95 | 4.6 s / 14.8 s | 1.0 s / 11.7 s |
+| Landing order p50 / p95 | 3.2 s / 4.7 s | 1.5 s / 9.8 s |
+| `orders.list` p50 / p95 | 654 ms / 2.3 s | 298 ms / 1.0 s |
+| `orders.counts` p50 / p95 | 1.5 s / 4.5 s | 644 ms / 2.4 s |
+| Database connections open, most seen (busy) | 51 (29) | 78 (45) |
+| `/api/health`, slowest answer | 224 ms | 306 ms |
+
+The smaller pools hold: more work done, no error, under PostgreSQL's 100. Two copies help the agents most; at 1 000 the
+customers' slowest pages and orders stay slow (the database). `/api/health` answers far under the 5 s after which Caddy
+leaves a copy out.
+
+**A first run with two copies is not in the table**: PostgreSQL itself crashed at its end (signal 11, on a plain count of
+Suivi's statuses) and restarted by itself; 9 errors were counted before that, their cause not found. It did not happen
+again in the second run. Node and the tests' database have crashed the same way on this PC before (ledger): the PC's
+memory is worth a check.

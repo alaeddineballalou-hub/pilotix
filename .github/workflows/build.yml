@@ -16,6 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker run --rm -e DOMAIN=example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      # the same with 2 copies of the website (SECOND_COPY=1, S-01; at work: workerbox.yml › Two copies)
+      - run: docker run --rm -e DOMAIN=example.com -e SECOND_COPY=1 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       # the production compose file (every update uses it) is well formed, AI Spy's browser box included (--profile spy)
       - name: Compose file (docker compose config)
         run: |

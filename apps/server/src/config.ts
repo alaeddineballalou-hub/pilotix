@@ -1,4 +1,4 @@
-import { DB_POOLS, processRole, readOldLoginKey } from '@pilotix/core';
+import { DB_POOLS, poolsFor, processRole, readOldLoginKey, secondCopy } from '@pilotix/core';
 // server-only (node:crypto): at its own path, never through the package's index (integrity.ts)
 import { integrityMode } from '@pilotix/core/dist/appintegrity';
 import { resolve } from 'path';
@@ -36,16 +36,19 @@ export const PRIVATE_PROXIES = 'loopback,linklocal,uniquelocal';
 /** Values anyone can read in the code: never a key in production. */
 const publicKey = (s: string) => /change-me|dev-only|example/i.test(s) || CI_ONLY_SECRETS.JWT_SECRET.includes(s.trim());
 
+/** S-01: this process's database connections, fewer each when a second copy of the website runs (core dbpools.ts) */
+const pools = poolsFor(processRole(process.env.PROCESS_ROLE), secondCopy(process.env.SECOND_COPY));
+
 export const config = {
   port: Number(process.env.PORT || 3000),
   databaseUrl: need('DATABASE_URL', 'postgres://pilotix:pilotix_dev_only@localhost:5432/pilotix'),
-  dbPoolMax: Number(process.env.DB_POOL_MAX || DB_POOLS.team),
+  dbPoolMax: Number(process.env.DB_POOL_MAX || pools.team),
   /**
    * connections kept for the customers (landing pages, their orders): busy screens never make a customer wait for them
    * (0: none). R-08a: 20 (was 6, the first thing to break at 1 000 people at once, docs/load.md); both pools on every
    * server copy stay under PostgreSQL's max_connections (core dbpools.ts › copiesThatFit)
    */
-  dbPublicPoolMax: Math.max(0, Number(process.env.DB_PUBLIC_POOL_MAX ?? DB_POOLS.customers)),
+  dbPublicPoolMax: Math.max(0, Number(process.env.DB_PUBLIC_POOL_MAX ?? pools.customers)),
   /** R-08a: a customer's page waits at most this long for one of those connections, then answers « réessayez » (0: no limit, the default: docs/load.md) */
   dbPublicWaitMs: Math.max(0, Number(process.env.DB_PUBLIC_WAIT_MS ?? DB_POOLS.customersWaitMs) || 0),
   /**
@@ -72,6 +75,8 @@ export const config = {
   serverRole: processRole(process.env.SERVER_ROLE || 'web'),
   /** S-11e2: the worker starts once this address answers: the server has then done the database steps (empty: at once) */
   workerWaitsFor: (process.env.WORKER_WAITS_FOR || '').trim(),
+  /** S-01, the second copy of the website only: the same wait (the first copy does the database steps) */
+  waitsForSite: (process.env.WAITS_FOR_SITE || '').trim(),
   jwtSecret: (() => {
     const s = need('JWT_SECRET', 'dev-only-secret-change-me-0123456789abcdef');
     if (prod && s.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');

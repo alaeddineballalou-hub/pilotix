@@ -54,6 +54,7 @@ rm -f "$ENV.new"
 echo "==> Restarting the server with the new e-mail settings (a few seconds)"
 C="docker compose -f deploy/docker-compose.yml --env-file deploy/.env"
 $C up -d server worker >/dev/null
+$C up -d server2 >/dev/null # the second copy of the website, when there is one (S-01)
 HEALTH="fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 for i in $(seq 1 60); do $C exec -T server node -e "$HEALTH" >/dev/null 2>&1 && break; sleep 2; done
 

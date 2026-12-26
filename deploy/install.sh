@@ -141,6 +141,11 @@ if [ "$(grep -E '^PG_ARCHIVE_MODE=' deploy/.env | tail -1 | cut -d= -f2-)" != "$
 fi
 echo "==> Change log (WAL) off the server every minute: $wal_on"
 
+# S-01: one copy of the website (0) or two (1), docs/copies.md. Any other word is refused before anything stops: Caddy
+# would not start with it
+SECOND=$(grep -E '^SECOND_COPY=' deploy/.env | tail -1 | cut -d= -f2- || true)
+case "$SECOND" in "" | 0 | 1) ;; *) echo "ERROR: SECOND_COPY in deploy/.env must be 0 or 1. The site keeps the version that runs." >&2; exit 1 ;; esac
+
 echo "==> Building and starting (the first time takes 5-10 minutes)"
 # S-15d: the version that goes live (its git sha): the server tags each error with it (Doctor › 30 days)
 export APP_VERSION="$(git -C "$DIR" rev-parse --short=12 HEAD 2>/dev/null || true)"
@@ -197,6 +202,17 @@ if $C exec -T server node -e "$HEALTH" >/dev/null 2>&1; then
 else
   echo "Server: NOT ANSWERING on the server itself (see: $C logs --tail 80 server)"
   safe_log 2000 40
+fi
+
+# S-01: the second copy, when there is one (without it the site still works: Caddy sends everything to the first)
+if [ "$SECOND" = 1 ] && [ "$KEPT" = 0 ]; then
+  for i in $(seq 1 30); do $C exec -T server2 node -e "$HEALTH" >/dev/null 2>&1 && break; sleep 2; done
+  if $C exec -T server2 node -e "$HEALTH" >/dev/null 2>&1; then
+    echo "Second copy: OK (the requests are shared between two copies)"
+  else
+    echo "Second copy: NOT ANSWERING, the first one does all the work (see: $C logs --tail 80 server2)"
+    safe_log 300 30 server2
+  fi
 fi
 
 # the background jobs' box, in one line the Deploy button reads too: only what it wrote since this start counts, and it

@@ -1,3 +1,5 @@
+import type { ProcessRole } from './processrole';
+
 /**
  * R-08a: the database connections of one server copy (`apps/server/src/core.service.ts › openPool`).
  *
@@ -52,12 +54,27 @@ export function copiesThatFit(team: number = DB_POOLS.team, customers: number = 
  * of PostgreSQL's 100 (`connectionsOf`), so the day a second website starts (S-01), each process gets these instead
  * (DB_POOL_MAX, DB_PUBLIC_POOL_MAX): 91 in all, max_connections unchanged. Together the two websites have 32 + 32, more
  * than the one of today (20 + 20). The worker keeps a few for the customers' saved messages (hookqueue.ts › intake).
- * Not used on the live server: `scripts/staging-local.sh --two` and `scripts/two-copies-test.mjs` run with them.
+ * Used when SECOND_COPY=1 (`poolsFor`, S-01: not the live server today), by `scripts/staging-local.sh --two` and by
+ * `scripts/two-copies-test.mjs`.
  */
 export const TWO_COPIES = {
   website: { team: 16, customers: 16 },
   worker: { team: 16, customers: 4 },
 } as const;
+
+/** SECOND_COPY (deploy/.env): 1 = a second copy of the website runs; empty or 0 = one. Any other word stops the start. */
+export function secondCopy(raw: string | undefined): boolean {
+  const v = String(raw ?? '').trim();
+  if (v === '' || v === '0') return false;
+  if (v === '1') return true;
+  throw new Error(`SECOND_COPY must be 0 or 1: got « ${raw} »`);
+}
+
+/** The pools of one process when DB_POOL_MAX and DB_PUBLIC_POOL_MAX say nothing (apps/server/src/config.ts). */
+export function poolsFor(role: ProcessRole, second: boolean): { team: number; customers: number } {
+  if (!second) return { team: DB_POOLS.team, customers: DB_POOLS.customers };
+  return role === 'worker' ? TWO_COPIES.worker : TWO_COPIES.website;
+}
 
 /** The most connections PostgreSQL is asked for when these processes run together, its own and the others' included. */
 export function connectionsOf(processes: readonly { team: number; customers: number }[]): number {

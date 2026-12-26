@@ -61,6 +61,7 @@ if [ "$MODE" = secrets ]; then
   if [ "$changed" = 1 ]; then
     echo "==> The server takes the new secret (it restarts, a few seconds)"
     $C up -d --no-build server worker
+    $C up -d --no-build server2 # the second copy of the website, when there is one (S-01)
   fi
   exit 0
 fi
@@ -114,6 +115,17 @@ if ! grep -q '^  worker:' deploy/docker-compose.yml; then
     # shellcheck disable=SC2086
     docker rm -f $OLD >/dev/null
     trap - EXIT
+  fi
+fi
+
+# S-01: going back to a version of before the second copy of the website: its box would stay, with the newer version. It
+# holds no data: taken away (« server » alone answers meanwhile)
+if ! grep -q '^  server2:' deploy/docker-compose.yml; then
+  SECOND_BOX=$(docker ps -aq --filter label=com.docker.compose.project=pilotix --filter label=com.docker.compose.service=server2)
+  if [ -n "$SECOND_BOX" ]; then
+    echo "    this version has no second copy of the website: its box is taken away"
+    # shellcheck disable=SC2086
+    docker rm -f $SECOND_BOX >/dev/null
   fi
 fi
 

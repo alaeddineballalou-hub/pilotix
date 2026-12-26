@@ -23,7 +23,8 @@ RUN sh scripts/private-maps.sh apps/web/dist /maps
 FROM caddy:2-alpine
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 # a configuration Caddy refuses stops the update here, while the running version keeps serving the site
-RUN DOMAIN=example.com caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# (with one copy of the server, then with two: S-01)
+RUN for n in 0 1; do DOMAIN=example.com SECOND_COPY=$n caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || exit 1; done
 COPY --from=build /app/apps/web/dist /srv
 # S-15e2: the site's maps, outside /srv: only deploy/Caddyfile › :8079 (the boxes' own network) hands them to the server
 COPY --from=build /maps /maps
