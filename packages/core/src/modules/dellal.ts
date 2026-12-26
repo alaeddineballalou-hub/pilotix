@@ -29,6 +29,7 @@ import { vocabBlock, vocabFor } from './vocab';
 import { linkedPage, socialApps } from './social';
 import { catalogueThumbs, guidePhotos, imageBlock, PHOTO_MODEL, PHOTO_SYSTEM, photoBody, PhotoReading, photoRequest, PhotoSrc, productPhotos, productsWithPhotos, productsWithSizeChart, readPhotoAnswer } from './dellalphotos';
 import { RESERVED } from './stockquery';
+import { inTurn, TURN_TAKEN } from './turns';
 
 // ---------------------------------------------------------------- settings and secrets
 export const DELLAL_CHANNELS = ['whatsapp', 'messenger', 'instagram', 'tiktok', 'test'] as const;
@@ -1923,11 +1924,36 @@ async function unsentAll(db: Db, convId: number): Promise<boolean> {
   return seen > 0;
 }
 
-export async function runAgent(
-  ctx: Ctx,
-  convId: number,
-  opts: { followUp?: boolean; /** the last follow-up before Meta's window closes */ lastFollowUp?: boolean; book?: BookRef | null; lab?: string; trial?: Trial | null } = {},
-): Promise<{ reply: string | null; handoff: boolean; orderRef: string | null; demo: boolean; skipped?: string }> {
+interface RunOpts {
+  followUp?: boolean;
+  /** the last follow-up before Meta's window closes */
+  lastFollowUp?: boolean;
+  book?: BookRef | null;
+  lab?: string;
+  trial?: Trial | null;
+}
+export interface RunResult {
+  reply: string | null;
+  handoff: boolean;
+  orderRef: string | null;
+  demo: boolean;
+  skipped?: string;
+}
+
+/**
+ * Dellal's answer in a chat, one at a time per chat whatever the process (turns.ts): two messages of one customer worked
+ * by two copies of the website, or « Rendre à Dellal » pressed while the worker answers. The second one then sees the
+ * first one's answer (« Déjà répondu »). A follow-up never waits: someone is answering, so there is nothing to follow up.
+ */
+export async function runAgent(ctx: Ctx, convId: number, opts: RunOpts = {}): Promise<RunResult> {
+  const out = await inTurn(ctx.db, ctx.shop?.id ?? 0, `chat:${convId}`, () => answerChat(ctx, convId, opts), { wait: !opts.followUp });
+  if (out !== TURN_TAKEN) return out;
+  if (opts.followUp) return { reply: null, handoff: false, orderRef: null, demo: false, skipped: 'Une réponse est en cours' };
+  // (not an AppError: the queue tries it again)
+  throw new Error('Une autre réponse est en cours dans cette conversation');
+}
+
+async function answerChat(ctx: Ctx, convId: number, opts: RunOpts): Promise<RunResult> {
   const check = await shouldAnswer(ctx, convId);
   if (!check.ok) return { reply: null, handoff: false, orderRef: null, demo: false, skipped: check.why };
   // the welcome code's fixed message already answered a customer who only asked for it (Referral › Code promo)

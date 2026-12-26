@@ -24,7 +24,7 @@ module instead of writing its table.
 - Not seen: SQL words put together from separate texts (`[…].join`), and SQL in small letters when it is `truncate` or
   `copy`, or an `update` whose `set` is in another text. Any other write that cannot be read stops the test.
 
-231 tables written by 149 files: 141 by one file, 90 by several.
+232 tables written by 150 files: 142 by one file, 90 by several.
 
 ## Tables written by several files
 
@@ -137,6 +137,7 @@ module instead of writing its table.
 | `ad_partners` | 1 | `modules/partners.ts` (add, change, delete) |
 | `ad_suggestions` | 1 | `modules/adsmgr.ts` (add, change) |
 | `agency_charges` | 1 | `modules/agencyprofit.ts` (add, delete) |
+| `answer_turns` | 1 | `modules/turns.ts` (add, change, delete) |
 | `applied_actions` | 1 | `modules/orders.ts` (add) |
 | `atelier_shots` | 1 | `modules/atelier.ts` (add, change) |
 | `atelier_videos` | 1 | `modules/atelier.ts` (add, change) |

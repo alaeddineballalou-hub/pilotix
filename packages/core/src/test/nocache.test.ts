@@ -267,8 +267,8 @@ const KEPT: Record<string, string[]> = {
     'packages/core/src/couriers/util.ts#refused',
     'packages/core/src/couriers/zrgate.ts#buckets',
     'packages/core/src/couriers/zrgate.ts#shared',
-    'packages/core/src/modules/cm.ts#authorQueue',
     'packages/core/src/modules/communelinks.ts#freshAt',
+    'packages/core/src/modules/turns.ts#line',
   ],
   'Keys, tokens and ended sessions': [
     'apps/server/src/alertwa.ts#sender',

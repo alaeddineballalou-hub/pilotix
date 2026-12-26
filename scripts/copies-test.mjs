@@ -5,7 +5,8 @@
 //   2. the phone app's one-time proof (integrity.ts): sent to two copies at the same moment, one takes it (the database)
 //   3. « Lancer les tests » (watchers.ts): run on one copy, shown by the other; the last one that ran wins
 //   4. « Changer les clés secrètes » of Turnstile: asked on two copies at once, done once
-//   5. left in each copy's memory on purpose, with what it costs: the trap alarm's lines, the shops' domains, the couriers' breaker
+//   5. one answer at a time for one person (core turns.ts, R-15): two copies on a real PostgreSQL, no connection held
+//   6. left in each copy's memory on purpose, with what it costs: the trap alarm's lines, the shops' domains, the couriers' breaker
 //   DATABASE_URL=… REDIS_URL=… node scripts/copies-test.mjs   (after npm run migrate)
 import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
@@ -36,12 +37,13 @@ const until = async (fn, ms = 3000) => {
 
 const DIST = join(ROOT, 'apps/server/dist') + sep;
 const BREAKER = join(ROOT, 'packages/core/dist/breaker.js');
+const TURNS = join(ROOT, 'packages/core/dist/modules/turns.js');
 /** The server's modules as one more copy of the website has them: its own memory, its own name (port). */
 function copy(port) {
-  for (const k of Object.keys(require.cache)) if (k.startsWith(DIST) || k === BREAKER) delete require.cache[k];
+  for (const k of Object.keys(require.cache)) if (k.startsWith(DIST) || k === BREAKER || k === TURNS) delete require.cache[k];
   process.env.PORT = String(port);
   const names = ['config', 'bothlock', 'limits', 'cacheclear', 'integrity', 'doctor', 'watchers', 'turnstile', 'trap'];
-  return { ...Object.fromEntries(names.map((f) => [f, require(`${DIST}${f}.js`)])), breaker: require(BREAKER) };
+  return { ...Object.fromEntries(names.map((f) => [f, require(`${DIST}${f}.js`)])), breaker: require(BREAKER), turns: require(TURNS) };
 }
 const IORedis = require('ioredis');
 const { Pool } = require('pg');
@@ -213,7 +215,43 @@ try {
     globalThis.fetch = real;
   }
 
-  // ---------------------------------------------------------------- 5. left in each copy's memory on purpose
+  // ---------------------------------------------------------------- 5. one answer at a time for one person
+  step('one answer at a time for one person, whatever the copy (R-15)');
+  const services = [new CoreService(), new CoreService()];
+  try {
+    const shop = (await pool.query(`SELECT id FROM platform.shops WHERE status = 'active' ORDER BY id LIMIT 1`)).rows[0].id;
+    const dbs = await Promise.all(services.map(async (s) => (await s.shop({ id: shop })).db));
+    const turn = (i, key, fn, o) => [a, b][i % 2].turns.inTurn(dbs[i % 2], shop, key, fn, o);
+    const left = async () => Number((await pool.query(`SELECT count(*)::int AS n FROM answer_turns WHERE key LIKE 'test:%'`)).rows[0].n);
+    let [inside, most] = [0, 0];
+    const answer = (ms) => async () => {
+      most = Math.max(most, ++inside);
+      await sleep(ms);
+      inside--;
+    };
+    await Promise.all(Array.from({ length: 6 }, (_, i) => turn(i, 'test:one', answer(100))));
+    check(most === 1 && (await left()) === 0, '6 answers for one person asked at once on two copies: one after the other, the turns given back', most);
+    most = 0;
+    // more than the connections of both copies: an answer that held one while the AI writes would stop the others
+    const people = 120;
+    await Promise.all(Array.from({ length: people }, (_, i) => turn(i, `test:p${i}`, answer(3000))));
+    check(most === people && (await left()) === 0, `${people} persons at once: all answered at the same time, no database connection held`, most);
+    // a copy that died: its turn is not moved on
+    await pool.query(`INSERT INTO answer_turns (shop_id, key, holder, ends_at) VALUES ($1, 'test:dead', 'gone', now() + interval '1 second')`, [shop]);
+    const t0 = Date.now();
+    await turn(0, 'test:dead', answer(1));
+    check(Date.now() - t0 >= 700 && (await left()) === 0, 'the turn of a copy that died ends by itself, not before', Date.now() - t0);
+    let kept = true;
+    const long = turn(0, 'test:long', () => sleep(2500), { turnMs: 1000 }).then(() => (kept = false));
+    await sleep(200);
+    await turn(1, 'test:long', async () => check(!kept, 'an answer longer than a turn keeps it to its end'), { turnMs: 1000 });
+    await long;
+  } finally {
+    await pool.query(`DELETE FROM answer_turns WHERE key LIKE 'test:%'`);
+    for (const s of services) await s.onModuleDestroy();
+  }
+
+  // ---------------------------------------------------------------- 6. left in each copy's memory on purpose
   step('left in each copy’s memory, and what it costs');
   const lines = [];
   const now = Date.now();

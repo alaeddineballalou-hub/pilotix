@@ -17,6 +17,7 @@ import { vocabBlock, vocabFor } from './vocab';
 import { linkedPage } from './social';
 import { lahjaAvoid, lahjaBlocks, lahjaFor, LahjaWord } from './lahja';
 import { greets, styleReply } from './chatstyle';
+import { inTurn, TURN_TAKEN } from './turns';
 import { productsOfAdPost, productsOfLinks, shopAddress } from './adlinks';
 import {
   AiResponse,
@@ -992,26 +993,6 @@ async function openConversation(ctx: Ctx, row: any, text: string, recipientId: s
   });
 }
 
-/**
- * One comment at a time per person in this server: two comments of the same person (the timer, the sweep and a click can
- * meet) must not both get a private message. The second one sees the first one's private message as already sent.
- */
-const authorQueue = new Map<string, Promise<void>>();
-async function oneAtATime<T>(key: string | null, fn: () => Promise<T>): Promise<T> {
-  if (!key) return fn();
-  const prev = authorQueue.get(key) ?? Promise.resolve();
-  let done!: () => void;
-  const mine = prev.then(() => new Promise<void>((r) => (done = r)));
-  authorQueue.set(key, mine);
-  await prev;
-  try {
-    return await fn();
-  } finally {
-    done();
-    if (authorQueue.get(key) === mine) authorQueue.delete(key);
-  }
-}
-
 /** Runs the agent on one comment: decides, hides / writes in private / answers in public, and records it. */
 export async function answerComment(ctx: Ctx, id: number, opts: { force?: boolean } = {}): Promise<{ status: CmStatus | null; skipped?: string; decision?: CmDecision; by?: CmRun['by'] }> {
   const s = await cmSettings(ctx.db);
@@ -1031,7 +1012,9 @@ export async function answerComment(ctx: Ctx, id: number, opts: { force?: boolea
     }
   }
   try {
-    return await oneAtATime(row.author_id ? `${ctx.shop?.id ?? 0}:${row.channel}:${row.author_id}` : null, async () => {
+    // one comment at a time per person, whatever the process (turns.ts): two comments of the same person (the timer, the
+    // sweep and a click can meet) must not both get a private message. The second one sees the first one's as already sent
+    const answer = async () => {
       // read again inside the queue: another comment of this person may just have got its private message
       const fresh = await rawComment(ctx.db, id);
       const f = await gatherFacts(ctx, {
@@ -1132,7 +1115,12 @@ export async function answerComment(ctx: Ctx, id: number, opts: { force?: boolea
       );
       ctx.emit({ type: 'chat', data: { cm: id } });
       return { status, decision: d, by: run.by };
-    });
+    };
+    const out = row.author_id ? await inTurn(ctx.db, ctx.shop?.id ?? 0, `cm:${row.channel}:${row.author_id}`, answer) : await answer();
+    if (out !== TURN_TAKEN) return out;
+    // still not its turn after minutes: left as it was, the sweep (or another click) takes it again
+    await release();
+    return { status: null, skipped: 'Une autre réponse à cette personne est en cours' };
   } catch (e) {
     // the AI or the database failed: try again later (the sweep), and after 3 failures leave it to a person
     const attempts = num(row.meta?.attempts) + 1;

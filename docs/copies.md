@@ -98,6 +98,7 @@ read by the owner in the Doctor: the autopilot never reads them, so whether the 
 | Order, page, webhook and per-person limits (`ratelimit.ts`) | counted in Redis (S-04) |
 | « Lancer les tests » of the Doctor (`watchers.ts`) | kept with the copy's Doctor lines; every copy shows the last one that ran, within 10 s (S-05c); a copy that restarts forgets the one it ran, as before: the worker's next one, 10 minutes at most, replaces it |
 | The phone app's one-time proof (`integrity.ts`) | the database takes it once, even sent to two copies at once (S-05c) |
+| One answer at a time for one person: Dellal in a chat, Pilot Comments for one commenter (`core/modules/turns.ts`) | whose turn it is is a row of `answer_turns`, no connection held while the AI answers; the turn of a copy that died ends after 30 s (R-15). So with Redis away too, two messages of one customer received by two copies get one answer |
 | « Changer les clés secrètes » of Turnstile, its syncs, the companies' look, the off-site copy | one at a time, a lock in Redis (S-11f; the keys: S-05c) |
 | ZR's request limits | Redis buckets (S-11e1) |
 
@@ -114,11 +115,3 @@ read by the owner in the Doctor: the autopilot never reads them, so whether the 
 | Turnstile's site key of a page (`turnstile.ts`, 60 s) | a page may name the old widget for up to a minute after a change made on another copy | a check that cannot tell never refuses an order (`landing.ts › turnstileOf`) |
 | Lists that hardly change (couriers' communes, delivery offices, Google's keys, the database's size) | each copy reads them itself | a few more reads |
 | `DATA_KEY` change (`keychange.ts`) | each website does its passes | a value is written only if it is still the one read |
-
-## Known limits, not fixed here (ledger R-15)
-
-- **Redis away with 2 copies** (`hookqueue.ts`): messages are worked where they arrive. Two messages of one customer sent
-  within 2 seconds and received by two copies could get two answers from Dellal.
-- **Pilot Comments** (`core/modules/cm.ts › oneAtATime`): « one at a time per person » holds inside one process. Two
-  comments of one person worked at the same moment by the worker and by a click on the website could both get a private
-  message. The same comment is never answered twice (`claimed_at`).
