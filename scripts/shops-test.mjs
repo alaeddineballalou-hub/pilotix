@@ -28,6 +28,9 @@ const notices = async (to, after) => {
 // ---------------------------------------------------------------- helpers
 const results = [];
 const ok = (m) => console.log(`   ✓ ${m}`);
+/** On GitHub: which check failed, on the run's own page (its log needs a login; ledger CI-02). */
+const annotate = (title, text) => process.env.GITHUB_ACTIONS && console.log(`::error title=${title}::${String(text).slice(0, 1500).replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
+process.on('uncaughtExceptionMonitor', (e) => annotate('shops-test crashed', e?.stack ?? e));
 async function section(name, fn) {
   console.log(`\n■ ${name}`);
   try {
@@ -950,5 +953,7 @@ await section('Marketers: « Marketer » on the sign-up page, Pilotix’s check,
 console.log('\n========== SUMMARY');
 for (const [n, err] of results) console.log(`${err ? '✗' : '✓'} ${n}${err ? `  → ${err}` : ''}`);
 const failed = results.filter(([, e]) => e).length;
+// the first one is the cause; the parts after it often fail only because of it
+if (failed) annotate('Multi-shop test', results.filter(([, e]) => e).map(([n, e]) => `✗ ${n}: ${String(e).slice(0, 300)}`).join('\n'));
 console.log(failed ? `\n❌ ${failed} part(s) failed` : '\n✅ All multi-shop checks passed');
 process.exit(failed ? 1 : 0);
