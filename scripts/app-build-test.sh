@@ -35,7 +35,7 @@ printf '1\nDownloading https://services.gradle.org/distributions/gradle-8.14.3-a
 wrong "   > $GET Received status code 429 from server: Too Many Requests" > "$T/last"; check 'always refused: 4 tries, red' 4 1
 grep -q 'still refused after 4 tries' "$T/out" || { echo 'FAIL the last words do not say it was refused'; bad=1; }
 wrong 'Execution failed for task :app:compileDebugJavaWithJavac. > Compilation failed; see the compiler error output for details.' > "$T/last"; check 'code that does not compile: one try, red' 1 1
-wrong 'Compilation failed' "$GET Received status code 429 from server: Too Many Requests" > "$T/last"; check 'refused higher in the log, stopped by the code: one try, red' 1 1
+wrong 'Execution failed for task :app:processDebugResources. > Android resource linking failed' "$GET Received status code 429 from server: Too Many Requests" > "$T/last"; check 'refused higher in the log, stopped by the code: one try, red' 1 1
 wrong '   > Could not find org.jdom:jdom2:9.9.9.' > "$T/last"; check 'a library that does not exist: one try, red' 1 1
 wrong "   > $GET Received status code 403 from server: Forbidden" > "$T/last"; check 'forbidden (403): one try, red' 1 1
 wrong "   > $GET Received status code 429 from server: Too Many Requests" > "$T/1"; wrong 'Compilation failed' > "$T/last"; check 'refused, then code that does not compile: stops there' 2 1
