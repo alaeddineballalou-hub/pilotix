@@ -228,8 +228,8 @@
    "words": "Eventual consistency: show which numbers can be a little late (in 3 steps)"
   },
   "S-05": {
-   "hash": "23470c710052",
-   "words": "Horizontal scaling: able to run 2 copies of Pilotix"
+   "hash": "c214060661fd",
+   "words": "Horizontal scaling: able to run 2 copies of Pilotix (in 4 steps)"
   },
   "S-01": {
    "hash": "f3db7350edb0",
@@ -1074,6 +1074,26 @@
   "R-04c": {
    "hash": "f5fca426d345",
    "words": "The other actions on over 500 ticked orders (company, status, bag) go in groups too"
+  },
+  "S-05a": {
+   "hash": "60f4ab133f9d",
+   "words": "With 2+ server copies, a change made on one shows on every open screen, once"
+  },
+  "S-05b": {
+   "hash": "7243bbc1cab9",
+   "words": "The Doctor with 2+ server copies: sees each one, « Résolu » reaches all, alerts sent once"
+  },
+  "S-05c": {
+   "hash": "1b14d5560b31",
+   "words": "Last things kept in one copy's memory: each tried with 2 copies, then shared or harmless"
+  },
+  "S-05d": {
+   "hash": "71a5fb4ae056",
+   "words": "Test copy with 2 websites: every main journey works, even if one stops and starts again"
+  },
+  "R-14": {
+   "hash": "19ccfd20ce07",
+   "words": "A new lead from a Meta form shows at once on the open Leads screen, no refresh needed"
   }
  },
  "decisions": {
