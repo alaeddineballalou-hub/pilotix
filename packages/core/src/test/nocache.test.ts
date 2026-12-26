@@ -211,6 +211,7 @@ const KEPT: Record<string, string[]> = {
     'apps/server/src/cachestats.ts#days',
     'apps/server/src/doctor.ts#breakers',
     'apps/server/src/doctor.ts#couriers',
+    'apps/server/src/doctor.ts#docPlacing',
     'apps/server/src/doctor.ts#docReading',
     'apps/server/src/doctor.ts#failDays',
     'apps/server/src/doctor.ts#failedJobs',

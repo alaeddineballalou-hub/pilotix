@@ -11,6 +11,7 @@
 import { ConsoleLogger } from '@nestjs/common';
 import { billDoctorItem, browserSampleOk, dbWeek, DoctorAction, DoctorBreaker, DoctorError, DoctorErrorGroup, DoctorErrorSample, DoctorFailedJob, DoctorQueue, STEP_LEN, STEPS_MAX, DoctorMuted, DoctorItem, DoctorJob, DoctorLine, doctorScore, doctorSort, ServerDoctorReport } from '@pilotix/shared';
 import IORedis from 'ioredis';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { maskPersonal, onBreaker, lateItem, readBill, reconcileItem, type BreakerEvent, type ProcessRole } from '@pilotix/core';
@@ -20,6 +21,7 @@ import { turnstileStatus } from './turnstile';
 import { appBuildReport } from './appbuilds';
 import { apiDayOf, apiDays, currentRequestId, currentRequestWho } from './apistats';
 import { cacheReport } from './cachestats';
+import { changeFreePlace, copyId, freePlace, holdPlace, myTurnToTell, placeKey, readPlaces, savePlace, takePlace } from './doctorcopies';
 import { newerWatch, readSamples, robotReport, type Sample as WatchSample, watchCopy, watchFrom, watchItems, watchState } from './watchers';
 import { listCuts } from './cuts';
 import { shieldGate, shieldItem } from './shields';
@@ -191,6 +193,8 @@ export const liveVersion = () => (process.env.APP_VERSION || process.env.GIT_SHA
 const isSha = (v: string) => /^[0-9a-f]{7,40}$/.test(v);
 /** Like the 24 h groups (keyOf): numbers blurred, the first 160 characters, but all shops together. */
 const histKeyOf = (level: string, source: string, message: string) => `${level}|${source}|${message.replace(/\d+/g, '#').slice(0, 160)}`;
+/** S-05b: a group's name between two processes (never its text). */
+const shortKey = (h: { level: string; source: string; message: string }) => createHash('sha1').update(histKeyOf(h.level, h.source, h.message)).digest('hex').slice(0, 16);
 
 /** The failed runs counted per day are kept 8 days (today and the week before). */
 const FAIL_DAYS = 8;
@@ -400,8 +404,16 @@ export class DoctorState {
   }
 
   /** S-15d: « Résolu » on the alert errorsNew: only the new and come-back errors (the others are left as they are). */
-  resolveNewErrors(now = Date.now()) {
-    this.resolveHistory((h) => h.level === 'error' && (this.isNew(h) || h.backAt !== null), now);
+  resolveNewErrors(now = Date.now(), keys?: string[]) {
+    const named = keys && new Set(keys);
+    this.resolveHistory((h) => (named ? named.has(shortKey(h)) : this.newOrBack(h)), now);
+  }
+  private newOrBack(h: Hist) {
+    return h.level === 'error' && (this.isNew(h) || h.backAt !== null);
+  }
+  /** S-05b: the groups the alert shows. One copy alone may not know that a group is new, or came back: it is told which. */
+  newErrorKeys(): string[] {
+    return [...this.history.values()].filter((h) => this.newOrBack(h)).map(shortKey);
   }
 
   /** S-15d: « Résolu »: they are no longer new; seen again, they come back. */
@@ -617,18 +629,26 @@ export class DoctorState {
         this.history.set(key, old);
         continue;
       }
-      // seen since the start too: one group, the older first time, both counts, the newer state of « Résolu »
+      // seen on both sides (before the restart, or by another process): one group, the older first time, both counts,
+      // the newest line
+      if (old.firstAt <= cur.firstAt) cur.firstVersion = old.firstVersion || cur.firstVersion;
       cur.firstAt = Math.min(cur.firstAt, old.firstAt);
-      cur.firstVersion = old.firstAt <= cur.firstAt ? old.firstVersion || cur.firstVersion : cur.firstVersion;
+      const oldLast = old.lastAt;
+      const curLast = cur.lastAt;
+      if (oldLast > curLast) Object.assign(cur, { lastAt: oldLast, lastVersion: old.lastVersion || cur.lastVersion, message: old.message });
       cur.count += old.count;
       for (const x of old.shops) if (!cur.shops.includes(x) && cur.shops.length < HIST_SHOPS) cur.shops.push(x);
       for (const x of old.people) if (!cur.people.includes(x) && cur.people.length < HIST_PEOPLE) cur.people.push(x);
       if (old.sample && (!cur.sample || cur.sample.at < old.sample.at)) cur.sample = old.sample;
-      if (cur.resolvedAt === null && cur.backAt === null) {
-        // nothing pressed since the start: the saved state goes on; seen since a « Résolu » saved before, it came back
-        if (old.resolvedAt !== null) cur.backAt = cur.lastAt >= old.resolvedAt ? cur.lastAt : null;
-        else cur.backAt = old.backAt;
-        cur.resolvedAt = old.resolvedAt !== null && cur.backAt === null ? old.resolvedAt : null;
+      // « Résolu » on both: solved. On one only: solved too, unless the other side saw it since: it came back (S-05b:
+      // either side may be the newer one)
+      if (cur.resolvedAt !== null && old.resolvedAt !== null) cur.resolvedAt = Math.max(cur.resolvedAt, old.resolvedAt);
+      else if (cur.resolvedAt === null && old.resolvedAt === null) cur.backAt = Math.max(cur.backAt ?? 0, old.backAt ?? 0) || null;
+      else {
+        const solved = (cur.resolvedAt ?? old.resolvedAt) as number;
+        const [back, last] = cur.resolvedAt === null ? [cur.backAt, curLast] : [old.backAt, oldLast];
+        cur.backAt = back !== null && back >= solved ? back : last >= solved ? last : null;
+        cur.resolvedAt = cur.backAt === null ? solved : null;
       }
     }
     this.changes++;
@@ -1012,7 +1032,7 @@ export function watchProcess() {
 // ---------------------------------------------------------------- kept across a restart (ledger S-15a)
 // Like the login counters (limits.ts › keepLimits): written to Redis every minute when something changed and when the
 // server stops, read back at the start. Redis away: in memory only, as before. The texts are already masked (record).
-// One copy of the server today: with 2+ copies (ledger S-05) the last one to write wins, until S-05 shares this state.
+// PROCESS_ROLE=web: each copy of the website has a place of its own (doctorcopies.ts, S-05b), the first one is this key.
 export const DOCTOR_KEY = 'pilotix:doctor:state';
 /** S-11a: the worker process's own Doctor lines (PROCESS_ROLE=worker): never written over the website's (S-11b reads them). */
 export const WORKER_DOCTOR_KEY = 'pilotix:doctor:worker';
@@ -1020,10 +1040,39 @@ let docKeeper: IORedis | null = null;
 let docTimer: NodeJS.Timeout | null = null;
 let docSaved = -1;
 let docKey = DOCTOR_KEY;
+/** S-05b: a website among others (PROCESS_ROLE=web): its key is the place it holds (null: none yet) */
+let docCopies = false;
+let docPlace: number | null = null;
+let docTtl = 0;
 /** The saved copy was read (or there was none): only then may it be written over (S-15a review). */
 let docRead = false;
 
 let docReading: Promise<boolean> | null = null;
+let docPlacing: Promise<boolean> | null = null;
+
+/** S-05b: this copy's place, held again or taken (false: Redis away, or every place held by others: tried again later). */
+function ownPlace(): Promise<boolean> {
+  if (!docCopies) return Promise.resolve(true);
+  docPlacing ??= ownPlaceOnce()
+    .catch(() => false)
+    .finally(() => {
+      docPlacing = null;
+    });
+  return docPlacing;
+}
+
+async function ownPlaceOnce(): Promise<boolean> {
+  const r = docKeeper;
+  if (!r || r.status !== 'ready') return false;
+  if (docPlace !== null && (await holdPlace(r, docPlace, copyId(), docTtl))) return true;
+  // none yet, or lost (Redis was away longer than the lease, and a copy that started took it with its lines)
+  docPlace = await takePlace(r, copyId(), docTtl);
+  if (docPlace === null) return false;
+  docKey = placeKey(docPlace);
+  docRead = false;
+  docSaved = -1;
+  return true;
+}
 
 /** Reads the saved copy back once Redis answers; false while it does not (tried again at the next tick). */
 function readDoctor(state: DoctorState): Promise<boolean> {
@@ -1065,9 +1114,12 @@ async function readDoctorOnce(state: DoctorState): Promise<boolean> {
  * writes (a minute; shorter only in that test). Redis late at the start (a reboot of the whole machine): the copy is
  * read as soon as it answers and never written over before.
  */
-export async function keepDoctor(redisUrl: string, state: DoctorState = doctorState, key = DOCTOR_KEY, every = 60_000): Promise<void> {
+export async function keepDoctor(redisUrl: string, state: DoctorState = doctorState, key?: string, every = 60_000): Promise<void> {
   if (!redisUrl || docKeeper) return;
-  docKey = key;
+  docKey = key ?? DOCTOR_KEY;
+  docCopies = !key && config.processRole === 'web';
+  docPlace = null;
+  docTtl = 3 * every;
   docRead = false;
   docKeeper = new IORedis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1, connectTimeout: 2500, enableOfflineQueue: false });
   docKeeper.on('error', () => null);
@@ -1076,7 +1128,7 @@ export async function keepDoctor(redisUrl: string, state: DoctorState = doctorSt
   } catch {
     /* Redis away: in memory only until it answers (ioredis keeps trying) */
   }
-  await readDoctor(state);
+  if (await ownPlace()) await readDoctor(state);
   docTimer = setInterval(() => void saveDoctor(state), every);
   docTimer.unref?.();
 }
@@ -1084,13 +1136,15 @@ export async function keepDoctor(redisUrl: string, state: DoctorState = doctorSt
 /** Written only when something changed since the last time; kept 31 days (S-15d: the error groups of 30 days; the rest is 24 h). */
 export async function saveDoctor(state: DoctorState = doctorState): Promise<void> {
   if (!docKeeper || docKeeper.status !== 'ready') return;
-  if (!(await readDoctor(state))) return;
+  if (!(await ownPlace()) || !(await readDoctor(state))) return;
   const changes = state.changes;
   if (changes === docSaved) return;
   try {
     // S-11b: the worker's copy also carries its last watch (robot, outside, data), which the website's Doctor shows
     const snap = config.processRole === 'worker' ? { ...state.snapshot(), watch: watchCopy() } : state.snapshot();
-    await docKeeper.set(docKey, JSON.stringify(snap), 'PX', (HIST_DAYS + 1) * D);
+    const keep = (HIST_DAYS + 1) * D;
+    if (docPlace === null) await docKeeper.set(docKey, JSON.stringify(snap), 'PX', keep);
+    else if (!(await savePlace(docKeeper, docPlace, copyId(), docTtl, JSON.stringify(snap), keep))) return; // lost just now: another place next time
     docSaved = changes;
   } catch {
     /* next minute */
@@ -1101,6 +1155,10 @@ export async function stopKeepingDoctor(state: DoctorState = doctorState): Promi
   if (docTimer) clearInterval(docTimer);
   docTimer = null;
   await saveDoctor(state);
+  // the next copy that starts goes on from its lines
+  if (docPlace !== null && docKeeper?.status === 'ready') await freePlace(docKeeper, docPlace, copyId()).catch(() => null);
+  docPlace = null;
+  docCopies = false;
   docKeeper?.disconnect();
   docKeeper = null;
   docSaved = -1;
@@ -1112,12 +1170,11 @@ export async function stopKeepingDoctor(state: DoctorState = doctorState): Promi
 // reads the other's copy (written every minute, every 10 s by the worker) and judges from both: the jobs, their failed
 // runs and the courier sync from the process that runs them (the worker), the errors of both. « Résolu » goes to both.
 // PROCESS_ROLE unset (`all`): one process, its own lines, exactly as before.
+// S-05b: with 2+ copies of the website, every report reads the lines of all of them (one that stopped too, until they are
+// too old), and « Résolu » reaches them all.
 
 /** S-11b: « Résolu » pressed in one process, done in the other too (liverelay.ts listens). */
 export const DOCTOR_CMD_CHANNEL = 'pilotix:doctor:cmd';
-
-/** The other process's key: the website reads the worker's, the worker reads the website's. */
-const peerKey = (role: ProcessRole) => (role === 'web' ? WORKER_DOCTOR_KEY : DOCTOR_KEY);
 
 /** S-11d, R-02: a received message or an e-mail given up (not a timer job): each process keeps its own. */
 const isGivenUp = (name: unknown) => /^(hook|mail)-/.test(String(name));
@@ -1137,11 +1194,13 @@ const timeOrNull = (v: unknown): number | null => (typeof v === 'number' && Numb
  * S-11b: the Doctor of two processes as one. `own`: this process's state; `peer`: the other's saved copy (null: none yet,
  * e.g. the worker has not started: its jobs then wait, and turn « late » like on a server whose jobs never run).
  * The jobs' lines and their clock (start, last « Résolu » on the jobs) come from the worker; the errors from both.
+ * `sites`: the lines of the other copies of the website (S-05b).
  */
-export function combinedDoctor(own: DoctorState, peer: unknown, role: ProcessRole, now = Date.now()): DoctorState {
+export function combinedDoctor(own: DoctorState, peer: unknown, role: ProcessRole, now = Date.now(), sites: unknown[] = []): DoctorState {
   if (role === 'all') return own;
   const mine = own.snapshot(now);
-  const p = peer && typeof peer === 'object' && (peer as DoctorSnapshot).v === 1 ? (peer as DoctorSnapshot) : null;
+  const readable = (x: unknown) => (x && typeof x === 'object' && (x as DoctorSnapshot).v === 1 ? (x as DoctorSnapshot) : null);
+  const p = readable(peer);
   // the process that runs the jobs: the worker (itself, or the copy the website reads)
   const runner = role === 'worker' ? mine : p;
   const startedAt = timeOrNull(runner?.startedAt) ?? own.startedAt;
@@ -1149,9 +1208,10 @@ export function combinedDoctor(own: DoctorState, peer: unknown, role: ProcessRol
   const view = new DoctorState(own.version, { startedAt: Math.min(startedAt, now), jobsSince: Math.min(jobsSince, now) });
   if (role === 'worker') {
     view.restore(mine, now);
-    if (p) view.restore(withoutJobs(p), now);
+    for (const s of [p, ...sites.map(readable)]) if (s) view.restore(withoutJobs(s), now);
   } else {
     if (p) view.restore(p, now);
+    for (const s of sites.map(readable)) if (s) view.restore(withoutJobs(s), now);
     // the website's own job lines are old ones (read back from before the switch): left out
     view.restore(withoutJobs(mine), now);
     view.peerWatch = (p as { watch?: unknown } | null)?.watch ?? null;
@@ -1159,15 +1219,21 @@ export function combinedDoctor(own: DoctorState, peer: unknown, role: ProcessRol
   return view;
 }
 
-/** The other process's saved copy (null: PROCESS_ROLE unset, Redis away, or none yet). */
-export async function readPeerDoctor(role: ProcessRole = config.processRole): Promise<DoctorSnapshot | null> {
+/** The worker's saved copy (null: PROCESS_ROLE unset, Redis away, or none yet). */
+export async function readWorkerDoctor(role: ProcessRole = config.processRole): Promise<DoctorSnapshot | null> {
   if (role === 'all' || !docKeeper || docKeeper.status !== 'ready') return null;
   try {
-    const raw = await docKeeper.get(peerKey(role));
+    const raw = await docKeeper.get(WORKER_DOCTOR_KEY);
     return raw ? (JSON.parse(raw) as DoctorSnapshot) : null;
   } catch {
     return null;
   }
+}
+
+/** S-05b: every copy of the website but this process (none: PROCESS_ROLE unset, or Redis away). */
+async function readSites(role: ProcessRole) {
+  if (role === 'all' || !docKeeper || docKeeper.status !== 'ready') return [];
+  return readPlaces(docKeeper, docPlace).catch(() => []);
 }
 
 /** S-11e1: the worker writes its copy every 10 s when something changed (a job runs every 30 s): silent this long = stopped. */
@@ -1182,7 +1248,7 @@ let workerAway = false;
  * no job can run either, and « Redis arrêté » says it).
  */
 export async function workerSilence(now = Date.now()): Promise<{ ms: number; away: boolean }> {
-  const at = (await readPeerDoctor('web'))?.at;
+  const at = (await readWorkerDoctor('web'))?.at;
   if (typeof at === 'number') workerHeard = Math.max(workerHeard, Math.min(at, now));
   const away = docKeeper?.status !== 'ready';
   // Redis just back: the worker could not be heard meanwhile, it gets 2 minutes to write its copy again (less than the
@@ -1197,54 +1263,73 @@ export function workerItem(s: { ms: number; away: boolean }): DoctorItem | null 
   return s.away || s.ms < WORKER_SILENT_MS ? null : { id: 'workerDown', level: 'bad', area: 'jobs', params: { min: Math.round(s.ms / MIN) } };
 }
 
-/** What this process's Doctor judges from: itself (PROCESS_ROLE unset), or itself and the other process (S-11b). */
+/** S-05b: true for the one copy of the website that sends the alerts in the silent worker's place (doctorcopies.ts). */
+export const doctorTurn = (c: CoreService, ttl: number) => myTurnToTell(docKeeper, async (sql, args) => c.t.platform.query(sql, args), ttl);
+
+/** What this process's Doctor judges from: itself (PROCESS_ROLE unset), or itself and the other processes (S-11b, S-05b). */
 export async function doctorView(now = Date.now()): Promise<DoctorState> {
   const role = config.processRole;
   if (role === 'all') return doctorState;
-  return combinedDoctor(doctorState, await readPeerDoctor(role), role, now);
+  const [worker, sites] = await Promise.all([role === 'web' ? readWorkerDoctor(role) : null, readSites(role)]);
+  return combinedDoctor(doctorState, worker, role, now, sites.map((s) => s.lines));
 }
 
-/** « Résolu » on an alert that forgets lines (errors, courier sync, jobs, new errors, browser): true when it was one. */
-export function resolveLines(state: DoctorState, id: string): boolean {
+/** « Résolu » on an alert that forgets lines (errors, courier sync, jobs, new errors, browser): true when it was one.
+ *  `keys` (S-05b): the new errors the page showed. */
+export function resolveLines(state: DoctorState, id: string, keys?: string[]): boolean {
   if (id === 'errors') state.clear();
   else if (id === 'courierSync') state.clear((s) => /courier/i.test(s.source));
   else if (id === 'jobs') state.resetJobs();
-  else if (id === 'errorsNew') state.resolveNewErrors();
+  else if (id === 'errorsNew') state.resolveNewErrors(undefined, keys);
   else if (id === 'browser') state.clear((s) => s.source.startsWith('Navigateur'));
   else return false;
   return true;
 }
 
-/** S-11b: the other process asked for « Résolu » (liverelay.ts): done here, written down at once. */
+/** S-11b: another process asked for « Résolu » (liverelay.ts): done here, written down at once. */
 export async function resolveFromPeer(raw: string, role: ProcessRole = config.processRole): Promise<boolean> {
-  let m: { id?: unknown; from?: unknown };
+  let m: { id?: unknown; from?: unknown; by?: unknown; keys?: unknown };
   try {
     m = JSON.parse(raw);
   } catch {
     return false;
   }
-  if (!m || typeof m.id !== 'string' || m.from === role || (m.from !== 'web' && m.from !== 'worker')) return false;
-  if (!DISMISSABLE[m.id]?.includes('solve') || !resolveLines(doctorState, m.id)) return false;
+  if (!m || typeof m.id !== 'string' || (m.from !== 'web' && m.from !== 'worker')) return false;
+  // its own word comes back to it too (S-05b: another copy of the website has the same role, not the same name)
+  if (typeof m.by === 'string' ? m.by === copyId() : m.from === role) return false;
+  const keys = Array.isArray(m.keys) ? m.keys.filter((k): k is string => typeof k === 'string').slice(0, 2 * MAX_HIST) : undefined;
+  if (!DISMISSABLE[m.id]?.includes('solve') || !resolveLines(doctorState, m.id, keys)) return false;
   await saveDoctor();
   return true;
 }
 
 /**
- * S-11b: « Résolu » sent to the other process, then the report waits (2 s at most) until its copy is written again, so
- * the page shown right after the click no longer has the lines it forgot.
+ * S-11b: « Résolu » sent to the other processes, then the report waits (2 s at most) until their copies are written
+ * again, so the page shown right after the click no longer has the lines it forgot. S-05b: the lines of a website that
+ * stopped are done here, nobody else would.
  */
-async function resolveInPeer(id: string, role: ProcessRole, wait = 2000) {
-  if (role === 'all' || !docKeeper || docKeeper.status !== 'ready') return;
+async function resolveElsewhere(id: string, role: ProcessRole, keys?: string[], wait = 2000) {
+  const r = docKeeper;
+  if (role === 'all' || !r || r.status !== 'ready') return;
   const t = Date.now();
   try {
-    await docKeeper.publish(DOCTOR_CMD_CHANNEL, JSON.stringify({ id, from: role }));
+    await r.publish(DOCTOR_CMD_CHANNEL, JSON.stringify({ id, from: role, by: copyId(), keys }));
   } catch {
     return;
   }
+  for (const s of await readSites(role))
+    if (!s.live)
+      await changeFreePlace(r, s.n, copyId(), (lines) => {
+        const old = new DoctorState();
+        old.restore(lines);
+        resolveLines(old, id, keys);
+        return old.snapshot();
+      }).catch(() => null);
+  const done = (x: unknown) => ((x as DoctorSnapshot | null)?.at ?? 0) >= t;
   while (Date.now() - t < wait) {
-    await new Promise((r) => setTimeout(r, 100));
-    const p = await readPeerDoctor(role);
-    if (p && typeof p.at === 'number' && p.at >= t) return;
+    await new Promise((ok) => setTimeout(ok, 100));
+    const [worker, sites] = await Promise.all([role === 'web' ? readWorkerDoctor(role) : null, readSites(role)]);
+    if ((role !== 'web' || done(worker)) && sites.every((s) => !s.live || done(s.lines))) return;
   }
 }
 
@@ -1366,12 +1451,14 @@ export async function dismissDoctor(core: CoreService, id: string, kind: DoctorA
   if (!allowed) throw new Error('Cette alerte ne peut pas être cachée : elle se règle dans Pilotix');
   const all = await readDismissed(core);
   let lines = false;
+  // S-05b: the new errors as the page shows them, all copies together
+  const keys = id === 'errorsNew' && kind === 'solve' && config.processRole !== 'all' ? (await doctorView()).newErrorKeys() : undefined;
   if (kind === 'restore') delete all[id];
   else {
     if (!allowed.includes(kind)) throw new Error('Action impossible pour cette alerte');
     const now = Date.now();
     if (kind === 'ignore') all[id] = { kind, at: new Date(now).toISOString(), by, until: new Date(now + IGNORE_DAYS * D).toISOString() };
-    else if (resolveLines(doctorState, id)) {
+    else if (resolveLines(doctorState, id, keys)) {
       delete all[id];
       lines = true;
     } else {
@@ -1384,8 +1471,8 @@ export async function dismissDoctor(core: CoreService, id: string, kind: DoctorA
   await writeDismissed(core, all);
   // what « Résolu » forgot stays forgotten after a restart
   await saveDoctor();
-  // S-11b: and is forgotten by the other process too (PROCESS_ROLE=web / worker)
-  if (lines) await resolveInPeer(id, config.processRole);
+  // S-11b: and is forgotten by the other processes too (PROCESS_ROLE=web / worker)
+  if (lines) await resolveElsewhere(id, config.processRole, keys);
 }
 
 const lv = (v: number | null, warn: number, bad: number): DoctorItem['level'] => (v === null ? 'info' : v >= bad ? 'bad' : v >= warn ? 'warn' : 'ok');

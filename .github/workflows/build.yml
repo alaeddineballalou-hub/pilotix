@@ -206,6 +206,8 @@ jobs:
         run: node scripts/split-test.mjs
       - name: A change made on one copy of the server is seen at once on the others — sessions, rights, shops, settings, staff (S-03b; two copies, ports 3064 and 3065)
         run: node scripts/cacheclear-test.mjs
+      - name: The Doctor with 2+ copies of the website — each its own lines, one report, « Résolu » everywhere, one alert (S-05b; ports 3062 and 3063)
+        run: node scripts/doctorcopies-test.mjs
       - name: Meta's, TikTok's, couriers' and SMS webhooks saved first, then worked with retries; a worker killed in the middle loses nothing (S-11c; port 3070)
         run: node scripts/hookqueue-test.mjs
       - name: E-mails saved first, then sent with 5 tries; the mail server down, a process killed in the middle — once, never twice (R-02)

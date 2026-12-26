@@ -188,7 +188,8 @@ async function bootstrap() {
   // the failed logins counted before an update still count after it
   await keepLimits(config.redisUrl);
   // and the Doctor's last 24 h of errors and the jobs' last runs too (S-15a)
-  await keepDoctor(config.redisUrl);
+  // a website with PROCESS_ROLE=web writes them every 10 s: the worker and the other copies read them (S-05b)
+  await keepDoctor(config.redisUrl, undefined, undefined, config.processRole === 'web' ? 10_000 : 60_000);
   // and the API's counts per route and per day (S-15b)
   await keepApiStats(config.redisUrl);
   // and which phone app each login session has (R-07b)

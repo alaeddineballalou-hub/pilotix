@@ -19,7 +19,7 @@ import { config } from "./config";
 import type { CoreService, ShopRef } from "./core.service";
 import { checkSmtp, mailConfigured } from "./mail";
 import { queueMail } from "./mailqueue";
-import { doctorState, doctorView, liveVersion, workerSilence, WORKER_SILENT_MS, type DoctorState } from "./doctor";
+import { doctorState, doctorTurn, doctorView, liveVersion, workerSilence, WORKER_SILENT_MS, type DoctorState } from "./doctor";
 import { offsiteStatus } from "./offsite";
 import { walCheck } from "./walwatch";
 import type { WalCheck, WalProblem } from "@pilotix/shared";
@@ -923,9 +923,9 @@ let workerTimer: NodeJS.Timeout | null = null;
  * The red alerts leave from the « doctor-watch » job, so from the worker: stopped, it could not say so itself. The
  * website looks every 5 minutes, and sends the red alerts in its place while the worker is silent (doctor.ts ›
  * workerSilence; « workerDown » is one of them) or Redis is away as long. The same memory of what was told: never twice in
- * 6 hours. Only with PROCESS_ROLE=web.
+ * 6 hours. Only with PROCESS_ROLE=web. S-05b: with 2+ copies of the website, one of them sends (`turn`), not each.
  */
-export function startWorkerWatch(c: CoreService, role = config.processRole, every = 5 * MIN, silent = WORKER_SILENT_MS, alert: (c: CoreService) => Promise<void> = (x) => alertStaff(x, true)): void {
+export function startWorkerWatch(c: CoreService, role = config.processRole, every = 5 * MIN, silent = WORKER_SILENT_MS, alert: (c: CoreService) => Promise<void> = (x) => alertStaff(x, true), turn: (c: CoreService, ttl: number) => Promise<boolean> = doctorTurn): void {
   if (role !== "web" || !config.redisUrl || workerTimer) return;
   let busy = false;
   workerTimer = setInterval(() => {
@@ -933,6 +933,8 @@ export function startWorkerWatch(c: CoreService, role = config.processRole, ever
     busy = true;
     void (async () => {
       if ((await workerSilence()).ms < silent) return;
+      // its turn lasts 3 looks: a copy that stops is replaced after that
+      if (!(await turn(c, 3 * every))) return;
       log.warn("The worker is silent, or Redis is away (no background job runs): the red alerts leave from the website");
       await alert(c);
     })()
