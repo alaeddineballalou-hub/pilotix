@@ -3,17 +3,16 @@ import { createServer } from 'node:http';
 import { connect } from 'node:net';
 
 if (process.argv[2] === '--copy') {
-  // /api/cut…: takes the whole request, then drops the connection without an answer; /api/seen?id=: how many times it came
+  // /api/cut…: takes the request, then drops the connection without an answer; /api/seen?id=: how many times it came
+  // (counted when it arrives: a second try may come without its body)
   const seen = {};
   createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     const id = u.searchParams.get('id');
     req.on('error', () => {});
+    if (u.pathname === '/api/cut') seen[id] = (seen[id] ?? 0) + 1;
     req.resume().on('end', () => {
-      if (u.pathname === '/api/cut') {
-        seen[id] = (seen[id] ?? 0) + 1;
-        return req.socket.destroy();
-      }
+      if (u.pathname === '/api/cut') return req.socket.destroy();
       res.end(JSON.stringify({ copy: process.env.COPY, seen: seen[id] ?? 0 }));
     });
   }).listen(3000);
@@ -27,9 +26,9 @@ if (process.argv[2] === '--copy') {
     if (!ok && process.env.GITHUB_ACTIONS) console.log(`::error title=Caddy, two copies::${label}`);
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const ask = async (path, method = 'GET') => {
+  const ask = async (path, method = 'GET', body = method === 'GET' ? undefined : '{"a":1}') => {
     const t = Date.now();
-    const r = await fetch(BASE + path, { method, body: method === 'GET' ? undefined : '{"a":1}', signal: AbortSignal.timeout(20_000) }).catch((e) => ({ status: 0, text: async () => String(e) }));
+    const r = await fetch(BASE + path, { method, body: body || undefined, signal: AbortSignal.timeout(20_000) }).catch((e) => ({ status: 0, text: async () => String(e) }));
     const text = await r.text();
     return { status: r.status, ms: Date.now() - t, text, data: text.startsWith('{') ? JSON.parse(text) : null };
   };
@@ -58,14 +57,14 @@ if (process.argv[2] === '--copy') {
 
   // a request the copy took, then cut: an error, never a second try on the other copy (a GET may come twice to the same
   // one: Caddy's own connection does that, with one copy too)
-  for (const method of ['POST', 'PUT', 'GET']) {
+  for (const [method, body] of [['POST', '{"a":1}'], ['POST', ''], ['PUT', '{"a":1}'], ['GET', '']]) {
     const id = `${method}${Date.now()}`;
-    const r = await ask(`/api/cut?id=${id}`, method);
+    const r = await ask(`/api/cut?id=${id}`, method, body);
     await sleep(300);
     const by = {};
     for (let i = 0; i < 8; i++) { const { data } = await ask(`/api/seen?id=${id}`); by[data.copy] = data.seen; }
     const came = [by[1] ?? 0, by[2] ?? 0].sort();
-    check(r.status === 502 && came[0] === 0 && (came[1] === 1 || (method === 'GET' && came[1] === 2)), `a ${method} cut in the middle: an error, never sent to the other copy`, { status: r.status, by });
+    check(r.status === 502 && came[0] === 0 && (came[1] === 1 || (method === 'GET' && came[1] === 2)), `a ${method}${method !== 'GET' && !body ? ' without a body' : ''} cut in the middle: an error, never sent to the other copy`, { status: r.status, by });
   }
   console.log(failed ? `✗ ${failed} check(s) failed` : '✓ S-01: the Caddy rules for two copies');
   process.exit(failed ? 1 : 0);
