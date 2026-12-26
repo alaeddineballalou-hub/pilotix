@@ -11,9 +11,9 @@ one worker today. Tests: `scripts/copies-test.mjs`, `cacheclear-test.mjs`, `doct
 | Live updates to the screens | Redis `pilotix:live` (S-05a) |
 | Sessions, shops, settings, rights, ended tokens | Redis `pilotix:cacheclear` tells the other copies (S-03b) |
 | The Doctor's lines, « Résolu », the silent worker's alerts | a place per copy in Redis (S-05b) |
-| Failed logins, codes, resets (`limits.ts`) | counted in Redis (S-04d). A count cleared on one copy (a good password, the control room) is cleared on all, and a copy that starts reads every shared count (S-05c) |
+| Failed logins, codes, resets (`limits.ts`) | counted in Redis (S-04d). A count cleared on one copy (a good password, the control room) is told to the others, which clear it too (S-05c; a copy cut from Redis at that moment misses it and goes on refusing until its 15 minutes end), and a copy that starts reads every shared count |
 | Order, page, webhook and per-person limits (`ratelimit.ts`) | counted in Redis (S-04) |
-| « Lancer les tests » of the Doctor (`watchers.ts`) | kept with the copy's Doctor lines; every copy shows the last one that ran (S-05c) |
+| « Lancer les tests » of the Doctor (`watchers.ts`) | kept with the copy's Doctor lines; every copy shows the last one that ran, within 10 s (S-05c); a copy that restarts forgets the one it ran, as before: the worker's next one, 10 minutes at most, replaces it |
 | The phone app's one-time proof (`integrity.ts`) | the database takes it once, even sent to two copies at once (S-05c) |
 | « Changer les clés secrètes » of Turnstile, its syncs, the companies' look, the off-site copy | one at a time, a lock in Redis (S-11f; the keys: S-05c) |
 | ZR's request limits | Redis buckets (S-11e1) |
@@ -23,7 +23,8 @@ one worker today. Tests: `scripts/copies-test.mjs`, `cacheclear-test.mjs`, `doct
 | What | With 2 copies | Why it is fine |
 |---|---|---|
 | Tries still being checked (`limits.ts › pending`, 15 s at most) | many passwords sent at the very same moment: up to 5 pass on each copy, so 10 instead of 5, once in 15 minutes | every failure is then counted together and all copies refuse. Sharing it would make each login wait for Redis |
-| The 30 s snapshot of the login counters (`KEEP_KEY`) | one for all copies: the last one written wins | only counts made while Redis was away can be missing from it; the others are read from their shared counters |
+| The 30 s snapshot of the login counters (`KEEP_KEY`) | one for all copies: the last one written wins | only counts made while Redis was away can be missing: the others are read from their shared counters. A count cleared less than 30 s before a copy starts may come back on that copy, as with one website: it refuses longer, never less |
+| « 10 wrong codes today » already told (`api.ts › twoStepTry`) | the person may get that warning e-mail twice in the day, once from each copy | a warning too many, never one missing |
 | « go.<domain> answers » and « this shop's own domain answers » (`core.service.ts`) | each copy checks by itself, so for a minute (10 minutes for a shop's domain) two copies may write a different address in a link | both addresses serve the page all along |
 | The trap alarm's limits (`trap.ts`) | one journal line per address from each copy in 10 minutes, 20 lines a minute from each | the request is refused by every copy; the Doctor reads the journal and counts addresses |
 | The breaker of an outside service (`core/breaker.ts`) | each copy makes its own 5 calls before it stops, and its own test call | 5 more calls to a service that is down |

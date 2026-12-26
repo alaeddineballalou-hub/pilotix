@@ -893,9 +893,7 @@ class ApiController {
         const told = `twostep-told:${acc.id}`;
         failedLogin(day, DAY_MS);
         const burst = failuresOf(key) >= 5;
-        // asked at each failure, so that it is known by the 10th even when another copy of the server told the person
-        const toldToday = failuresOf(told) > 0;
-        if (burst || (failuresOf(day) >= 10 && !toldToday)) {
+        if (burst || (failuresOf(day) >= 10 && !failuresOf(told))) {
           failedLogin(told, DAY_MS);
           if (burst) this.twoStepNews(acc, 'wrong', shop);
           else this.twoStepNews(acc, 'wrongDay', shop);

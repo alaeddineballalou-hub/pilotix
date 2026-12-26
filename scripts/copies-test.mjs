@@ -5,7 +5,7 @@
 //   2. the phone app's one-time proof (integrity.ts): sent to two copies at the same moment, one takes it (the database)
 //   3. « Lancer les tests » (watchers.ts): run on one copy, shown by the other; the last one that ran wins
 //   4. « Changer les clés secrètes » of Turnstile: asked on two copies at once, done once
-//   5. left in each copy's memory on purpose, with what it costs: the trap alarm's lines, the couriers' breaker
+//   5. left in each copy's memory on purpose, with what it costs: the trap alarm's lines, the shops' domains, the couriers' breaker
 //   DATABASE_URL=… REDIS_URL=… node scripts/copies-test.mjs   (after npm run migrate)
 import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
@@ -97,6 +97,23 @@ try {
   check(heard.length === 1 && !/someone|203\.0/.test(heard[0]), 'told once, never passed on, its fingerprint only (no e-mail, no address)', heard);
   const bad = [{ k: 'login' }, { k: 'login', key: 5 }, { k: 'login', key: 'x' }, { k: 'login', key: `${'a'.repeat(24)}\n` }].map((c) => a.cacheclear.decodeClear(JSON.stringify({ from: 'x', c })));
   check(bad.every((x) => x === null), 'a word of another shape is dropped', bad);
+
+  // told only once the shared counter is gone; an answer asked before the clear never brings the count back
+  const late = 'mail:late@pilotix.test:203.0.113';
+  wrong(a, late, 4);
+  await until(async () => (await r.keys('pilotix:ll:*')).length === 1);
+  const sharedKey = (await r.keys('pilotix:ll:*'))[0];
+  b.limits.failuresOf(late); // asked now, answered after the next line
+  b.limits.forgetLogin(sharedKey.slice('pilotix:ll:'.length));
+  await sleep(150);
+  check(b.limits.failuresOf(late) === 0, 'an answer from Redis asked before the clear never brings the count back', b.limits.failuresOf(late));
+  const tell = a.limits.limitNews.cleared;
+  let there = null;
+  a.limits.limitNews.cleared = () => void r.exists(sharedKey).then((n) => (there = n));
+  a.limits.clearLogin(late);
+  await until(() => there !== null);
+  a.limits.limitNews.cleared = tell;
+  check(there === 0, 'the other copies are told once the shared counter is gone', there);
 
   // the snapshot is one for all the copies: the last one written has only what its writer knew
   const [onA, onB] = ['login:198.51.100.1', 'login:198.51.100.2'];
@@ -204,6 +221,20 @@ try {
   check(lines.length === 2, 'the trap alarm: the same address on two copies, one journal line from each in 10 minutes', lines.length);
   const rows = [{ copy: 'web', how: 'key', ip: '203.0.113.9', lines: lines.length, last: new Date(now).toISOString() }];
   check(a.trap.trapItem(rows).params.count === 1, '… still one address in the Doctor');
+  let many = 0;
+  for (const c of [a, b]) {
+    const alarm = new c.trap.TrapAlarm(async () => void many++);
+    const minute = Math.floor(now / 60_000) * 60_000;
+    for (let i = 0; i < 60; i++) alarm.note({ copy: 'web', how: 'key' }, { ip: `203.0.${i}.9`, method: 'GET', headers: {} }, minute + i);
+  }
+  check(many === 40, '60 addresses in a minute: 20 journal lines from each copy', many);
+  // a shop's own domain, looked at by each copy
+  const site = () => Object.assign(Object.create(CoreService.prototype), { domainFails: new Map(), log: { log() {} }, t: { platform: { query: async () => [{ id: 1, domain: 'shop.test' }] } } });
+  const [s1, s2] = [site(), site()];
+  for (let i = 0; i < 2; i++) await s1.checkShopDomains(async () => ({ ok: false }));
+  const apart = [s1.shopDomainLive(1), s2.shopDomainLive(1)];
+  for (let i = 0; i < 2; i++) await s2.checkShopDomains(async () => ({ ok: false }));
+  check(apart.join() === 'false,true' && !s2.shopDomainLive(1), 'a shop’s domain that stops answering: each copy finds it at its own 2nd look', apart);
   const down = (c) => {
     let calls = 0;
     for (let i = 0; i < 20; i++) {
