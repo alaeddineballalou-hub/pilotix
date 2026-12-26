@@ -19,6 +19,7 @@ on:
       - '!**/*.md'
       - 'scripts/app-smoke.*'
       - 'scripts/app-published.sh'
+      - 'scripts/app-build.sh'
       - '.github/workflows/app-smoke.yml'
   workflow_dispatch:
     inputs:
@@ -69,7 +70,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          # no Gradle cache: mobile.yml's published build must never restore files saved here
+          # no `cache: gradle` here: mobile.yml's published build must never restore files saved by this one. The step
+          # « The app's libraries kept from an earlier run » has its own key, which mobile.yml never asks for
       - run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild msgpackr-extract
       - run: npm run build -w @pilotix/shared && npm run build -w @pilotix/core
       # before the builds: a push of mobile/ to main replaces the download page some minutes later
@@ -80,11 +82,23 @@ jobs:
         env:
           FORCE: ${{ inputs.published }}
         run: bash scripts/app-published.sh "$RUNNER_TEMP/people.apk"
+      # Maven Central refuses too many downloads (429; ledger CI-03): the libraries are kept between runs, saved by main
+      # only (a branch reads main's). The downloaded files alone, nothing that a build made
+      - name: The app's libraries kept from an earlier run
+        id: libs
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: app-smoke-libs-${{ hashFiles('mobile/package-lock.json', 'mobile/android/*.gradle', 'mobile/android/app/*.gradle', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: app-smoke-libs-
       - name: The server, the website and the app, side by side
         run: |
           npm run build -w @pilotix/server > server-build.log 2>&1 & S=$!
           (cd apps/web && VITE_API_URL=https://pilotix.online VITE_BASE=/ VITE_DEMO=0 npx vite build) > web-build.log 2>&1 & W=$!
-          (cd mobile && npm ci --ignore-scripts --no-audit --no-fund && npx cap sync android && cd android && ./gradlew assembleDebug --no-daemon) > app-build.log 2>&1 & A=$!
+          (cd mobile && npm ci --ignore-scripts --no-audit --no-fund && npx cap sync android && bash ../scripts/app-build.sh) > app-build.log 2>&1 & A=$!
           # the end of a build that failed, in the log and on the run's page (the log needs a login; ledger CI-02)
           say() { tail -60 "$2"; echo; echo "::error title=$1 did not build::$(tail -25 "$2" | sed 's/%/%25/g' | tr -d '\r' | awk '{printf "%s%%0A", $0}')"; }
           OK=0
@@ -92,6 +106,21 @@ jobs:
           wait $W || { say 'The website' web-build.log; OK=1; }
           wait $A || { say 'The app' app-build.log; OK=1; }
           exit $OK
+      # only after a good build: a set kept half full would stay so (GitHub never replaces a key). Gradle's lock file
+      # belongs to this machine: not kept
+      - name: The app's libraries, ready to be kept
+        if: github.ref == 'refs/heads/main' && steps.libs.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: rm -f ~/.gradle/caches/modules-2/modules-2.lock; du -sh ~/.gradle/caches/modules-2 ~/.gradle/wrapper
+      - name: The app's libraries kept for the next runs
+        if: github.ref == 'refs/heads/main' && steps.libs.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.libs.outputs.cache-primary-key }}
       - name: The test server with the demo shop
         run: |
           npm run migrate -w @pilotix/server && npm run seed:demo -w @pilotix/server

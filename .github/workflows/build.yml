@@ -427,6 +427,9 @@ jobs:
       # installs run no package script but the allowed ones and see no secret (ledger P1-02c)
       - name: Install scripts and secrets
         run: node scripts/install-scripts-check-test.mjs && node scripts/install-scripts-check.mjs
+      # « Android smoke test » tries its app build again only when a download was refused (ledger CI-03)
+      - name: The app build's tries (scripts/app-build-test.sh)
+        run: bash scripts/app-build-test.sh
       - name: New packages and versions checked on npm
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
