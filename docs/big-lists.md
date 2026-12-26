@@ -82,7 +82,8 @@ The limits are in one place, `packages/shared/src/groups.ts`; the server checks 
   R-04c, 26 Dec 2026: the same for Commandes › company and delivery status (one message and one « Annuler », which asks 300 at
   a time) and Dépôt › Dispatchées › « Mettre dans un sac »: one bag per company, the next groups go in the bag the first one
   made; after a group with no answer nothing more is asked. Then the rest goes in that bag from its card (« Ajouter au
-  sac »): pressing « Mettre dans un sac » again makes another one.
+  sac »): pressing « Mettre dans un sac » again makes another one. (That button adds every waiting parcel
+  of the company, ticked or not, to its newest bag.)
 - **The labels' bar** still reads 1,000 parcels (the ones changed longest ago) and now says « 1000 colis sur … ».
 - **Confirmation › Exporter** still writes 3,000 orders at most and now says when the file is incomplete, also when the list is
   filtered by something the server reads after the 3,000 (the customer's level, given or not, a counter): `confirmation.list` › `cut`.
