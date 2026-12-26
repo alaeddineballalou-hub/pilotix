@@ -52,7 +52,10 @@ test('the reader: every way the code writes a table', () => {
   assert.deepEqual(writes('q(`TRUNCATE stock`); q(`MERGE INTO orders USING x ON true`)'), ['delete stock', 'change orders']);
   // not writes
   assert.deepEqual(writes('q(`SELECT 1 FROM orders FOR UPDATE`); q(`SELECT 1 -- UPDATE orders SET a = 1\n`); // DELETE FROM stock'), []);
-  // a database step
+  // a quoted value is not a comment
+  assert.deepEqual(writes(`q("SELECT '--' AS x; DELETE FROM stock")`), ['delete stock']);
+  // a database step; the same name inside a function is not one
+  assert.deepEqual(writes('const f = () => { const P9 = `DELETE FROM stock`; q(P9); }', new Set(['P9'])), ['delete stock']);
   assert.deepEqual(writes('const P9 = `DELETE FROM stock`', new Set(['P9'])), []);
 });
 

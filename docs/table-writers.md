@@ -21,8 +21,8 @@ module instead of writing its table.
 - Not here: the database steps (each runs once), the demo shops and a new shop’s first rows (`seed*.ts`, `seeds/`,
   `demo*.ts`), the tests, `scripts/`, and what the database does by itself (rows deleted with their parent, the triggers
   that keep `platform.logins` and `product_photo_trash`).
-- Not seen: a write whose SQL words are put together in another way than one text (`[…].join`), or in small letters
-  with a table’s name that the code cannot work out.
+- Not seen: SQL in small letters when it is `truncate` or `copy`, or an `update` whose `set` is in another text. In
+  capitals, as Pilotix writes its SQL, a write that cannot be read stops the test.
 
 231 tables written by 149 files: 141 by one file, 90 by several.
 
@@ -276,7 +276,7 @@ These take the tables’ names from the database itself (every table with a `sho
 
 ## Tables no file here writes
 
-Made by a database step; nothing listed above adds, changes or deletes a row of them:
+Made by a database step; no file writes them by name (« every shop table at once » still counts for those with a `shop_id`):
 
 - `ads_asks`
 - `platform.email_checks`

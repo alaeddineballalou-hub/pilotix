@@ -194,8 +194,8 @@ export function scanFile(file: string, source: string, steps: ReadonlySet<string
   const out: Scan = { writes: [], byHand: [], unread: [], tables: new Set(), temp: new Set() };
   const read = (n: ts.Expression) => {
     const t = textOf(n);
-    // a comment of the SQL is not a write; its length is kept
-    const sql = t.sql.replace(/\/\*[\s\S]*?\*\/|--[^\n]*/g, (c) => ' '.repeat(c.length));
+    // a comment of the SQL is not a write (its length is kept); « -- » inside a quoted value is not a comment
+    const sql = t.sql.replace(/'[^']*'|\/\*[\s\S]*?\*\/|--[^\n]*/g, (c) => (c[0] === "'" ? c : ' '.repeat(c.length)));
     const seen = new Set<number>();
     for (const [re, verb] of WRITES)
       for (const m of sql.matchAll(re)) {
@@ -238,7 +238,7 @@ export function scanFile(file: string, source: string, steps: ReadonlySet<string
     ts.forEachChild(n, (c) => walk(c, false));
   };
   const inStep = (n: ts.Node): boolean => {
-    for (let at: ts.Node | undefined = n; at; at = at.parent) if (ts.isVariableDeclaration(at) && ts.isIdentifier(at.name) && steps.has(at.name.text)) return true;
+    for (let at: ts.Node | undefined = n; at; at = at.parent) if (ts.isVariableDeclaration(at) && ts.isIdentifier(at.name) && steps.has(at.name.text) && ts.isSourceFile(at.parent.parent.parent)) return true;
     return false;
   };
   walk(sf, false);
@@ -250,7 +250,7 @@ export function stepNames(sources: Map<string, string>): Set<string> {
   const made = new Map<string, Set<string>>();
   const twice = new Set<string>();
   for (const [file, source] of sources) {
-    if (!/_SQL\b|PLATFORM_MIGRATIONS/.test(source)) continue;
+    if (!/_SQL\b|\bP\d+\b|PLATFORM_MIGRATIONS/.test(source)) continue;
     for (const s of ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true).statements)
       if (ts.isVariableStatement(s))
         for (const d of s.declarationList.declarations)
@@ -350,8 +350,8 @@ export function tableWritersMarkdown(scan: Scan): string {
     '- Not here: the database steps (each runs once), the demo shops and a new shop’s first rows (`seed*.ts`, `seeds/`,',
     '  `demo*.ts`), the tests, `scripts/`, and what the database does by itself (rows deleted with their parent, the triggers',
     '  that keep `platform.logins` and `product_photo_trash`).',
-    '- Not seen: a write whose SQL words are put together in another way than one text (`[…].join`), or in small letters',
-    '  with a table’s name that the code cannot work out.',
+    '- Not seen: SQL in small letters when it is `truncate` or `copy`, or an `update` whose `set` is in another text. In',
+    '  capitals, as Pilotix writes its SQL, a write that cannot be read stops the test.',
     '',
     `${all.size} tables written by ${files.size} files: ${one.length} by one file, ${several.length} by several.`,
     '',
@@ -375,7 +375,7 @@ export function tableWritersMarkdown(scan: Scan): string {
     '',
     '## Tables no file here writes',
     '',
-    'Made by a database step; nothing listed above adds, changes or deletes a row of them:',
+    'Made by a database step; no file writes them by name (« every shop table at once » still counts for those with a `shop_id`):',
     '',
     ...nobody.map((t) => `- \`${t}\``),
     '',
