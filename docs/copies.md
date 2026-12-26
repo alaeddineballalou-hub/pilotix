@@ -57,7 +57,7 @@ What `scripts/balance-test.sh` checks (real images, real Caddy; workflow « Work
 | What happens to one copy | What people see |
 |---|---|
 | Killed while orders come in | The other one takes them, none refused; the slowest took 2.3 s (5 s expected at worst, until it is out). A request being worked at that very moment is answered as an error: its order is there once or not at all, never twice |
-| Frozen (its door open, no answer) | New requests go to the other one after 8 to 9 s. A request already sent to it stays without an answer until the copy wakes up or stops: nothing moves it (the work may be done) |
+| Frozen (its door open, no answer) | New requests go to the other one after 7 to 10 s. A request already sent to it stays without an answer until the copy wakes up or stops: nothing moves it (the work may be done) |
 | Started again | It takes its share by itself. A « polling » screen that had moved goes back to it and reconnects by itself; a websocket stays where it is |
 
 Known limits:
@@ -66,6 +66,9 @@ Known limits:
 - Both copies are on one machine: the machine stopped = the site stopped. A second machine is another decision.
 - The second copy waits for the first one when it starts: started alone while the first is broken, it serves nobody.
 - Both copies stopped (an update): a request waits up to 10 s for one, then gets an error.
+- A copy that is alive but cannot use the database stays in, and gets half the requests.
+- `second-copy.sh` does not wait for an update under way: never run it during one. During a long database step it writes
+  the line, but the second copy starts or stops only at the next `install.sh`.
 - Not tried: the live server itself, its memory (one more website: a few hundred MB), Cloudflare in front of two copies.
 
 ### When to run 2 copies live (the trigger)
