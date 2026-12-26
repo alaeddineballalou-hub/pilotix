@@ -232,8 +232,8 @@
    "words": "Horizontal scaling: able to run 2 copies of Pilotix (in 4 steps)"
   },
   "S-01": {
-   "hash": "f3db7350edb0",
-   "words": "Load balancing: share the work between the copies"
+   "hash": "b2edbd502a3d",
+   "words": "Load balancing: share the work between the copies; first make the database fit 2 copies"
   },
   "S-08": {
    "hash": "5dc0f2e192f1",
