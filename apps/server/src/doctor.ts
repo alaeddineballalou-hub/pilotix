@@ -290,6 +290,8 @@ export class DoctorState {
   changes = 0;
   /** S-11b: in the website's combined view, the worker's last watch (robot, outside, data checks) as its copy says */
   peerWatch: unknown = null;
+  /** S-05c: the last watch of each other copy of the website (« Lancer les tests » pressed there) */
+  siteWatches: unknown[] = [];
   /** S-15d: the error groups of the last 30 days */
   private history = new Map<string, Hist>();
   /** S-15d: each version the server ran → when it first started it */
@@ -1246,8 +1248,10 @@ export async function saveDoctor(state: DoctorState = doctorState): Promise<void
   const changes = state.changes;
   if (changes === docSaved) return;
   try {
-    // S-11b: the worker's copy also carries its last watch (robot, outside, data), which the website's Doctor shows
-    const snap = config.processRole === 'worker' ? { ...state.snapshot(), watch: watchCopy() } : state.snapshot();
+    // S-11b: the worker's copy also carries its last watch (robot, outside, data), which the website's Doctor shows;
+    // S-05c: a copy of the website too, once « Lancer les tests » ran there: the other copies show it
+    const watched = config.processRole === 'worker' || (docCopies && watchState.runs > 0);
+    const snap = watched ? { ...state.snapshot(), watch: watchCopy() } : state.snapshot();
     if (!docCopies) await docKeeper.set(docKey, JSON.stringify(snap), 'PX', KEEP_LINES);
     else {
       // lost just now: another place next time
@@ -1348,7 +1352,7 @@ async function readSites(role: ProcessRole) {
   // `at`: when the copy wrote them; one that is gone calls no outside service any more
   return places.map((p) => {
     const lines = afterSolved(p.lines, solved);
-    return { ...p, at: (p.lines as DoctorSnapshot | null)?.at ?? 0, lines: p.live ? lines : callsGoOn(lines) };
+    return { ...p, at: (p.lines as DoctorSnapshot | null)?.at ?? 0, watch: (p.lines as { watch?: unknown } | null)?.watch ?? null, lines: p.live ? lines : callsGoOn(lines) };
   });
 }
 
@@ -1387,7 +1391,9 @@ export async function doctorView(now = Date.now()): Promise<DoctorState> {
   const role = config.processRole;
   if (role === 'all') return doctorState;
   const [worker, sites] = await Promise.all([role === 'web' ? readWorkerDoctor(role) : null, readSites(role)]);
-  return combinedDoctor(doctorState, worker, role, now, sites.map((s) => s.lines));
+  const view = combinedDoctor(doctorState, worker, role, now, sites.map((s) => s.lines));
+  if (role === 'web') view.siteWatches = sites.map((s) => s.watch);
+  return view;
 }
 
 /** « Résolu » on an alert that forgets lines (errors, courier sync, jobs, new errors, browser): true when it was one.
@@ -1601,8 +1607,9 @@ export async function serverDoctor(core: CoreService, opts: { raw?: boolean } = 
   const now = Date.now();
   // S-11b: this process's Doctor lines, and with PROCESS_ROLE=web / worker the other process's too (the jobs from the worker)
   const view = await doctorView(now);
-  // S-11b: the website shows the worker's watch (it runs the « doctor-watch » job), or its own if it ran later
-  const watch = newerWatch(watchState, watchFrom(view.peerWatch));
+  // S-11b: the website shows the worker's watch (it runs the « doctor-watch » job), or its own if it ran later, or the
+  // one of another copy of the website (S-05c): the last one that ran
+  const watch = [view.peerWatch, ...view.siteWatches].reduce<typeof watchState>((w, x) => newerWatch(w, watchFrom(x)), watchState);
   const items: DoctorItem[] = [];
   const cores = os.cpus().length || 1;
 

@@ -14,7 +14,7 @@ import { readdir, stat, statfs } from 'node:fs/promises';
 import { z } from 'zod';
 import { config } from './config';
 import { CoreService } from './core.service';
-import { dismissDoctor, serverDoctor } from './doctor';
+import { dismissDoctor, saveDoctor, serverDoctor } from './doctor';
 import { runWatch } from './watchers';
 import { rotateTurnstile, saveTurnstileConfig, syncTurnstile, turnstileStatus } from './turnstile';
 import { robotGate } from './robot';
@@ -294,6 +294,8 @@ export class PlatformController {
   async doctorWatch(@Req() req: { staff: StaffSession }) {
     if (req.staff.role === 'support') throw new core.AppError('forbidden', 'Réservé au propriétaire et aux managers');
     if (!(await runWatch(this.core, { force: true }))) throw new core.AppError('conflict', 'Les tests tournent déjà : réessayez dans une minute');
+    // S-05c: written now, so that the other copies of the website show it too
+    await saveDoctor();
     return serverDoctor(this.core);
   }
 

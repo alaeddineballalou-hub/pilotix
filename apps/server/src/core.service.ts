@@ -512,11 +512,12 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
     return this.revoked.has(jti);
   }
 
-  /** Ends this token now (its id and when it would have ended). */
-  async revoke(jti: string, exp: Date) {
-    await core.revokeToken(this.t, jti, exp);
+  /** Ends this token now (its id and when it would have ended). False: it was ended already, by any copy of the server. */
+  async revoke(jti: string, exp: Date): Promise<boolean> {
+    const first = await core.revokeToken(this.t, jti, exp);
     this.revoked.set(jti, exp.getTime());
     this.tellCopies?.({ k: 'revoked', jti, exp: exp.getTime() });
+    return first;
   }
 
   /** S-03b: each clear made here is told to the server's other copies and the worker (cacheclear.ts); null: no Redis. */
@@ -545,7 +546,7 @@ export class CoreService implements OnModuleInit, OnModuleDestroy {
     if (c.k === 'all') this.clearKept();
     else if (c.k === 'sessions') this.authEpoch++;
     else if (c.k === 'revoked') this.revoked.set(c.jti, c.exp);
-    else core.forgetAllRights();
+    else if (c.k === 'rights') core.forgetAllRights();
   }
 
   /** A shop by id, address (slug) or the owner's own shop; kept 15 s. */

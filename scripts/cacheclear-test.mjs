@@ -4,6 +4,7 @@
 //   2. two copies of the website (ports 3064 and 3065) on the same database and a Redis database of their own: each
 //      thing is first asked on copy B (so B keeps it), changed on copy A, then asked again on B within a second — far
 //      below the 10 to 30 s the caches keep
+//      (S-05c: wrong passwords counted on B, cleared by the good one on A)
 //   3. S-05a, the same two copies: a change made on A reaches a screen connected to B, once (and one on A, once)
 //   DATABASE_URL=… REDIS_URL=… JWT_SECRET=… MAILS_DIR=… node scripts/cacheclear-test.mjs   (after npm run seed:demo, with
 //   scripts/smtp-sink.cjs running: the control room's login asks for a code by e-mail)
@@ -228,6 +229,19 @@ if (!process.env.REDIS_URL || !process.env.DATABASE_URL) {
     await must(A, '/auth/logout', out);
     const gone = await soon(() => me(out), (x) => x.status === 401);
     check(gone.ok, '« Se déconnecter » on A: refused on B at once', gone.x);
+
+    // S-05c: wrong passwords typed on B, then the good one on A: B starts its count again (5 wrong ones refuse the person)
+    const typed = async (n) => {
+      const out = [];
+      for (let i = 0; i < n; i++) out.push((await post(B, '/auth/login', null, { email: agent.email, password: 'not-this-one' })).status);
+      return out;
+    };
+    const first = await typed(3);
+    await login(agent.email);
+    await sleep(300);
+    const then = await typed(3);
+    const good = await post(B, '/auth/login', null, { email: agent.email, password: 'demo-pilotix' });
+    check([...first, ...then].every((s) => s === 401) && good.status < 300, 'a good password on A clears the wrong ones counted on B: 3 more wrong ones, then B lets the person in', [first, then, good]);
 
     // a role's right taken away
     const tok = await login(agent.email);

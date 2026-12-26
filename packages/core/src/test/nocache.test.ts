@@ -219,6 +219,7 @@ const KEPT: Record<string, string[]> = {
     'apps/server/src/doctor.ts#history',
     'apps/server/src/doctor.ts#jobs',
     'apps/server/src/doctor.ts#peerWatch',
+    'apps/server/src/doctor.ts#siteWatches',
     'apps/server/src/doctor.ts#seen',
     'apps/server/src/doctor.ts#streaks',
     'apps/server/src/doctor.ts#versions',

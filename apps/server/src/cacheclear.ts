@@ -1,6 +1,6 @@
 // S-03b: a change made in one copy of the server clears what the other copies and the worker keep in memory (sessions,
-// shops, settings, role rights, the control room's staff, tokens ended by « Se déconnecter »), so nobody goes on with an
-// old role, plan or price until the caches end by themselves.
+// shops, settings, role rights, the control room's staff, tokens ended by « Se déconnecter », wrong passwords counted
+// before a good one), so nobody goes on with an old role, plan or price until the caches end by themselves.
 //   - A few words on Redis « pilotix:cacheclear »: what to forget, never the data itself; each copy reads the database
 //     again. The team boards (late on purpose, 20 s) are not in it.
 //   - Told once the change is saved. A copy never does its own word twice, and never passes on what it hears (no loop).
@@ -12,12 +12,14 @@ import { rightsNews } from '@pilotix/core';
 import IORedis from 'ioredis';
 import { config } from './config';
 import { CoreService } from './core.service';
+import { forgetLogin, LIMIT_KEY, limitNews } from './limits';
 import type { Bus } from './liverelay';
 
 export const CACHE_CLEAR_CHANNEL = 'pilotix:cacheclear';
 
-/** all: shops, settings, system accounts, sessions · sessions · rights: the roles' rights · revoked: this token ended */
-export type CacheClear = { k: 'all' } | { k: 'sessions' } | { k: 'rights' } | { k: 'revoked'; jti: string; exp: number };
+/** all: shops, settings, system accounts, sessions · sessions · rights: the roles' rights · revoked: this token ended ·
+ *  login (S-05c): this counter of failed logins was cleared (its fingerprint, limits.ts) */
+export type CacheClear = { k: 'all' } | { k: 'sessions' } | { k: 'rights' } | { k: 'login'; key: string } | { k: 'revoked'; jti: string; exp: number };
 
 export function encodeClear(from: string, c: CacheClear): string {
   return JSON.stringify({ from, c });
@@ -25,7 +27,7 @@ export function encodeClear(from: string, c: CacheClear): string {
 
 /** A word read back; anything of another shape is dropped. */
 export function decodeClear(raw: string): { from: string; c: CacheClear } | null {
-  let m: { from?: unknown; c?: { k?: unknown; jti?: unknown; exp?: unknown } | null } | null;
+  let m: { from?: unknown; c?: { k?: unknown; key?: unknown; jti?: unknown; exp?: unknown } | null } | null;
   try {
     m = JSON.parse(raw);
   } catch {
@@ -34,6 +36,7 @@ export function decodeClear(raw: string): { from: string; c: CacheClear } | null
   const c = m?.c;
   if (typeof m?.from !== 'string' || !c || typeof c !== 'object') return null;
   if (c.k === 'all' || c.k === 'sessions' || c.k === 'rights') return { from: m.from, c: { k: c.k } };
+  if (c.k === 'login' && typeof c.key === 'string' && LIMIT_KEY.test(c.key)) return { from: m.from, c: { k: 'login', key: c.key } };
   if (c.k === 'revoked' && typeof c.jti === 'string' && c.jti && c.jti.length <= 100 && typeof c.exp === 'number' && Number.isFinite(c.exp))
     return { from: m.from, c: { k: 'revoked', jti: c.jti, exp: c.exp } };
   return null;
@@ -45,18 +48,23 @@ export function wireCacheClear(core: Pick<CoreService, 'tellCopies' | 'clearFrom
     pub.publish(CACHE_CLEAR_CHANNEL, encodeClear(me, c)).catch(() => null);
   };
   const rights = () => tell({ k: 'rights' });
+  const login = (key: string) => tell({ k: 'login', key });
   core.tellCopies = tell;
   rightsNews.changed = rights;
+  limitNews.cleared = login;
   sub.on('message', (channel, message) => {
     if (channel !== CACHE_CLEAR_CHANNEL) return;
     const d = decodeClear(message);
-    if (d && d.from !== me) core.clearFromCopy(d.c);
+    if (!d || d.from === me) return;
+    if (d.c.k === 'login') forgetLogin(d.c.key);
+    else core.clearFromCopy(d.c);
   });
   // never awaited, as the live relay: the start never hangs on Redis
   Promise.resolve(sub.subscribe(CACHE_CLEAR_CHANNEL)).catch(() => null);
   return () => {
     core.tellCopies = null;
     if (rightsNews.changed === rights) rightsNews.changed = null;
+    if (limitNews.cleared === login) limitNews.cleared = null;
   };
 }
 

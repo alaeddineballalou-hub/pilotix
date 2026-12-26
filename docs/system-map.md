@@ -99,10 +99,11 @@ All jobs share one BullMQ queue, `pilotix`, with a worker concurrency of 3.
   limits: a 9th copy keeps its
   lines in memory only; Redis and the database both away for 15 minutes, an alert may leave from each copy.
   `scripts/doctorcopies-test.mjs`.
+- What else each copy of the website keeps in its own memory, shared or left there on purpose: [copies.md](copies.md) (S-05c).
 - The small memory caches (S-03b, `cacheclear.ts`, whatever the role): a change made in one process (`CoreService.invalidate`,
   `sessionsChanged`, `revoke`, `forgetRights`) is told on Redis `pilotix:cacheclear` (what to forget, never the data) and
   every other copy, the worker too, reads it again at once: sessions, rights, shops, settings, the control room's staff,
-  ended tokens. Redis away: each cache ends by itself after its seconds (`CACHE_MS`). The team boards stay up to 20 s late
+  ended tokens; a counter of wrong passwords cleared by a good one is cleared everywhere too (S-05c). Redis away: each cache ends by itself after its seconds (`CACHE_MS`). The team boards stay up to 20 s late
   on purpose. New code that changes one of these calls these methods, never `authEpoch++`. `scripts/cacheclear-test.mjs`.
   Money, stock and order statuses are never answered from memory (S-03c): `core/test/nocache.test.ts` lists what the
   server keeps between two calls, and fails on something new until its line is written there.

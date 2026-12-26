@@ -200,10 +200,13 @@ let rotating = false;
 export async function rotateTurnstile(core: CoreService): Promise<TsStatus & { rotated: Awaited<ReturnType<typeof rotateTurnstileSecrets>> }> {
   const c = await readConfig(core);
   if (!c) throw new Error('Cloudflare n’est pas connecté');
-  if (rotating) throw new Error('Le changement est déjà en cours');
+  const already = 'Le changement est déjà en cours';
+  if (rotating) throw new Error(already);
   rotating = true;
   try {
-    const rotated = await rotateTurnstileSecrets(core.t, (method, path, body) => cf(c, method, path, body));
+    // S-05c: asked on two copies of the website at once: one changes them
+    const rotated = await oneForBoth('turnstile-rotate', () => rotateTurnstileSecrets(core.t, (method, path, body) => cf(c, method, path, body)));
+    if (rotated === BUSY) throw new Error(already);
     if (rotated.failed.length) repairedAt = 0;
     for (const f of rotated.failed) log.warn(`New secret of ${f.name}: ${f.error}`);
     return { ...(await turnstileStatus(core)), rotated };

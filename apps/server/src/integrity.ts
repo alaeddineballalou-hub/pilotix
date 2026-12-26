@@ -38,7 +38,8 @@ async function decode(token: string): Promise<core.IntegrityPayload | string> {
   }
 }
 
-/** Nonces used on this server copy, marked before any wait (two copies of one proof at once: the second is refused). */
+/** Nonces used on this server copy, marked before any wait (two copies of one proof at once: the second is refused; sent
+ *  to two copies of the server at once: the database takes one, S-05c). */
 const usedHere = new Map<string, number>();
 
 /**
@@ -53,7 +54,7 @@ async function useOnce(id: string, book: NonceBook): Promise<core.IntegrityVerdi
   usedHere.set(id, until);
   try {
     if (await book.isRevoked(id)) return { ok: false, reason: 'nonce already used' };
-    await book.revoke(id, new Date(until));
+    if (!(await book.revoke(id, new Date(until)))) return { ok: false, reason: 'nonce already used' };
   } catch {
     return { ok: false, reason: 'nonce could not be kept as used' };
   }
@@ -63,7 +64,8 @@ async function useOnce(id: string, book: NonceBook): Promise<core.IntegrityVerdi
 /** Ways the server keeps a nonce used (core.service revoke / isRevoked). */
 export interface NonceBook {
   isRevoked(id: string): Promise<boolean>;
-  revoke(id: string, until: Date): Promise<void>;
+  /** false: it was written down already */
+  revoke(id: string, until: Date): Promise<boolean>;
 }
 
 /**

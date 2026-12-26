@@ -69,9 +69,11 @@ export function settleLogin(raw: string) {
   if (a) a.pending.shift();
 }
 
-/** The failures counted now for this key (0 once its 15 minutes are over). */
+/** The failures counted now for this key (0 once its 15 minutes are over); the other copies' by the next time it is asked. */
 export function failuresOf(raw: string): number {
-  const a = attempts.get(fp(raw));
+  const key = fp(raw);
+  refreshShared(key);
+  const a = attempts.get(key);
   return a && a.until >= Date.now() ? a.n : 0;
 }
 
@@ -80,9 +82,11 @@ export function failuresOf(raw: string): number {
 // (`pilotix:ll:<fingerprint>`, SET NX with 15 minutes then INCR, in one MULTI: its window starts at the first failure, as
 // in memory), and the copy keeps the larger of its own count and the shared one. A check never waits for Redis: it
 // decides on this copy's memory now and asks Redis in the background (at most once a second per key), so a failure
-// made on another copy counts from the next try at the latest. A good password clears the shared counter too.
+// made on another copy counts from the next try at the latest. A good password clears the shared counter too, and is
+// told to the other copies (S-05c, cacheclear.ts), whose own count would otherwise keep refusing the person.
 // The numbers do not change: they stay where they are read (checkLogin(key, max)). The tries still « being checked »
-// (`pending`, at most 15 s) stay per copy. Redis away, too slow (300 ms) or not configured: memory only, as before;
+// (`pending`, at most 15 s) stay per copy: many sent at the very same moment, each copy lets its own `max` through at
+// most, once (docs/copies.md). Redis away, too slow (300 ms) or not configured: memory only, as before;
 // after a failed answer Redis is left alone 5 s (like ratelimit.ts).
 export const SHARED_KEY_PREFIX = 'pilotix:ll:';
 const WINDOW_MS = 15 * 60_000;
@@ -103,6 +107,10 @@ const asked = new Map<string, number>();
  */
 let seq = 0;
 const clearedAt = new Map<string, { seq: number; at: number }>();
+/** S-05c: a counter cleared here, told to the server's other copies (its fingerprint; cacheclear.ts). null: one copy only. */
+export const limitNews: { cleared: ((key: string) => void) | null } = { cleared: null };
+/** What a fingerprint looks like (a word of another shape is dropped). */
+export const LIMIT_KEY = /^[A-Za-z0-9_-]{24}$/;
 
 const sharedReady = () => !!shared && shared.status === 'ready' && Date.now() >= sharedPausedUntil;
 const sharedFailed = () => {
@@ -165,14 +173,58 @@ function addShared(key: string, windowMs: number) {
     .catch(sharedFailed);
 }
 
-function clearShared(key: string) {
+/** Late answers about this key, asked before now, are ignored. */
+function markCleared(key: string) {
   const now = Date.now();
   sweep(now);
   clearedAt.set(key, { seq: ++seq, at: now });
   asked.delete(key);
+}
+
+function clearShared(key: string) {
+  markCleared(key);
   // a good password clears it even just after Redis was slow once: not paused here
   if (!shared || shared.status !== 'ready') return;
-  shared.del(sharedPrefix + key).catch(() => null);
+  // told once the shared counter is gone, so that no copy reads the old one again after it
+  shared
+    .del(sharedPrefix + key)
+    .catch(() => null)
+    .then(() => limitNews.cleared?.(key));
+}
+
+/** S-05c: cleared on another copy (its fingerprint): forgotten here too, never told again. */
+export function forgetLogin(key: string): void {
+  attempts.delete(key);
+  markCleared(key);
+}
+
+/** At most this many shared counters are read at the start. */
+const START_MAX = 10_000;
+
+/**
+ * S-05c: the counters every copy shares, read at the start: the snapshot below is one for all the copies, so it holds
+ * only what the last one to write it knew. Best effort: a check asks for its own counter anyway.
+ */
+async function loadShared(): Promise<void> {
+  const r = shared;
+  if (!r || r.status !== 'ready') return;
+  let cursor = '0';
+  let read = 0;
+  try {
+    do {
+      const [next, keys] = await r.scan(cursor, 'MATCH', `${sharedPrefix}*`, 'COUNT', 500);
+      cursor = next;
+      if (!keys.length) continue;
+      read += keys.length;
+      const s = ++seq;
+      const ask = r.pipeline();
+      for (const k of keys) ask.get(k).pttl(k);
+      const out = (await ask.exec()) ?? [];
+      keys.forEach((k, i) => applyShared(k.slice(sharedPrefix.length), s, Number(out[2 * i]?.[1]), Number(out[2 * i + 1]?.[1])));
+    } while (cursor !== '0' && read < START_MAX);
+  } catch {
+    /* Redis slow: each counter is asked at its next check */
+  }
 }
 
 /**
@@ -230,6 +282,7 @@ export async function keepLimits(redisUrl: string): Promise<void> {
   } catch {
     /* Redis away: in memory only */
   }
+  await loadShared();
   keepTimer = setInterval(() => void saveLimits(), 30_000);
   keepTimer.unref?.();
 }

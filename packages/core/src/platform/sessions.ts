@@ -3,11 +3,12 @@
 import type { Tenancy } from './tenancy';
 
 /** This token (its id and end) stops now. */
-export async function revokeToken(t: Tenancy, jti: string, exp: Date): Promise<void> {
-  if (!jti || jti.length > 100) return;
-  await t.platform.query('INSERT INTO platform.revoked_tokens (jti, exp) VALUES ($1, $2) ON CONFLICT (jti) DO NOTHING', [jti, exp.toISOString()]);
+export async function revokeToken(t: Tenancy, jti: string, exp: Date): Promise<boolean> {
+  if (!jti || jti.length > 100) return false;
+  const first = await t.platform.query('INSERT INTO platform.revoked_tokens (jti, exp) VALUES ($1, $2) ON CONFLICT (jti) DO NOTHING RETURNING jti', [jti, exp.toISOString()]);
   // the ones that would have ended anyway are forgotten
   await t.platform.query('DELETE FROM platform.revoked_tokens WHERE exp < now()');
+  return first.length > 0;
 }
 
 /** The tokens stopped since this moment (null: all that still matter), with their end (ms). */
